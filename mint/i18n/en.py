@@ -3555,7 +3555,6 @@ EN = {
     "Цель изменения": "Change objective",
     "Границы работ": "Scope of work",
     "Участники взаимодействия": "Interaction participants",
-    "Предложить контекст по шаблону": "Suggest context from template",
     "Не удалось определить контекст.": "Could not infer context.",
     "Сопоставить основания и определить функции": "Relate source documents and identify functions",
     "Скачать анализ функций V3": "Download V3 function analysis",
