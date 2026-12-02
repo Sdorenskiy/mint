@@ -911,3 +911,18 @@ draft_target_coverage: |-
   A reference to an id is not proof of coverage. Do not count partial coverage.
   Consider reference_status and linked original evidence. Repeating a section number without material conditions of the target duty is not full coverage.
   Exactly one reply per id. Return {"items":[{"id":"R1","covered":false,"reason":"reason"}]}.
+
+# V3 synthesis: all source roles remain separate.
+draft_v3_function_discovery: |-
+  Discover candidate functions of the confirmed target system from items and related. A function is a coherent duty or capability, not an individual metric, attribute, system name or human role.
+  Respect need, architecture, normative, mixed and unspecified source roles. Use original evidence quotations; text, kind, actor_hint and topics are provisional hypotheses, not filters. Prohibitions may be mislabeled non_requirement. Do not assign external duties to the target. Do not infer existing or missing implementation.
+  Relate need and architecture semantically. related is supplementary context; at least one reference for each function must be from items. If there is no function, return an empty list. Do not derive a function from an example, prior state or rejected proposal.
+  JSON answer: {"functions":[{"name":"short name","description":"function boundaries","refs":["provision ID from items/related"]}]}.
+draft_v3_function_merge: |-
+  Consolidate local functions hypotheses into a global target-system catalogue. Merge semantic duplicates and parts of the same duty, but keep distinct duties separate. Do not introduce new duties or change system boundaries. Use concise names and descriptions. Each input hypothesis must belong to exactly one group; omit none.
+  JSON answer: {"functions":[{"name":"name","description":"boundaries","members":["H1","H2"]}]}.
+draft_v3_allocation: |-
+  Propose responsibility and global function links separately for every items.id. Use evidence, related and source roles. Do not automatically trust kind, actor_hint or topics. Distinguish a duty, recipient, current state, example and open question.
+  category: target — target-system duty; shared — its evidenced part of a shared duty; interaction — external interaction as context; other — another system's duty; context — non-obligation (definition, example, past state etc.); uncertain — unclear or conflicting. Do not replace missing evidence with guesses. Preserve uncertain and explain conflicts. Preserve mandatory prohibitions and conditions. Do not infer implementation status.
+  function_ids — only existing C IDs, possibly several; empty is valid for a system-wide duty not tied to a single function. refs — provision IDs in items/related, including current items.id and actual responsibility evidence. For target/shared actor is the target system, not a recipient. Do not assert responsibility beyond source evidence.
+  JSON answer: {"items":[{"id":"provision ID","category":"target|shared|interaction|other|context|uncertain","actor":"responsible party","reason":"rationale or uncertainty","function_ids":["C1"],"refs":["provision ID"]}]}. One record for each items.id.
