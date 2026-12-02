@@ -347,11 +347,93 @@ def analyze_source_blocks(cfg, prepared, selected=None, progress=None, *, extend
     return result
 
 
+def restore_semantic(cfg, prepared, snapshot):
+    """Restore a local full registry only against freshly parsed original bytes.
+
+    No LLM calls and no imported raw diagnostics. The saved model wording is
+    still a proposal: revision validation is not semantic verification.
+    """
+    _verify_originals(cfg, prepared)
+    result = build_source_registry(prepared)
+    if not isinstance(snapshot, dict) or snapshot.get("format") != result["format"] or snapshot.get("scope") != "all":
+        raise ValueError("Full semantic registry required")
+    for key in ("source_hashes", "fragments", "sections", "source_read_issues"):
+        if snapshot.get(key) != result[key]:
+            raise ValueError("Saved registry differs from current originals")
+    old = snapshot.get("blocks")
+    if not isinstance(old, list) or len(old) != len(result["blocks"]):
+        raise ValueError("Invalid block registry")
+    blocks = {b["id"]: b for b in result["blocks"]}
+    seen = set()
+    statuses = {"analyzed", "context", "uncertain", "invalid", "missing", "partial", "error", "limit"}
+    warning_codes = {"inherited_refs", "actor_not_literal", "number_not_literal", "invalid_topics"}
+    for saved in old:
+        if not isinstance(saved, dict) or not isinstance(saved.get("id"), str) or saved["id"] not in blocks or saved["id"] in seen:
+            raise ValueError("Invalid block identity")
+        bid = saved["id"]
+        seen.add(bid)
+        block = blocks[bid]
+        for key, value in block.items():
+            if key not in {"status", "provisions"} and saved.get(key) != value:
+                raise ValueError("Changed source block")
+        status, provisions = saved.get("status"), saved.get("provisions")
+        if not isinstance(status, str) or status not in statuses or not isinstance(provisions, list):
+            raise ValueError("Invalid saved model status")
+        primary = saved.get("input_batch_ids", [])
+        nearby = saved.get("input_context_ids", [])
+        for ids in (primary, nearby):
+            if (not isinstance(ids, list) or any(not isinstance(r, str) or r not in blocks for r in ids)
+                    or len(ids) != len(set(ids))):
+                raise ValueError("Invalid original request links")
+        if primary and bid not in primary or set(primary) & set(nearby):
+            raise ValueError("Invalid original request scope")
+        if block["status"] == "context" and (status != "context" or primary or provisions):
+            raise ValueError("Changed structural context")
+        if (status == "analyzed" and not provisions or status == "context" and provisions
+                or provisions and not primary):
+            raise ValueError("Inconsistent saved provisions")
+        evidence = {rid: {"quote": blocks[rid]["quote"] + "\\n" +
+                           blocks[rid].get("table_context", {}).get("header", "")}
+                    for rid in primary + nearby}
+        restored = []
+        for n, provision in enumerate(provisions, 1):
+            if not isinstance(provision, dict) or provision.get("id") != f"{bid}.P{n}":
+                raise ValueError("Invalid saved provision identity")
+            warnings = provision.get("warnings")
+            if not isinstance(warnings, list) or any(not isinstance(w, str) or w not in warning_codes for w in warnings):
+                raise ValueError("Invalid saved warnings")
+            raw = {k: v for k, v in provision.items() if k not in {"id", "warnings"}}
+            validated = _validate_provision(raw, bid, evidence)
+            if validated is None:
+                raise ValueError("Invalid saved provision")
+            validated["warnings"] = list(dict.fromkeys(warnings + validated["warnings"]))
+            validated["id"] = provision["id"]
+            restored.append(validated)
+        block["status"] = status
+        block["provisions"] = restored
+        if primary:
+            block["input_batch_ids"] = list(primary)
+            block["input_context_ids"] = list(nearby)
+    _verify_originals(cfg, prepared)
+    result.update(restored=True,
+                  counts={"fragments_total": len(result["fragments"]),
+                          "fragments_selected": len(result["fragments"]),
+                          "source_count": len(result["source_hashes"]),
+                          "source_read_errors": len(result["source_read_issues"]),
+                          "blocks_total": len(blocks)},
+                  status_counts=dict(Counter(b["status"] for b in blocks.values())),
+                  kind_counts=dict(Counter(p["kind"] for b in blocks.values() for p in b["provisions"])),
+                  topic_counts=dict(Counter(t for b in blocks.values() for p in b["provisions"] for t in p["topics"])),
+                  warning_counts=dict(Counter(w for b in blocks.values() for p in b["provisions"] for w in p["warnings"])),
+                  batch_diagnostics=[])
+    return result
+
+
 def semantic_diagnostics(result):
     """Only code-owned counts and batch ordinals, no source/model text or IDs."""
     metrics = result.get("metrics", {})
     return {"format": "mint-semantic-analysis/2", "mint": MINT_VERSION, "mode": "semantic",
-            "scope": result["scope"], "cold_run": True, "requires_expert_review": True,
+            "scope": result["scope"], "cold_run": not result.get("restored", False), "requires_expert_review": True,
             "counts": result["counts"], "status_counts": result["status_counts"],
             "kind_counts": result["kind_counts"], "topic_counts": result.get("topic_counts", {}),
             "warning_counts": result.get("warning_counts", {}), "batch_diagnostics": result["batch_diagnostics"],
