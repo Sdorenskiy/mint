@@ -915,8 +915,8 @@ draft_target_coverage: |-
 # V3 synthesis: all source roles remain separate.
 draft_v3_function_discovery: |-
   Discover candidate functions of the confirmed target system from items and related. A function is a coherent duty or capability, not an individual metric, attribute, system name or human role.
-  Respect need, architecture, normative, mixed and unspecified source roles. Use original evidence quotations; text, kind, actor_hint and topics are provisional hypotheses, not filters. Prohibitions may be mislabeled non_requirement. Do not assign external duties to the target. Do not infer existing or missing implementation.
-  Relate need and architecture semantically. related is supplementary context; at least one reference for each function must be from items. If there is no function, return an empty list. Do not derive a function from an example, prior state or rejected proposal.
+  Respect the roles of sources: need, solution description, rules, mixed or unspecified. Use original evidence quotations; text, kind, actor_hint and topics are provisional hypotheses, not filters. Prohibitions may be mislabeled non_requirement. Do not assign external duties to the target. Do not infer existing or missing implementation.
+  Relate needs and the solution description semantically. related is supplementary context; at least one reference for each function must be from items. If there is no function, return an empty list. Do not derive a function from an example, prior state or rejected proposal.
   JSON answer: {"functions":[{"name":"short name","description":"function boundaries","refs":["provision ID from items/related"]}]}.
 draft_v3_function_merge: |-
   Consolidate local functions hypotheses into a global target-system catalogue. Merge semantic duplicates and parts of the same duty, but keep distinct duties separate. Do not introduce new duties or change system boundaries. Use concise names and descriptions. Each input hypothesis must belong to exactly one group; omit none.
