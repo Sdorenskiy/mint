@@ -5,7 +5,6 @@ import json
 import streamlit as st
 
 from ..document_context import infer_context
-from ..draft_registry import SOURCE_ROLES
 from ..draft_section_pilot import pilot_sections
 from ..draft_v3_functions import assemble_functions, function_members
 from ..draft_v3_section import derive_section, render_section
@@ -39,14 +38,14 @@ def _decision_labels():
             "uncertain": tr("Требуют проверки")}
 
 
-def _card(rid, analysis):
+def _card(rid, analysis, *, nested=False):
     row = analysis["rows"][rid]
     decision = analysis["decisions"][rid]
     with st.container(border=True):
         st.caption(rid + " · " + _decision_labels()[decision["category"]])
         _wrapped(row["text"])
         _wrapped(decision["reason"])
-        with st.expander(tr("Просмотр исходного фрагмента") + " · " + rid):
+        with (st.container() if nested else st.expander(tr("Просмотр исходного фрагмента") + " · " + rid)):
             refs = list(dict.fromkeys([rid] + decision["refs"]))
             for ref in refs:
                 for source in analysis["rows"][ref]["evidence"]:
@@ -64,7 +63,7 @@ def render_v3_flow(cfg, semantic, kb_names):
     st.caption(tr("Локальная выгрузка содержит исходные тексты. Не передавайте её за пределы контура."))
     if semantic.get("source_read_issues"):
         st.warning(tr("Есть ограничения или ошибки разбора. Полный проход не означает полноту извлечённых сведений."))
-    prefix = "v3_" + _key(semantic)[:16]
+    prefix = "v3_" + _key({k: v for k, v in semantic.items() if k != "private_diagnostics"})[:16]
     names = list(dict.fromkeys(b["source"] for b in semantic["blocks"]))
     role_labels = _role_labels()
     roles = {}
@@ -119,7 +118,7 @@ def render_v3_flow(cfg, semantic, kb_names):
     chosen = function_members(analysis, selected, general=general)
     if selected:
         fid = st.selectbox(tr("Просмотр выбранной функции"), selected,
-                           format_func=lambda key: functions[key]["name"], key=view_key + "_view")
+                           format_func=lambda key: functions[key]["name"], key=view_key + "_view_" + _key(selected)[:8])
         _wrapped(functions[fid]["description"])
         ids = [rid for rid in chosen if fid in analysis["decisions"][rid]["function_ids"]]
         for rid in _page(ids, view_key + "_page_" + fid):
@@ -128,14 +127,14 @@ def render_v3_flow(cfg, semantic, kb_names):
         with st.expander(tr("Общесистемные требования")):
             ids = [rid for rid in chosen if not analysis["decisions"][rid]["function_ids"]]
             for rid in _page(ids, view_key + "_general_page"):
-                _card(rid, analysis)
+                _card(rid, analysis, nested=True)
     with st.expander(tr("Внешние обязанности и неопределённости")):
         ids = [rid for rid, d in analysis["decisions"].items() if d["category"] not in {"target", "shared"}]
         cat = st.selectbox(tr("Категория сведений"), ["other", "interaction", "uncertain", "context"],
                            format_func=labels.get, key=view_key + "_pending_category")
         ids = [rid for rid in ids if analysis["decisions"][rid]["category"] == cat]
         for rid in _page(ids, view_key + "_pending_page"):
-            _card(rid, analysis)
+            _card(rid, analysis, nested=True)
     excluded = st.multiselect(tr("Исключить отдельные положения из детализации"), list(chosen),
                               format_func=lambda rid: rid + " · " + chosen[rid]["text"][:140],
                               key=view_key + "_excluded_" + _key(selected, general)[:8])
@@ -183,7 +182,7 @@ def render_v3_flow(cfg, semantic, kb_names):
         with st.expander(tr("Положения вне раздела или без готовой формулировки")):
             for rid in _page(gaps, view_key + "_gap_page"):
                 st.caption(derived["dispositions"][rid])
-                _card(rid, analysis)
+                _card(rid, analysis, nested=True)
     if any(b["search"] in {"search_error", "no_hits_or_budget"} for b in derived["batches"]):
         st.warning(tr("Для части требований не получены справочные фрагменты B."))
     proposals = {c["id"]: c for c in derived["claims"]}
@@ -197,7 +196,7 @@ def render_v3_flow(cfg, semantic, kb_names):
                 st.warning(tr("Число не найдено в указанной опоре в том же виде"))
             with st.expander(tr("Просмотр исходного фрагмента") + " · " + pid):
                 for rid in claim["basis_refs"]:
-                    _card(rid, analysis)
+                    _card(rid, analysis, nested=True)
                 for rid in claim["reference_refs"]:
                     ref = derived["references"][rid]
                     st.caption(ref["source"] + " › " + ref["section"])
