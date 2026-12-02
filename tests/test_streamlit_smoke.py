@@ -155,7 +155,8 @@ try:
         semantic_block = {"id": "F1:L1", "source": sample_source, "section": "1",
                           "quote": "Shared beginning.", "status": "analyzed", "table_context": {},
                           "provisions": [{"id": "F1:L1.P1", "kind": "functional",
-                                          "text": "Fixture provision", "actor": "", "refs": ["F1:L1"]}]}
+                                          "text": "Fixture provision", "actor": "", "refs": ["F1:L1"],
+                                          "topics": ["metric", "security"], "warnings": ["number_not_literal"]}]}
         semantic_result = {"mode": "semantic", "scope": "all", "counts": {"blocks_total": 1},
                            "status_counts": {"analyzed": 1}, "kind_counts": {"functional": 1},
                            "blocks": [semantic_block], "batch_diagnostics": []}
@@ -167,6 +168,15 @@ try:
                                        and semantic_run.call_args.args[2] is None
                                        and not legacy_run.called
                                        and any("Fixture provision" in str(m.value) for m in at.markdown))
+        at.selectbox(key="semantic_group").set_value("topic:metric").run()
+        metric_visible = any("Fixture provision" in str(m.value) for m in at.markdown)
+        at.selectbox(key="semantic_group").set_value("topic:security").run()
+        security_visible = any("Fixture provision" in str(m.value) for m in at.markdown)
+        at.selectbox(key="semantic_group").set_value("topic:data_category").run()
+        category_hidden = not any("Fixture provision" in str(m.value) for m in at.markdown)
+        at.selectbox(key="semantic_group").set_value("warnings").run()
+        res["semantic_topics"] = (metric_visible and security_visible and category_hidden and
+                                  any("Fixture provision" in str(m.value) for m in at.markdown))
         at.radio(key="atomic_mode").set_value("slots").run()
         full_fact = {"id": "F1.1", "quote": "Shared beginning.", "start": 0, "end": 17,
                      "fields": {"data_content": "Shared beginning."}}
@@ -403,7 +413,7 @@ check(any("MINT" in t for t in res.get("titles", [])) and res.get("theme"), f"ш
 check(res.get("tabs") == 5, f"пять вкладок: {res.get('tabs')}")
 check(all(res.get(k) for k in ("draft_default_v2", "draft_v2_disabled", "draft_legacy_available", "draft_v3_available", "draft_v2_restored")),
       "V2 по умолчанию, запуск без данных запрещён, прежний режим доступен, переключение обратимо")
-check(all(res.get(k) for k in ("semantic_default", "atomic_full_scope", "atomic_category_view", "atomic_assertion_mode", "atomic_full_search", "atomic_table_search", "atomic_section_filter",
+check(all(res.get(k) for k in ("semantic_default", "semantic_topics", "atomic_full_scope", "atomic_category_view", "atomic_assertion_mode", "atomic_full_search", "atomic_table_search", "atomic_section_filter",
                                "atomic_selection_retained", "atomic_exact_scope", "atomic_clear", "atomic_cap")),
       "V3: full-text/table search, section filter, persistent selection, exact scope and cap", str(res))
 check(all(res.get(k) for k in ("wizard_preview", "wizard_collection", "wizard_result", "wizard_review_retained",

@@ -3537,4 +3537,10 @@ EN = {
     "Все исходные блоки": "All source blocks",
     "Скачать локальный реестр положений": "Download local provisions registry",
     "Смысловой анализ исходных блоков": "Semantic analysis of source blocks",
+    "Ссылки перенесены с уровня блока": "References inherited from the block",
+    "Исполнитель указан моделью, буквальное совпадение не найдено": "Actor proposed by model; literal match not found",
+    "Число не найдено в указанной опоре в том же виде": "Number not found in cited evidence in the same form",
+    "Тематики не распознаны": "Topics not recognized",
+    "Положения с предупреждениями": "Provisions with warnings",
+    "Предупреждения не означают ошибку смысла; исходные положения сохранены.": "Warnings do not establish semantic errors; the original provisions are retained.",
 }

@@ -108,9 +108,12 @@ def test_registry_and_run():
         with patch.object(sem, "_json", side_effect=invalid):
             partial = sem.analyze_source_blocks(cfg, prepared, selected, extended=True)
         assert partial["status_counts"] == {"partial": 1, "missing": 1}
-        assert partial["counts"]["invalid_field"] == 3
+        assert partial["counts"]["invalid_field"] == 1
+        assert partial["warning_counts"] == {"number_not_literal": 1, "actor_not_literal": 1}
         assert partial["counts"]["invalid_range"] == 1
-        assert len(partial["blocks"][0]["provisions"]) == 1
+        assert len(partial["blocks"][0]["provisions"]) == 3
+        assert partial["blocks"][0]["provisions"][1]["text"] == "Invented 123 seconds."
+        assert partial["blocks"][0]["provisions"][2]["warnings"] == ["actor_not_literal"]
         assert partial["private_diagnostics"]["fragments"]
         assert "Invented" not in json.dumps(sem.semantic_diagnostics(partial))
         with patch.object(sem, "_candidate_budget", return_value=10), patch.object(sem, "_json") as ask:
@@ -147,7 +150,81 @@ def test_contract_limits():
     assert len(batch[0]["provisions"]) == 12
 
 
+
+def test_retention_and_topics():
+    from collections import Counter
+    rid = "F1:L1"
+    # Russian inflection, an explicitly specified data class, and a separate
+    # number: none of these depend on any named project or target platform.
+    source = "Сведения передаются службой. Контактный блок относится к персональным данным. Срок 24 часа."
+    batch = [{"id": rid, "status": "missing", "provisions": []}]
+    payload = {"blocks": [{"id": rid, "text": source}], "context": []}
+    rows = [
+        {"kind": "functional", "text": "Сведения передаются службой.", "actor": "служба"},
+        {"kind": "constraint", "text": "Контактный блок относится к персональным данным.",
+         "topics": ["data_category", "security"]},
+        {"kind": "nonfunctional", "text": "Срок 1 сутки.", "topics": ["metric"]},
+        {"kind": "definition", "text": "Состав сведений.", "topics": ["data_content"]},
+    ]
+    counts = Counter()
+    sem._apply_reply({"items": [{"id": rid, "status": "analyzed",
+                                "provisions": rows, "refs": [rid]}]}, batch, payload, counts, None)
+    assert batch[0]["status"] == "analyzed"
+    p = batch[0]["provisions"]
+    assert len(p) == 4 and all(x["refs"] == [rid] for x in p)
+    assert p[0]["actor"] == "служба" and p[0]["warnings"] == ["inherited_refs", "actor_not_literal"]
+    assert p[1]["topics"] == ["data_category", "security"] and p[1]["kind"] == "constraint"
+    assert p[2]["kind"] == "nonfunctional" and p[2]["topics"] == ["metric"]
+    assert "number_not_literal" in p[2]["warnings"]  # no automatic unit conversion or deletion
+    assert p[3]["topics"] == ["data_content"]
+    assert counts["inherited_refs"] == 4 and counts["actor_not_literal"] == 1
+    evidence = {rid: {"quote": source}}
+    # A nominative that is already a literal substring needs no lexical warning.
+    assert sem._validate_provision(dict(rows[0], refs=[rid], actor="служб"), rid, evidence)["warnings"] == []
+    # Explicitly wrong refs cannot be repaired by inheriting the row's good refs.
+    assert sem._validate_provision(dict(rows[0], refs=["unknown"]), rid, evidence, [rid]) is None
+    assert sem._validate_provision(rows[0], rid, evidence) is None
+    assert sem._validate_provision(dict(rows[0], refs=[rid], actor=""), rid, evidence)["warnings"] == []
+    assert sem._validate_provision(dict(rows[0], refs=[rid], actor="", topics=["unrecognized"]), rid,
+                                   evidence)["warnings"] == ["invalid_topics"]
+
+
+def test_structural_context():
+    with TemporaryDirectory() as tmp:
+        cfg = SimpleNamespace(kb_path=Path(tmp), max_tokens=3000, llm_context_tokens=0)
+        name = "fixture.md"
+        path = source_path(cfg, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# Functional requirements\n\nDocument ID: X-01\n\nRevision: 1.0\n\n"
+                        "Date: service shall reject expired requests.\n\n"
+                        "## Contents\n\n1. Overview .... 2\n\n"
+                        "The system shall retain logs.\n\n"
+                        "## Revision history\n\nThe previous limit was rejected.\n\n"
+                        "## Terms\n\nA record is a signed message.\n\n"
+                        "## Examples\n\nExample: an ID is optional only in draft mode.\n",
+                        encoding="utf-8")
+        prepared = prepare_atomic_sources(cfg, [name])
+        result = sem.build_source_registry(prepared)
+        blocks = {b["quote"]: b for b in result["blocks"]}
+        assert blocks["Document ID: X-01"]["status"] == "context"
+        assert blocks["Revision: 1.0"]["status"] == "context"
+        # A date-like line containing a real requirement must not be discarded.
+        assert blocks["Date: service shall reject expired requests."]["status"] == "missing"
+        assert blocks["1. Overview .... 2"]["status"] == "context"
+        for text in ("The system shall retain logs.", "The previous limit was rejected.",
+                     "A record is a signed message.", "Example: an ID is optional only in draft mode."):
+            assert blocks[text]["status"] == "missing"
+        with patch.object(sem, "_json", return_value={"items": []}) as ask:
+            analyzed = sem.analyze_source_blocks(cfg, prepared)
+        assert analyzed["counts"]["structural_context"] == 3
+        assert all(b["id"] not in {w["id"] for c in ask.call_args_list for w in c.args[2]["blocks"]}
+                   for b in analyzed["blocks"] if b["status"] == "context")
+        assert len(analyzed["blocks"]) == len(result["blocks"])
+
+
 if __name__ == "__main__":
     test_registry_and_run()
     test_contract_limits()
+    test_retention_and_topics()
+    test_structural_context()
     print("V3 semantic regressions passed")

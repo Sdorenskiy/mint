@@ -173,9 +173,20 @@ def _render_semantic_result(result):
         "reference": tr("Ссылка"), "example": tr("Пример"), "rejected": tr("Отклонённое предложение"),
         "non_requirement": tr("Не требование"), "uncertain": tr("Требуют проверки"),
     }
-    groups = {"all": tr("Все положения"), **{k: labels[k] for k in kinds},
+    topic_labels = {"metric": tr("Показатели назначения"), "data_category": tr("Категории данных"),
+                    "data_content": tr("Состав данных"), "security": tr("Категории доступа и защита"),
+                    "interaction": tr("Информационные взаимодействия")}
+    warning_labels = {"inherited_refs": tr("Ссылки перенесены с уровня блока"),
+                      "actor_not_literal": tr("Исполнитель указан моделью, буквальное совпадение не найдено"),
+                      "number_not_literal": tr("Число не найдено в указанной опоре в том же виде"),
+                      "invalid_topics": tr("Тематики не распознаны")}
+    groups = {"all": tr("Все положения"), **{k: labels[k] for k in kinds if k not in topic_labels},
+              **{"topic:" + k: v for k, v in topic_labels.items()},
+              "warnings": tr("Положения с предупреждениями"),
               "pending": tr("Неоднозначные и необработанные блоки"), "context": tr("Служебный контекст"),
               "source": tr("Все исходные блоки")}
+    if result.get("warning_counts"):
+        st.caption(tr("Предупреждения не означают ошибку смысла; исходные положения сохранены."))
     group = st.selectbox(tr("Категория сведений"), list(groups), format_func=groups.get,
                          key="semantic_group")
     query = st.text_input(tr("Поиск по извлечённым сведениям"), key="semantic_query").casefold().split()
@@ -188,7 +199,11 @@ def _render_semantic_result(result):
                     group == "context" and block["status"] == "context"):
                 rows.append((block, None))
         else:
-            rows.extend((block, p) for p in block["provisions"] if group == "all" or p["kind"] == group)
+            rows.extend((block, p) for p in block["provisions"]
+                        if group == "all" or group == p["kind"] or
+                        (group == "warnings" and p.get("warnings")) or
+                        (group.startswith("topic:") and group[6:] in
+                         p.get("topics", [p["kind"]])))
     rows = [(b, p) for b, p in rows if all(t in (b["quote"] + " " + b["section"] + " " +
              (p["text"] + " " + p["actor"] if p else "")).casefold() for t in query)]
     st.caption(tr("Найдено: {n} из {total}", n=len(rows), total=len(rows)))
@@ -199,8 +214,12 @@ def _render_semantic_result(result):
             if provision:
                 st.caption(provision["id"] + " · " + labels[provision["kind"]])
                 _wrapped(provision["text"])
+                if provision.get("topics"):
+                    st.caption(" · ".join(topic_labels[t] for t in provision["topics"]))
                 if provision["actor"]:
                     _wrapped(tr("Исполнитель: {actor}", actor=provision["actor"]))
+                for warning in provision.get("warnings", []):
+                    st.caption(warning_labels[warning])
             with st.expander(tr("Просмотр исходного фрагмента") + " · " + (provision["id"] if provision else block["id"]), expanded=not provision):
                 for ref in (provision["refs"] if provision else [block["id"]]):
                     evidence = blocks[ref]
