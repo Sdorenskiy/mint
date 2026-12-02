@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Experimental V3 full section flow: reuse the semantic registry directly, discover and consolidate functions across sources, propose responsibility for all provisions (including mislabeled prohibitions), review by function and retain unresolved/external records. Optional selected B retrieval with separate roles and revision checks, evidence-linked paragraph proposals, safe selected-section Word writing using the existing pilot writer and local traceability exports. V2 unchanged. Version 21.4.40; live acceptance pending.
+
 - V3 semantic registry: retain well-formed, source-linked provisions when literal actor/number checks fail, with visible warnings instead of deletion. Recover missing per-provision refs only from explicit valid block-level refs; never repair an explicitly invalid reference. Separate role from nonexclusive topics (metrics, data classes, composition, security, interactions), reuse deterministic metric metadata. Skip only recognizable structural furniture as primary model inputs; keep it in the full source registry and nearby context. No additional model verification calls, no V2 or Word changes. Version 21.4.39; live acceptance pending.
 
 - V3 semantic mode: default full-source analysis without preliminary LLM selection. Retain original fragments and numbered nonblank blocks, deterministic table rows and metric fields. Extract multiple typed provisions per block with explicit actor (if stated) and validated source IDs, numeric grounding checks and explicit incomplete statuses. Small batches, nearby same-section context, local source registry and opt-in bounded rejection diagnostics. Legacy experimental modes, V2, retrieval and Word unchanged. Version 21.4.38; live semantic acceptance pending.

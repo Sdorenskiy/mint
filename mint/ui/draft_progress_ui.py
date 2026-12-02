@@ -7,6 +7,10 @@ from ..draft_progress import StageProgress
 from ..i18n import N_, tr
 
 _STAGES = {
+    "v3_function_discovery": N_("Определение функций по исходным требованиям"),
+    "v3_function_merge": N_("Группировка функций"),
+    "v3_allocation": N_("Распределение ответственности"),
+    "v3_derivation": N_("Детализация требований"),
     "atomic_semantic": N_("Смысловой анализ исходных блоков"),
     "source_read": N_("Чтение оригиналов оснований"),
     "atomic_extract": N_("Извлечение атомарных сведений"),

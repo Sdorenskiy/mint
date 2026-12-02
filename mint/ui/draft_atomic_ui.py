@@ -13,6 +13,7 @@ from ..template_draft import DraftError
 from .draft_progress_ui import render_progress
 from .draft_target_ui import _wrapped, _label, _page
 from .draft_review_view import update_review_selection
+from .draft_v3_flow_ui import render_v3_flow
 
 
 def _signature(cfg, sources):
@@ -362,7 +363,7 @@ def _render_result(result):
 
 def render_atomic_sample(cfg):
     st.subheader(tr("V3 — эксперимент извлечения фактов"))
-    st.caption(tr("Выберите только исходные основания A. Вики B, поиск функций, распределение требований и Word не используются."))
+    st.caption(tr("На этапе извлечения используются только основания A. Функции, справочные источники B и Word — на следующих этапах V3."))
     names, _ = list_kb_documents(cfg)
     sources = st.multiselect(tr("Документы-основания из вики"), names, key="atomic_sources")
     signature = _signature(cfg, sources)
@@ -422,4 +423,6 @@ def render_atomic_sample(cfg):
                     status.update(label=tr("Эксперимент завершён"), state="complete")
     saved = st.session_state.get("atomic_result")
     if saved and saved[0] == _result_key(cfg, signature, selected, mode):
+        if saved[1].get("format") == "mint-semantic/2" and saved[1].get("scope") == "all":
+            render_v3_flow(cfg, saved[1], names)
         _render_result(saved[1])
