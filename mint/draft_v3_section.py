@@ -259,7 +259,8 @@ def render_section(cfg, template, analysis, derived, approved):
               "results": results, "requirements": requirements,
               "section_plan": {target["title"]: {"selected_ids": list(permitted)}},
               "references": derived["references"], "dispositions": derived["dispositions"],
-              "approved_claims": sorted(chosen)}
+              "approved_claims": sorted(chosen),
+              "accepted_provisional_catalogue": derived.get("accepted_provisional_catalogue", False)}
     # An exact written paragraph is not proof of semantic coverage. Existing
     # traceability code deliberately reports cited_without_anchor here.
     report["traceability"] = build_traceability(report)
