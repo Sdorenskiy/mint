@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- V3 assertions: prefer selecting numbered source passages without retranscribing; preserve strict optional literal quotes, retain valid ranges of rejected transcriptions as unresolved evidence, never accept altered wording, deduplicate with preference for accepted evidence. Explicit same-section context references and improved front-matter recognition. Separate source-selection and unresolved-text counts; synthetic replay tests for nine rejected candidates. No V2, tables, classification or Word changes. Version 21.4.37; live acceptance pending.
+
 - V3 assertion experiment: preserve ordinary parsed table rows and their positional cells without model selection; separate document context and unresolved layouts from content candidates without deleting evidence. Keep the 18-field mode as comparator. Bounded literal-error recovery and per-fragment diagnostic reasons; optional, bounded local export of rejected parsed JSON candidates for authorized synthetic tests only. No raw transport logs, V2 or Word changes. Version 21.4.36; real-corpus comparison pending.
 
 - V3 comparison experiment: choose the existing 18-field extraction or independent verbatim assertion selection without classification. Both share original scope, deterministic table metrics, evidence coordinates, limits and bounded recovery. Separate mode-labelled exports and UI identity; unclassified categories are not reported as zero. Version 21.4.35; live comparative acceptance pending.

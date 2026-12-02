@@ -74,7 +74,8 @@ COUNTERS = ("fragments_total", "fragments_selected", "fragments_attempted", "fra
             "empty_response", "partial_fragments", "metric_table_fragments",
             "metric_table_rows", "metric_table_fallbacks", "ordinary_table_rows",
             "ordinary_table_fragments", "uncertain_table_rows", "context_records",
-            "candidate_records", "model_windows", "response_items", "trace_omitted")
+            "candidate_records", "model_windows", "response_items", "trace_omitted",
+            "source_selections", "unresolved_text_records")
 
 
 def prepare_atomic_sources(cfg, sources, progress=None):
@@ -149,7 +150,7 @@ def _validated_candidate(raw, span, parts=None, detail=None):
 
 
 def _validated_assertion(raw, span, parts=None, detail=None):
-    """Select one literal contiguous assertion; no semantic fields required.
+    """Select numbered original lines, optionally a literal contiguous assertion.
 
     Accept only a unique match within selected lines. Whitespace differences
     (e.g. CRLF) are tolerated; return the untouched original slice.
@@ -169,7 +170,10 @@ def _validated_assertion(raw, span, parts=None, detail=None):
                 detail.update(field="text", cause="not_full_row")
             return None, "invalid_field"
     else:
-        text = (item.text or "").strip()
+        # A selection is evidence, not a claim that every sentence is a requirement.
+        if item.text is None:
+            return {**evidence, "fields": {}, "origin": "source_selection"}, "accepted"
+        text = item.text.strip()
         if not text or len(text) > 4000:
             if detail is not None:
                 detail.update(field="text", cause="empty" if not text else "too_long")
@@ -191,6 +195,40 @@ def _validated_assertion(raw, span, parts=None, detail=None):
         evidence = {"quote": span["text"][start:end], "start": start, "end": end,
                     "first": first, "last": last}
     return {**evidence, "fields": {}, "origin": "assertion"}, "accepted"
+
+
+def _unresolved_assertion(raw, span, parts):
+    """Keep valid numbered evidence after rejected transcription, never the
+    rejected wording. Invalid schemas/ranges and tables are not salvaged.
+    """
+    if span.get("table_context"):
+        return None
+    try:
+        item = AssertionCandidate.model_validate(raw, strict=True)
+    except ValidationError:
+        return None
+    if not item.text or not item.text.strip() or len(item.text.strip()) > 4000:
+        return None
+    evidence = _selected_evidence(item.first, item.last, span, parts)
+    if evidence is None:
+        return None
+    return {**evidence, "fields": {}, "origin": "unresolved_source",
+            "record_role": "unresolved"}
+
+
+def _merge_fact(facts, seen, fact):
+    """Prefer validated evidence over unresolved evidence at identical offsets."""
+    key = _fact_key(fact)
+    if key not in seen:
+        seen[key] = len(facts)
+        facts.append(fact)
+        return True
+    index = seen[key]
+    if (facts[index].get("record_role") == "unresolved"
+            and fact.get("record_role") != "unresolved"):
+        facts[index] = fact
+        return True
+    return False
 
 
 def _fact_key(fact):
@@ -273,7 +311,7 @@ def _extract_window(cfg, span, parts, counts, *, mode="slots", trace=None):
     if limited:
         counts["response_limit"] += 1
         _record_rejection(trace, counts, "response_limit")
-    facts, seen = [], set()
+    facts, seen = [], {}
     partial = limited
     for raw in items[:MAX_ITEMS]:
         validate = _validated_assertion if mode == "assertions" else _validated_candidate
@@ -283,13 +321,12 @@ def _extract_window(cfg, span, parts, counts, *, mode="slots", trace=None):
             counts[status] += 1
             _record_rejection(trace, counts, status, detail, raw)
             partial = True
-            continue
-        key = _fact_key(fact)
-        if key in seen:
+            if mode == "assertions" and status == "invalid_field":
+                fact = _unresolved_assertion(raw, span, parts)
+            if fact is None:
+                continue
+        if not _merge_fact(facts, seen, fact):
             counts["duplicate"] += 1
-            continue
-        seen.add(key)
-        facts.append(fact)
     return facts, "partial" if partial else "processed", limited
 
 
@@ -352,10 +389,12 @@ _CONTEXT_SECTIONS = {"содержание", "оглавление", "истор
                      "table of contents", "revision history", "change history", "terms",
                      "terms and definitions", "abbreviations"}
 _DOCUMENT_TITLES = {"функциональные требования", "архитектурное решение",
-                    "техническое задание", "functional requirements",
-                    "architecture solution", "technical specification"}
+                    "техническое задание", "контракт информационного обмена",
+                    "протокол согласования", "functional requirements",
+                    "architecture solution", "technical specification",
+                    "information exchange contract", "approval protocol"}
 _METADATA = re.compile(r"^(?:обозначение|редакция|версия документа|статус документа|статус|"
-                       r"document id|revision|document version|document status)\s*(?::|№|\d)", re.I)
+                       r"дата|document id|revision|document version|document status|date)\s*(?::|№|\d)", re.I)
 _EXAMPLE = re.compile(r"^(?:(?:условный|иллюстративный) пример\b|пример\s*:|"
                       r"(?:illustrative|hypothetical) example\b|example\s*:)", re.I)
 
@@ -382,16 +421,19 @@ def _record_role(span, fact):
     front = span.get("fragment", 0) in (1, 2) and (
         not section or section in _DOCUMENT_TITLES)
     if front:
-        if _METADATA.match(quote):
+        # Normalize presentation markup only for metadata detection, not evidence.
+        def clean(value):
+            return value.strip().replace("**", "").strip("*").strip()
+        if _METADATA.match(clean(quote)):
             return "context"
         if not section and span["text"].lstrip().startswith("**") and not re.search(r"[.!?;]$", quote):
             return "context"
-        if section in _DOCUMENT_TITLES and any(_METADATA.match(p.strip())
+        if section in _DOCUMENT_TITLES and any(_METADATA.match(clean(p))
                 for p in span["text"].splitlines()):
             first = next((p.strip() for p in span["text"].splitlines() if p.strip()), "")
             if quote == first and not re.search(r"[.!?;]$", quote):
                 return "context"
-            if re.fullmatch(r"(?:Все .{1,200} вымышлены\.|Не является документом .{1,200}\.)", quote, re.I):
+            if re.fullmatch(r"(?:Все .{1,200} вымышлены\.(?: Документ не является .{1,200}\.)?|(?:Документ )?Не является (?:документом )?.{1,200}\.)", clean(quote), re.I):
                 return "context"
     return "candidate"
 
@@ -462,7 +504,7 @@ def _extract_fragment(cfg, span, counts, *, mode="slots", trace=None):
                        and sum(bool(p["text"].strip()) for p in parts) > 1)
     if (limited or recover_literal) and len(parts) > 1:
         counts["recovery_attempted"] += 1
-        seen = {_fact_key(fact) for fact in facts}
+        seen = {_fact_key(fact): i for i, fact in enumerate(facts)}
         middle = len(parts) // 2
         children = []
         for window in (parts[:middle], parts[middle:]):
@@ -470,16 +512,16 @@ def _extract_fragment(cfg, span, counts, *, mode="slots", trace=None):
             more, child_status, _ = _extract_window(cfg, span, window, counts, mode=mode, trace=trace)
             children.append(child_status)
             for fact in more:
-                key = _fact_key(fact)
-                if key not in seen:
-                    seen.add(key)
-                    facts.append(fact)
+                if _merge_fact(facts, seen, fact):
                     counts["recovery_added"] += 1
                 else:
                     counts["duplicate"] += 1
         if facts or any(s in {"processed", "partial"} for s in children):
             status = "partial"
     counts["accepted"] += len(facts)
+    if mode == "assertions":
+        counts["source_selections"] += sum(f.get("origin") == "source_selection" for f in facts)
+        counts["unresolved_text_records"] += sum(f.get("origin") == "unresolved_source" for f in facts)
     counts["partial_fragments"] += int(status == "partial")
     counts["empty_response"] += int(status == "processed" and not facts)
     return facts, status
@@ -562,6 +604,15 @@ def extract_atomic_sample(cfg, prepared, selected=None, progress=None, *, mode="
         result.append({**span, "revision": prepared["revisions"][span["source"]],
                        "status": status, "facts": facts})
     _verify_originals(cfg, prepared)
+    if mode == "assertions":
+        # Reference only available adjacent fragments of the same source/section.
+        # Full selected fragment text is already retained; do not duplicate it.
+        by_position = {(r["source"], r["section_id"], r["fragment"]): r["id"] for r in result}
+        for row in result:
+            key = (row["source"], row["section_id"])
+            row["context_fragment_ids"] = [by_position[(*key, n)]
+                for n in range(row["fragment"] - 1, row["fragment"] + 2)
+                if (*key, n) in by_position]
     output = {"format": "mint-atomic-sample/2", "scope": scope, "mode": mode, "fragments": result,
               "counts": dict(counts), "fragment_diagnostics": diagnostics, "requires_expert_review": True}
     if extended:

@@ -173,10 +173,11 @@ def test_assertion_extraction():
         facts, status = atomic._extract_fragment(cfg, span, counts, mode="assertions")
     assert ask.call_args.args[1] == "atomic_assertions"
     assert status == "partial" and counts["invalid_field"] == counts["duplicate"] == 1
-    assert [fact["quote"] for fact in facts] == [first, second]
-    assert counts["accepted"] == 2
+    assert [fact["quote"] for fact in facts] == [first, second, span["text"]]
+    assert counts["accepted"] == 3 and counts["unresolved_text_records"] == 1
+    assert facts[-1]["origin"] == "unresolved_source" and facts[-1]["record_role"] == "unresolved"
     for fact in facts:
-        assert not fact["fields"] and fact["origin"] == "assertion"
+        assert not fact["fields"]
         assert span["text"][fact["start"]:fact["end"]] == fact["quote"]
     assert facts[0]["end"] < facts[1]["start"]
     assert atomic._validated_assertion(item(first, 1, 2), span)[1] == "invalid_range"
@@ -356,6 +357,98 @@ def test_diagnostic_trace_and_literal_recovery():
     assert atomic.atomic_private_diagnostics({"fragments": []}) is None
 
 
+
+def test_source_selection_and_rejected_evidence():
+    from collections import Counter
+    cfg = SimpleNamespace(max_tokens=1800, llm_context_tokens=16000, chars_per_token=2.5)
+    # Nine unique rejected transcriptions from trial 02, using the exact relevant
+    # numbered synthetic source line. The original numbered evidence is retained, not the
+    # modified model text; duplicate evidence is stored once per source range.
+    cases = [
+        ("Физическая топология, число узлов и продукты хранения в настоящем решении не определены. Отдельные задания на смежные компоненты выпускаются их владельцами; требования к карточкам, файлам и аналитике не должны переноситься в задание на «Ритм» только по признаку участия в общем процессе.",
+         ["Отдельные задания на смежные компоненты выпускаются их владельцами.",
+          "Требования к карточкам, файлам и аналитике не должны переноситься в задание на «Ритм» только по признаку участия в общем процессе."]),
+        ("Общий показатель появления карточки — 15 минут — установлен владельцем процесса в ГС-ФТ-02. Для «Линии» отводится не более 8 минут от получения валидного события до регистрации карточки при нормальном режиме; показатель отображения результата запроса 10 секунд относится только к рабочему интерфейсу «Линии». Для «Свода» установлены 40 параллельных загрузок фотографий, а также пределы размера и количества из ГС-ФТ-02. Они не характеризуют обработку бинарных данных «Ритмом».",
+         ["Для «Линии» отводится не более 8 минут от получения валидного события до регистрации карточки при нормальном режиме.",
+          "Показатель отображения результата запроса 10 секунд относится только к рабочему интерфейсу «Линии»."]),
+        ("Значение payload\\_digest не вычисляется по номеру редакции; алгоритм вычисления и формат представления контрольной суммы согласуются отдельно. Платформа сохраняет исходный event\\_id, revision, correlation\\_id и значение причины отмены при передаче.",
+         ["Значение payload\\_digest не вычисляется по номеру редакции.",
+          "Алгоритм вычисления и формат представления контрольной суммы согласуются отдельно."]),
+        ("Поле object\\_ref не является адресом файла и не должно автоматически превращаться в публичную ссылку. Способ выдачи доступа к файлу согласуется владельцем «Свода». Бинарное содержимое, изображение и фактический размер файла не передаются в составе события через «Ритм».",
+         ["Поле object_ref не является адресом файла и не должно автоматически превращаться в публичную ссылку."]),
+        ("Категории информации определены в ГС-ФТ-02, п. 3.2. Признак категории каждого блока или вложения передаётся владельцем в data\\_class. «Ритм» сохраняет этот признак при доставке и не определяет категорию по названию реквизита. Если обязательный признак отсутствует, конверт отклоняется с технической причиной; если значение неизвестно согласованному справочнику категорий, сообщение переводится в состояние исключения без дальнейшей доставки до уточнения владельцем.",
+         ["Если обязательный признак отсутствует, конверт отклоняется с технической причиной.",
+          "Если значение неизвестно согласованному справочнику категорий, сообщение переводится в состояние исключения без дальнейшей доставки до уточнения владельцем."]),
+    ]
+    assert sum(len(items) for _, items in cases) == 9
+    for original, items in cases:
+        span = {"section": "Requirements", "text": original}
+        rejected = [{"first": 1, "last": 1, "text": item} for item in items]
+        for item in rejected:
+            assert atomic._validated_assertion(item, span) == (None, "invalid_field")
+        counts = Counter()
+        with patch.object(atomic, "_json", return_value={"items": rejected}) as ask:
+            facts, status = atomic._extract_fragment(cfg, span, counts, mode="assertions")
+        assert ask.call_count == 1 and status == "partial"
+        assert counts["invalid_field"] == len(items)
+        assert counts["unresolved_text_records"] == 1 and len(facts) == 1
+        assert facts[0]["record_role"] == "unresolved"
+        assert not atomic.fact_in_group(facts[0], "all")
+        assert atomic.fact_in_group(facts[0], "unresolved")
+        assert original == span["text"][facts[0]["start"]:facts[0]["end"]] == facts[0]["quote"]
+        # Same source selected directly, without transcription.
+        counts = Counter()
+        with patch.object(atomic, "_json", return_value={"items": [{"first": 1, "last": 1}]}):
+            selected, status = atomic._extract_fragment(cfg, span, counts, mode="assertions")
+        assert status == "processed" and counts["source_selections"] == 1
+        assert selected[0]["origin"] == "source_selection" and selected[0]["quote"] == original
+        assert atomic.fact_in_group(selected[0], "all")
+
+    original = "А не передаёт Б более 10,5 МБ; источник проверяет подпись."
+    span = {"text": original, "section": "Fixture"}
+    for altered in ("А передаёт Б более 10,5 МБ;", "А не передаёт Б более 105 МБ;",
+                    "Б не передаёт А более 10,5 МБ;", "А не передаёт Б более 10.5 МБ;"):
+        raw = {"first": 1, "last": 1, "text": altered}
+        assert atomic._validated_assertion(raw, span) == (None, "invalid_field")
+        fallback = atomic._unresolved_assertion(raw, span, atomic._line_parts(original))
+        assert fallback["quote"] == original and fallback["record_role"] == "unresolved"
+    repeated = {"text": "Same. Same.", "section": "Fixture"}
+    raw = {"first": 1, "last": 1, "text": "Same."}
+    assert atomic._validated_assertion(raw, repeated) == (None, "invalid_field")
+    assert atomic._unresolved_assertion(raw, repeated, atomic._line_parts(repeated["text"]))["quote"] == repeated["text"]
+    # Out-of-window, empty and malformed selections remain rejected.
+    for raw in ({"first": 2, "last": 2}, {"first": True, "last": 1},
+                {"first": 1, "last": 1, "text": ""}, {"first": 1, "last": 1, "guess": "x"}):
+        assert atomic._validated_assertion(raw, span)[0] is None
+        assert atomic._unresolved_assertion(raw, span, atomic._line_parts(original)) is None
+    # Exact selection wins at identical offsets, regardless of reply order.
+    for items in ([{"first": 1, "last": 1, "text": "changed"}, {"first": 1, "last": 1}],
+                  [{"first": 1, "last": 1}, {"first": 1, "last": 1, "text": "changed"}]):
+        counts = Counter()
+        with patch.object(atomic, "_json", return_value={"items": items}):
+            facts, status = atomic._extract_fragment(cfg, span, counts, mode="assertions")
+        assert status == "partial" and len(facts) == 1
+        assert facts[0]["origin"] == "source_selection" and not counts["unresolved_text_records"]
+    # Retain the rejection of a proposed design in the same source selection.
+    proposal = "Рассматривалось ежедневное архивирование всех сообщений. Предложение не принято."
+    span = {"text": proposal, "section": "Decisions"}
+    fact, code = atomic._validated_assertion({"first": 1, "last": 1}, span)
+    assert code == "accepted" and fact["quote"] == proposal
+    # Different presentation, without punctuation or sentence heuristics.
+    span = {"text": "A — not B\r\n  if x ≥ 2,5\r\n→ keep original", "section": "Fixture"}
+    fact, code = atomic._validated_assertion({"first": 1, "last": 3}, span)
+    assert code == "accepted" and fact["quote"] == span["text"]
+    # Metadata markup must not mutate the original quote.
+    for title in ("ФУНКЦИОНАЛЬНЫЕ ТРЕБОВАНИЯ", "КОНТРАКТ ИНФОРМАЦИОННОГО ОБМЕНА",
+                  "ПРОТОКОЛ СОГЛАСОВАНИЯ"):
+        span = {"fragment": 2, "section": title,
+                "text": "Название\n\n**Обозначение:** TEST\n\n**Дата:** 01.12.2026"}
+        for quote in ("Название", "**Обозначение:** TEST", "**Дата:** 01.12.2026"):
+            assert atomic._record_role(span, {"quote": quote}) == "context"
+    assert atomic._record_role({"section": "1. Requirements", "fragment": 3},
+                               {"quote": "Дата: обязательное поле события."}) == "candidate"
+
+
 def test_scope_and_privacy():
     with TemporaryDirectory() as tmp:
         cfg = SimpleNamespace(kb_path=Path(tmp) / "kb", log_path=Path(tmp) / "logs", llm_model="fixture",
@@ -400,6 +493,7 @@ def test_scope_and_privacy():
         assert simple["mode"] == "assertions" and ask.call_args.args[1] == "atomic_assertions"
         assert simple["fragments"][0]["facts"][0]["quote"] == CLAUSE
         assert simple["fragments"][0]["facts"][0]["id"] == selected + ".1"
+        assert simple["fragments"][0]["context_fragment_ids"] == [selected]
         assert report["category_counts"]["interactions"] == report["category_counts"]["participants"] == 1
         for secret in ("private_source", "Desk", "Relay", selected, "fixture"):
             assert secret not in json.dumps(report)
@@ -441,6 +535,7 @@ if __name__ == "__main__":
     test_assertion_extraction()
     test_preserve_table_rows_and_context()
     test_diagnostic_trace_and_literal_recovery()
+    test_source_selection_and_rejected_evidence()
     test_scope_and_privacy()
     test_bounded_recovery()
     print("ИТОГ: V3 whole-document scan, numbered evidence, bounded recovery, categories and safe diagnostics")
