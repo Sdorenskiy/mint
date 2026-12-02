@@ -157,7 +157,9 @@ try:
                           "provisions": [{"id": "F1:L1.P1", "kind": "functional",
                                           "text": "Fixture provision", "actor": "", "refs": ["F1:L1"],
                                           "topics": ["metric", "security"], "warnings": ["number_not_literal"]}]}
-        semantic_result = {"mode": "semantic", "scope": "all", "counts": {"blocks_total": 1},
+        from hashlib import sha256
+        semantic_result = {"format": "mint-semantic/2", "mode": "semantic", "scope": "all", "counts": {"blocks_total": 1},
+                           "source_hashes": {sample_source: sha256(atomic_ui.source_path(cfg_kb, sample_source).read_bytes()).hexdigest()},
                            "status_counts": {"analyzed": 1}, "kind_counts": {"functional": 1},
                            "blocks": [semantic_block], "batch_diagnostics": []}
         with patch.object(atomic_ui, "prepare_atomic_sources", return_value=prepared_sample), \
@@ -177,6 +179,30 @@ try:
         at.selectbox(key="semantic_group").set_value("warnings").run()
         res["semantic_topics"] = (metric_visible and security_visible and category_hidden and
                                   any("Fixture provision" in str(m.value) for m in at.markdown))
+        from mint.ui import draft_v3_flow_ui as flow_ui
+        from mint import draft_v3_functions as flow_core
+        prefix = "v3_" + flow_ui._key(semantic_result)[:16]
+        at.text_input(key=prefix + "_target").set_value("Fixture System").run()
+        at.selectbox(key=prefix + "_role_0").set_value("need").run()
+        def flow_model(_cfg, stage, payload):
+            if stage == "v3_function_discovery":
+                return {"functions": [{"name": "Fixture function", "description": "Fixture duty",
+                                       "refs": ["F1:L1.P1"]}]}
+            if stage == "v3_function_merge":
+                return {"functions": [{"name": "Fixture function", "description": "Fixture duty",
+                                       "members": [r["id"] for r in payload["functions"]]}]}
+            assert stage == "v3_allocation"
+            return {"items": [{"id": "F1:L1.P1", "category": "target", "actor": "Fixture System",
+                               "reason": "Fixture basis", "function_ids": ["C1"], "refs": ["F1:L1.P1"]}]}
+        with patch.object(flow_core, "_json", side_effect=flow_model):
+            at.button(key=prefix + "_assemble").click().run()
+        saved_flow = at.session_state["v3_flow_analysis"]
+        view_key = prefix + "_" + saved_flow[0][:12]
+        at.multiselect(key=view_key + "_functions").set_value(["C1"]).run()
+        res["v3_function_view"] = (saved_flow[1]["merge_status"] == "merged"
+                                   and any("Fixture duty" in str(m.value) for m in at.markdown)
+                                   and any("Fixture basis" in str(m.value) for m in at.markdown))
+        res["errors"] += errors(at)
         at.radio(key="atomic_mode").set_value("slots").run()
         full_fact = {"id": "F1.1", "quote": "Shared beginning.", "start": 0, "end": 17,
                      "fields": {"data_content": "Shared beginning."}}
@@ -413,7 +439,7 @@ check(any("MINT" in t for t in res.get("titles", [])) and res.get("theme"), f"ш
 check(res.get("tabs") == 5, f"пять вкладок: {res.get('tabs')}")
 check(all(res.get(k) for k in ("draft_default_v2", "draft_v2_disabled", "draft_legacy_available", "draft_v3_available", "draft_v2_restored")),
       "V2 по умолчанию, запуск без данных запрещён, прежний режим доступен, переключение обратимо")
-check(all(res.get(k) for k in ("semantic_default", "semantic_topics", "atomic_full_scope", "atomic_category_view", "atomic_assertion_mode", "atomic_full_search", "atomic_table_search", "atomic_section_filter",
+check(all(res.get(k) for k in ("semantic_default", "semantic_topics", "v3_function_view", "atomic_full_scope", "atomic_category_view", "atomic_assertion_mode", "atomic_full_search", "atomic_table_search", "atomic_section_filter",
                                "atomic_selection_retained", "atomic_exact_scope", "atomic_clear", "atomic_cap")),
       "V3: full-text/table search, section filter, persistent selection, exact scope and cap", str(res))
 check(all(res.get(k) for k in ("wizard_preview", "wizard_collection", "wizard_result", "wizard_review_retained",
