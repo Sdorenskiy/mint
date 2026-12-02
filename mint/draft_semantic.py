@@ -5,9 +5,10 @@ remain independent of model answers; coordinates refer to parsed Markdown.
 """
 from collections import Counter
 import json
+import re
 
 from .draft_atomic import (MAX_SAMPLE, MAX_ITEMS, _line_parts, _ordinary_table_rows,
-                           _structured_metrics, _record_rejection)
+                           _structured_metrics, _record_rejection, _record_role, _METADATA)
 from .draft_registry import KINDS
 from .draft_target_analysis import _verify_originals
 from .draft_progress import tracked
@@ -17,6 +18,10 @@ from .version import MINT_VERSION
 
 STAGE = "atomic_semantic"
 KINDS = KINDS | {"metric", "data_category", "example", "rejected"}
+TOPICS = frozenset({"metric", "data_category", "data_content", "security", "interaction"})
+# Topics are nonexclusive; old kind values remain readable during migration.
+TOPIC_KINDS = {"metric", "data_category"}
+_TOC = {"содержание", "оглавление", "contents", "table of contents"}
 BATCH_BLOCKS = 3
 CONTEXT_BLOCKS = 4
 STATUSES = {"analyzed", "context", "uncertain", "partial", "missing", "invalid", "error", "limit"}
@@ -34,6 +39,12 @@ def build_source_registry(prepared, selected=None):
         raise ValueError("Invalid semantic scope")
     chosen = set(ids)
     fragments, blocks = [], []
+    captions = {(span["source"], span["section_id"], span.get("table_context", {}).get("caption"))
+                for span in spans.values() if span.get("table_context", {}).get("caption")}
+    front_sources = {span["source"] for span in spans.values()
+                     if span.get("fragment") in (1, 2) and not span.get("table_context")
+                     and sum(bool(_METADATA.match(line.replace("**", "").strip("* ")))
+                             for line in span["text"].splitlines()) >= 2}
     for sid, span in spans.items():
         if sid not in chosen:
             continue
@@ -55,9 +66,10 @@ def build_source_registry(prepared, selected=None):
                            "source": span["source"], "section": span["section"],
                            "section_id": span["section_id"], "revision": revision,
                            "table_context": span.get("table_context", {}),
-                           "status": "missing", "provisions": []})
+                           "status": "context" if _structural_context(span, row, captions, front_sources) else "missing",
+                           "provisions": []})
     section_ids = {f["section_id"] for f in fragments}
-    return {"format": "mint-semantic/1", "mode": "semantic",
+    return {"format": "mint-semantic/2", "mode": "semantic",
             "scope": "all" if selected is None else "sample",
             "fragments": fragments, "blocks": blocks,
             "sections": {sid: row for sid, row in prepared["sections"].items()
@@ -65,6 +77,34 @@ def build_source_registry(prepared, selected=None):
             "source_hashes": dict(prepared["hashes"]),
             "source_read_issues": list(prepared["issues"]),
             "requires_expert_review": True}
+
+
+def _structural_context(span, row, captions, front_sources):
+    """Recognize only explicit document furniture, never semantic relevance.
+
+    No blanket skipping of history, examples, definitions, mixed paragraphs or
+    arbitrary sections. Every recognized block remains in the source registry.
+    """
+    if row.get("origin") == "table_row":
+        return False
+    text = row["quote"].strip()
+    heading = span["section"].split("›")[-1].strip().casefold()
+    if heading in _TOC and re.search(r"(?:\t|\.{3,}|…{2,})\s*\d+\s*$", text):
+        return True
+    if (span["source"], span["section_id"], text) in captions:
+        return True
+    if span["source"] not in front_sources or span.get("fragment") not in (1, 2):
+        return False
+    # Reuse existing front-matter recognition only within a corroborated front
+    # matter span. A mixed paragraph (even starting with 'Date:') is not skipped.
+    clean = text.replace("**", "").strip("* ")
+    if _METADATA.match(clean):
+        return len(clean) <= 120 and not re.search(r"[;!?]|\.\s+\S", clean)
+    if span.get("fragment") == 1 and len([p for p in span["text"].splitlines() if p.strip()]) != 1:
+        return False
+    if len(clean) > 120 or re.search(r"[.!?;:]", clean):
+        return False
+    return _record_role(span, row) == "context"
 
 
 def _wire(block):
@@ -99,6 +139,8 @@ def _groups(blocks, budget):
     # a block; oversize singleton receives an explicit limit status.
     group = []
     for block in blocks:
+        if block["status"] == "context":
+            continue
         if group and (block["fragment_id"] != group[0]["fragment_id"] or
                       len(group) >= BATCH_BLOCKS or _payload(group + [block], [], budget)[0] is None):
             yield group
@@ -108,10 +150,18 @@ def _groups(blocks, budget):
         yield group
 
 
-def _validate_provision(raw, primary, evidence):
-    if not isinstance(raw, dict) or set(raw) != {"kind", "text", "actor", "refs"}:
+def _validate_provision(raw, primary, evidence, inherited_refs=None):
+    """Hard checks protect structure and traceability, not semantic judgement.
+
+    Preserve a model's meaningful text with a visible warning if a lexical
+    heuristic fails. Never certify its meaning or silently change its wording.
+    """
+    if not isinstance(raw, dict) or not {"kind", "text"} <= set(raw):
         return None
-    kind, statement, actor, refs = (raw[k] for k in ("kind", "text", "actor", "refs"))
+    if set(raw) - {"kind", "text", "actor", "refs", "topics"}:
+        return None
+    kind, statement = raw["kind"], raw["text"]
+    actor, refs = raw.get("actor", ""), raw.get("refs", inherited_refs)
     if (not isinstance(kind, str) or kind not in KINDS or
             not isinstance(statement, str) or not statement.strip() or len(statement) > 1200 or
             not isinstance(actor, str) or len(actor) > 180 or
@@ -119,13 +169,23 @@ def _validate_provision(raw, primary, evidence):
             any(not isinstance(r, str) or r not in evidence for r in refs) or
             len(set(refs)) != len(refs) or primary not in refs):
         return None
-    if actor and (not actor.strip() or not any(actor in evidence[r]["quote"] for r in refs)):
-        return None
-    # This is a numeric grounding guard, NOT proof that a number belongs
-    # to the right measure, actor or condition. Expert review remains required.
+    warnings = []
+    if "refs" not in raw:
+        warnings.append("inherited_refs")
+    # Actor is an optional model suggestion, not an established assignment.
+    actor = actor.strip()
+    if actor and not any(actor.casefold() in evidence[r]["quote"].casefold() for r in refs):
+        warnings.append("actor_not_literal")
     if not _numbers_supported(statement, refs, evidence):
-        return None
-    return {"kind": kind, "text": statement.strip(), "actor": actor, "refs": refs}
+        warnings.append("number_not_literal")
+    topics = raw.get("topics", [])
+    if not isinstance(topics, list) or any(not isinstance(t, str) or t not in TOPICS for t in topics):
+        topics = []
+        warnings.append("invalid_topics")
+    # Do not overwrite a legacy type. Tags are an additional filter dimension.
+    topics = sorted(set(topics) | ({kind} if kind in TOPIC_KINDS else set()))
+    return {"kind": kind, "text": statement.strip(), "actor": actor, "refs": refs,
+            "topics": topics, "warnings": warnings}
 
 
 def _apply_reply(reply, batch, payload, counts, trace):
@@ -160,7 +220,8 @@ def _apply_reply(reply, batch, payload, counts, trace):
             block["status"] = "invalid"
             continue
         row = rows[0]
-        if (set(row) != {"id", "status", "provisions"} or
+        if (not {"id", "status", "provisions"} <= set(row) or
+                set(row) - {"id", "status", "provisions", "refs"} or
                 not isinstance(row["status"], str) or row["status"] not in {"analyzed", "context", "uncertain"} or
                 not isinstance(row["provisions"], list) or
                 (row["status"] == "analyzed" and not row["provisions"]) or
@@ -175,12 +236,14 @@ def _apply_reply(reply, batch, payload, counts, trace):
             if total > MAX_ITEMS:
                 block["status"] = "partial"
                 continue
-            provision = _validate_provision(raw, rid, evidence)
+            provision = _validate_provision(raw, rid, evidence, row.get("refs"))
             if provision is None:
                 reject("invalid_field", raw)
                 block["status"] = "partial"
                 continue
-            key = (provision["kind"], provision["text"], provision["actor"])
+            for warning in provision["warnings"]:
+                counts[warning] += 1
+            key = (provision["kind"], provision["text"], provision["actor"], tuple(provision["refs"]))
             if key in seen:
                 reject("duplicate", raw)
                 block["status"] = "partial"
@@ -207,7 +270,8 @@ def analyze_source_blocks(cfg, prepared, selected=None, progress=None, *, extend
     groups = list(_groups(blocks, budget))
     counts = Counter(fragments_total=len(prepared["spans"]), fragments_selected=len(result["fragments"]),
                      source_count=len(prepared["hashes"]), source_read_errors=len(prepared["issues"]),
-                     blocks_total=len(blocks), batches_total=len(groups))
+                     blocks_total=len(blocks), batches_total=len(groups),
+                     structural_context=sum(b["status"] == "context" for b in blocks))
     trace_budget = {"events": 0, "extended": bool(extended), "private_events": 0,
                     "private_chars": 0, "private_omitted": 0}
     by_section, positions = {}, {}
@@ -221,7 +285,8 @@ def analyze_source_blocks(cfg, prepared, selected=None, progress=None, *, extend
         key, first = positions[batch[0]["id"]]
         _, last = positions[batch[-1]["id"]]
         section = by_section[key]
-        neighbors = []
+        batch_ids = {b["id"] for b in batch}
+        neighbors = [b for b in section[first:last + 1] if b["id"] not in batch_ids]
         for distance in range(1, CONTEXT_BLOCKS + 1):
             for index in (first - distance, last + distance):
                 if 0 <= index < len(section):
@@ -255,6 +320,8 @@ def analyze_source_blocks(cfg, prepared, selected=None, progress=None, *, extend
     result["counts"] = dict(counts)
     result["status_counts"] = dict(Counter(b["status"] for b in blocks))
     result["kind_counts"] = dict(Counter(p["kind"] for b in blocks for p in b["provisions"]))
+    result["topic_counts"] = dict(Counter(t for b in blocks for p in b["provisions"] for t in p["topics"]))
+    result["warning_counts"] = dict(Counter(w for b in blocks for p in b["provisions"] for w in p["warnings"]))
     result["batch_diagnostics"] = diagnostics
     if extended:
         result["private_diagnostics"] = {"format": "mint-semantic-diagnostics/1",
@@ -265,9 +332,10 @@ def analyze_source_blocks(cfg, prepared, selected=None, progress=None, *, extend
 def semantic_diagnostics(result):
     """Only code-owned counts and batch ordinals, no source/model text or IDs."""
     metrics = result.get("metrics", {})
-    return {"format": "mint-semantic-analysis/1", "mint": MINT_VERSION, "mode": "semantic",
+    return {"format": "mint-semantic-analysis/2", "mint": MINT_VERSION, "mode": "semantic",
             "scope": result["scope"], "cold_run": True, "requires_expert_review": True,
             "counts": result["counts"], "status_counts": result["status_counts"],
-            "kind_counts": result["kind_counts"], "batch_diagnostics": result["batch_diagnostics"],
+            "kind_counts": result["kind_counts"], "topic_counts": result.get("topic_counts", {}),
+            "warning_counts": result.get("warning_counts", {}), "batch_diagnostics": result["batch_diagnostics"],
             "total_seconds": metrics.get("total_seconds", 0),
             "stages": safe_stage_metrics(metrics, (STAGE,))}
