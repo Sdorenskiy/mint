@@ -156,11 +156,11 @@ def test_retention_and_topics():
     rid = "F1:L1"
     # Russian inflection, an explicitly specified data class, and a separate
     # number: none of these depend on any named project or target platform.
-    source = "Сведения передаются оператором. Контактный блок относится к персональным данным. Срок 24 часа."
+    source = "Сведения передаются службой. Контактный блок относится к персональным данным. Срок 24 часа."
     batch = [{"id": rid, "status": "missing", "provisions": []}]
     payload = {"blocks": [{"id": rid, "text": source}], "context": []}
     rows = [
-        {"kind": "functional", "text": "Сведения передаются оператором.", "actor": "оператор"},
+        {"kind": "functional", "text": "Сведения передаются службой.", "actor": "служба"},
         {"kind": "constraint", "text": "Контактный блок относится к персональным данным.",
          "topics": ["data_category", "security"]},
         {"kind": "nonfunctional", "text": "Срок 1 сутки.", "topics": ["metric"]},
@@ -172,13 +172,15 @@ def test_retention_and_topics():
     assert batch[0]["status"] == "analyzed"
     p = batch[0]["provisions"]
     assert len(p) == 4 and all(x["refs"] == [rid] for x in p)
-    assert p[0]["actor"] == "оператор" and p[0]["warnings"] == ["inherited_refs", "actor_not_literal"]
+    assert p[0]["actor"] == "служба" and p[0]["warnings"] == ["inherited_refs", "actor_not_literal"]
     assert p[1]["topics"] == ["data_category", "security"] and p[1]["kind"] == "constraint"
     assert p[2]["kind"] == "nonfunctional" and p[2]["topics"] == ["metric"]
     assert "number_not_literal" in p[2]["warnings"]  # no automatic unit conversion or deletion
     assert p[3]["topics"] == ["data_content"]
     assert counts["inherited_refs"] == 4 and counts["actor_not_literal"] == 1
     evidence = {rid: {"quote": source}}
+    # A nominative that is already a literal substring needs no lexical warning.
+    assert sem._validate_provision(dict(rows[0], refs=[rid], actor="служб"), rid, evidence)["warnings"] == []
     # Explicitly wrong refs cannot be repaired by inheriting the row's good refs.
     assert sem._validate_provision(dict(rows[0], refs=["unknown"]), rid, evidence, [rid]) is None
     assert sem._validate_provision(rows[0], rid, evidence) is None
