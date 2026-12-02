@@ -97,7 +97,8 @@ def derive_section(cfg, analysis, template, section_index, selected, *, general=
         raise ValueError("Unresolved function catalogue")
     reference_hashes = {name: sha256(source_path(cfg, name).read_bytes()).hexdigest() for name in sources}
     _verify_originals(cfg, {"hashes": analysis["source_hashes"], "reference_hashes": reference_hashes})
-    rows, decisions = analysis["rows"], analysis["decisions"]
+    rows = {rid: r for rid, r in analysis["rows"].items() if rid not in excluded}
+    decisions = analysis["decisions"]
     budget = _candidate_budget(cfg)
     context = analysis["context"]
     emit = progress or (lambda *_: None)
@@ -124,13 +125,32 @@ def derive_section(cfg, analysis, template, section_index, selected, *, general=
         allowed = {r["id"] for r in batch}
         # Only confirmed allocation evidence, then related original A items.
         remaining = max(0, budget - _size(payload) - 400)
+        evidence_budget = remaining * (2 if sources else 3) // 3
         related = []
         needed = dict.fromkeys(ref for r in batch for ref in r["allocation"]["refs"] if ref not in allowed)
         for rid in needed:
+            if rid not in rows:
+                continue
             row = _wire(rows[rid])
-            if _size(related + [row]) <= remaining // 2:
+            if _size(related + [row]) <= evidence_budget:
                 related.append(row)
-        extra = _related(rows, batch, context, max(0, remaining // 2 - _size(related)),
+        available = allowed | {r["id"] for r in related}
+        unsupported = {r["id"] for r in batch if not set(r["allocation"]["refs"]) <= available}
+        if unsupported:
+            for rid in unsupported:
+                dispositions[rid] = "allocation_evidence_limit"
+            batch = [r for r in batch if r["id"] not in unsupported]
+            allowed -= unsupported
+            if not batch:
+                diagnostics.append({"batch": ordinal, "status": "allocation_evidence_limit", "search": "disabled"})
+                continue
+            # Some remaining items may cite one of the skipped items as evidence.
+            related = [r for r in related if r["id"] not in allowed]
+            for rid in unsupported:
+                if any(rid in r["allocation"]["refs"] for r in batch):
+                    related.append(_wire(rows[rid]))
+            payload["items"] = batch
+        extra = _related(rows, batch, context, max(0, evidence_budget - _size(related)),
                          excluded=[r["id"] for r in related])
         payload["related"] = related + extra
         search_budget = max(0, budget - _size(payload) - 200)
