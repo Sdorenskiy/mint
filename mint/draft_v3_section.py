@@ -6,6 +6,7 @@ semantic correctness or completeness is made by ID/number validation.
 from collections import Counter
 from hashlib import sha256
 import io
+import json
 import re
 
 from .draft_v3_functions import (_ask, _batches, _related, _size, _text, _wire,
@@ -14,6 +15,8 @@ from .draft_function_analysis import _valid_refs
 from .draft_progress import tracked
 from .draft_section_pilot import _open, _section_targets, _write_section
 from .draft_traceability import build_traceability
+from .draft_target_analysis import _verify_originals
+from .kb import source_path
 from .requirement_scope import DRAFTABLE
 from .search import search_parent_child
 from .template_draft import _candidate_budget, _measure_draft, _numbers_supported
@@ -30,13 +33,13 @@ def _section(template, section_index):
     return doc, target, {"title": target["title"], "instructions": instructions}
 
 
-def _reference_hits(cfg, query, sources, basis, budget):
+def _reference_hits(cfg, query, sources, basis, budget, hashes):
     if not sources:
         return [], "disabled"
     try:
         hits, _ = search_parent_child(query[:cfg.max_query_chars], cfg, k_neighbors=5,
                                       return_items=True, allow_sources=tuple(sources),
-                                      exclude_sources=tuple(basis), quiet=True)
+                                      exclude_sources=tuple(basis), expected_hashes=hashes, quiet=True)
     except Exception:
         return [], "search_error"
     if not isinstance(hits, list):
@@ -57,7 +60,7 @@ def _reference_hits(cfg, query, sources, basis, budget):
 
 
 def _single_line(text):
-    return bool(text and not re.search(r"[\r\n\t]|\b(?:F\d+:L\d+(?:\.P\d+)?|[BCH]\d+)\b", text))
+    return bool(text and not re.search(r"[\r\n\t]|\b(?:F\d+:L\d+(?:\.P\d+)?|[BCHP]\d+)\b", text))
 
 
 def _claim(item, allowed, evidence, b_refs):
@@ -78,16 +81,22 @@ def _claim(item, allowed, evidence, b_refs):
 
 @_measure_draft
 def derive_section(cfg, analysis, template, section_index, selected, *, general=False,
-                   reference_sources=None, progress=None):
+                   reference_sources=None, excluded=(), progress=None):
     """Generate reviewable paragraphs. Every selected input has an explicit disposition."""
     _, _, section = _section(template, section_index)
     members = function_members(analysis, selected, general=general)
+    excluded = set(excluded)
+    if not excluded <= set(members):
+        raise ValueError("Invalid excluded duty")
+    members = {k: v for k, v in members.items() if k not in excluded}
     sources = dict(reference_sources or {})
     basis = set(analysis["roles"])
     if set(sources) & basis or any(role not in {"reference", "normative"} for role in sources.values()):
         raise ValueError("Invalid supplementary source roles")
     if analysis["merge_status"] != "merged":
         raise ValueError("Unresolved function catalogue")
+    reference_hashes = {name: sha256(source_path(cfg, name).read_bytes()).hexdigest() for name in sources}
+    _verify_originals(cfg, {"hashes": analysis["source_hashes"], "reference_hashes": reference_hashes})
     rows, decisions = analysis["rows"], analysis["decisions"]
     budget = _candidate_budget(cfg)
     context = analysis["context"]
@@ -127,7 +136,7 @@ def derive_section(cfg, analysis, template, section_index, selected, *, general=
         search_budget = max(0, budget - _size(payload) - 200)
         query = " ".join([context["target"], section["title"], base["function"]["name"]]
                          + [r["text"] for r in batch])
-        hits, search_status = _reference_hits(cfg, query, sources, basis, search_budget)
+        hits, search_status = _reference_hits(cfg, query, sources, basis, search_budget, reference_hashes)
         for hit in hits:
             hit["id"] = "B" + str(len(references) + 1)
             references[hit["id"]] = hit
@@ -177,15 +186,24 @@ def derive_section(cfg, analysis, template, section_index, selected, *, general=
                 dispositions[rid] = "candidate" if rid in covered else "coverage_gap"
         diagnostics.append({"batch": ordinal, "status": "partial" if invalid else "received",
                             "invalid_claims": invalid, "search": search_status})
-    return {"format": "mint-v3-section/1", "template_hash": sha256(template).hexdigest(),
+    _verify_originals(cfg, {"hashes": analysis["source_hashes"], "reference_hashes": reference_hashes})
+    return {"format": "mint-v3-section/1", "analysis_hash": _analysis_hash(analysis),
+            "reference_hashes": reference_hashes, "excluded": sorted(excluded), "template_hash": sha256(template).hexdigest(),
             "section_index": section_index, "section": section["title"], "selected": selected,
             "general": general, "reference_sources": sources, "references": references,
             "claims": claims, "dispositions": dispositions, "batches": diagnostics,
             "requires_expert_review": True}
 
 
-def render_section(template, analysis, derived, approved):
+def _analysis_hash(analysis):
+    return sha256(json.dumps(analysis, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def render_section(cfg, template, analysis, derived, approved):
     """Write only explicitly selected, structurally valid proposals; never fixed text."""
+    _verify_originals(cfg, {"hashes": analysis["source_hashes"], "reference_hashes": derived["reference_hashes"]})
+    if _analysis_hash(analysis) != derived["analysis_hash"]:
+        raise ValueError("Analysis changed")
     if sha256(template).hexdigest() != derived["template_hash"]:
         raise ValueError("Template changed")
     doc, target, _ = _section(template, derived["section_index"])
@@ -195,6 +213,7 @@ def render_section(template, analysis, derived, approved):
         raise ValueError("Select valid reviewed proposals")
     rows, decisions = analysis["rows"], analysis["decisions"]
     permitted = function_members(analysis, derived["selected"], general=derived["general"])
+    permitted = {k: v for k, v in permitted.items() if k not in derived["excluded"]}
     texts, results = {}, []
     for claim in derived["claims"]:
         if claim["id"] not in chosen:
@@ -226,4 +245,6 @@ def render_section(template, analysis, derived, approved):
     report["written_need_ids"] = list(dict.fromkeys(rid for r in results for rid in r["need_refs"]))
     report["unwritten_need_ids"] = [rid for rid in permitted if rid not in report["written_need_ids"]]
     report["counts"] = dict(Counter(report["dispositions"].values()))
+    report["excluded_need_ids"] = derived["excluded"]
+    _verify_originals(cfg, {"hashes": analysis["source_hashes"], "reference_hashes": derived["reference_hashes"]})
     return stream.getvalue(), report
