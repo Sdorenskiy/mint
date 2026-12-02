@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- V3 semantic mode: default full-source analysis without preliminary LLM selection. Retain original fragments and numbered nonblank blocks, deterministic table rows and metric fields. Extract multiple typed provisions per block with explicit actor (if stated) and validated source IDs, numeric grounding checks and explicit incomplete statuses. Small batches, nearby same-section context, local source registry and opt-in bounded rejection diagnostics. Legacy experimental modes, V2, retrieval and Word unchanged. Version 21.4.38; live semantic acceptance pending.
+
 - V3 assertions: prefer selecting numbered source passages without retranscribing; preserve strict optional literal quotes, retain valid ranges of rejected transcriptions as unresolved evidence, never accept altered wording, deduplicate with preference for accepted evidence. Explicit same-section context references and improved front-matter recognition. Separate source-selection and unresolved-text counts; synthetic replay tests for nine rejected candidates. No V2, tables, classification or Word changes. Version 21.4.37; live acceptance pending.
 
 - V3 assertion experiment: preserve ordinary parsed table rows and their positional cells without model selection; separate document context and unresolved layouts from content candidates without deleting evidence. Keep the 18-field mode as comparator. Bounded literal-error recovery and per-fragment diagnostic reasons; optional, bounded local export of rejected parsed JSON candidates for authorized synthetic tests only. No raw transport logs, V2 or Word changes. Version 21.4.36; real-corpus comparison pending.
