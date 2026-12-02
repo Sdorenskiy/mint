@@ -227,7 +227,7 @@ def _functions(cfg, rows, context, emit, budget, trace=None):
     # A successful whole-registry answer already is a global catalogue. No
     # mandatory second LLM call to repeat the same decision.
     if len(parts) == 1 and len(diagnostics) == 1:
-        return catalogue(current.values()), proposals, diagnostics, "merged"
+        return catalogue(current.values()), proposals, diagnostics, ("merged" if diagnostics[0] == "received" else "provisional")
     # Large inputs or bounded recovery: consolidate in groups with small
     # response contracts. At each level every original hypothesis survives.
     for level in range(6):
@@ -244,7 +244,7 @@ def _functions(cfg, rows, context, emit, budget, trace=None):
                                "members": members, "refs": list(dict.fromkeys(
                                    rid for h in members for rid in proposals[h]["refs"]))}
         if complete:
-            return catalogue(merged.values()), proposals, diagnostics, "merged"
+            return catalogue(merged.values()), proposals, diagnostics, ("merged" if all(x == "received" for x in diagnostics) else "provisional")
         if len(merged) >= len(current):
             return catalogue(merged.values()), proposals, diagnostics, "provisional"
         current = merged
@@ -268,12 +268,13 @@ def infer_v3_context(cfg, semantic, roles, template=None, current=None):
             candidates.append(normalize_context(answer))
     if not candidates:
         raise DraftError("Context unavailable")
+    existing = base["current"]
     if len(candidates) == 1 and len(parts) == 1:
-        return candidates[0]
+        return {k: existing[k] or candidates[0][k] for k in existing}
     # Do not infer a single target from a majority of partial answers.
     if len(candidates) == len(parts):
-        return {k: candidates[0][k] if all(c[k] == candidates[0][k] for c in candidates) else ""
-                for k in candidates[0]}
+        return {k: existing[k] or (candidates[0][k] if all(c[k] == candidates[0][k] for c in candidates) else "")
+                for k in existing}
     return normalize_context(current or {})
 
 
