@@ -7,7 +7,7 @@ from collections import Counter
 import json
 
 from .document_context import confirm_context
-from .draft_function_analysis import _valid_refs
+from .draft_function_analysis import _valid_refs, is_target
 from .draft_progress import tracked
 from .draft_registry import SOURCE_ROLES
 from .draft_target_analysis import _verify_originals
@@ -226,7 +226,8 @@ def assemble_functions(cfg, semantic, roles, context, progress=None):
                     decisions[rid]["status"] = "invalid_response"
                     continue
                 # Raw uncertain layout/partial source cannot silently become an approved duty.
-                if rows[rid]["block_status"] not in {"analyzed", "context"} and category in DRAFTABLE:
+                if category in DRAFTABLE and (rows[rid]["block_status"] not in {"analyzed", "context"}
+                                              or not is_target(actor, context["target"])):
                     category = "uncertain"
                 decisions[rid] = {"category": category, "status": "proposed", "function_ids": links,
                                   "refs": refs, "reason": reason, "actor": actor}
@@ -249,5 +250,6 @@ def function_members(analysis, selected, *, general=False):
         raise ValueError("Unknown function")
     return {rid: row for rid, row in analysis["rows"].items()
             if analysis["decisions"][rid]["category"] in DRAFTABLE
+            and analysis["decisions"][rid]["status"] == "proposed"
             and (selected.intersection(analysis["decisions"][rid]["function_ids"])
                  or general and not analysis["decisions"][rid]["function_ids"])}
