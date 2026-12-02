@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- V3: use a compact global function catalogue with a dedicated context budget, bounded smaller-input recovery and an explicitly provisional catalogue when reconciliation fails. Suggest context from source provisions and template, preserving confirmed values. Restore local full semantic snapshots against freshly parsed originals without repeating model extraction; record text-free rejection and JSON failure counters. Version 21.4.41; live acceptance pending.
+
 - Experimental V3 full section flow: reuse the semantic registry directly, discover and consolidate functions across sources, propose responsibility for all provisions (including mislabeled prohibitions), review by function and retain unresolved/external records. Optional selected B retrieval with separate roles and revision checks, evidence-linked paragraph proposals, safe selected-section Word writing using the existing pilot writer and local traceability exports. V2 unchanged. Version 21.4.40; live acceptance pending.
 
 - V3 semantic registry: retain well-formed, source-linked provisions when literal actor/number checks fail, with visible warnings instead of deletion. Recover missing per-provision refs only from explicit valid block-level refs; never repair an explicitly invalid reference. Separate role from nonexclusive topics (metrics, data classes, composition, security, interactions), reuse deterministic metric metadata. Skip only recognizable structural furniture as primary model inputs; keep it in the full source registry and nearby context. No additional model verification calls, no V2 or Word changes. Version 21.4.39; live acceptance pending.
