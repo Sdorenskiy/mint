@@ -99,7 +99,19 @@ def _structural_context(span, row, captions, front_sources):
     # matter span. A mixed paragraph (even starting with 'Date:') is not skipped.
     clean = text.replace("**", "").strip("* ")
     if _METADATA.match(clean):
-        return len(clean) <= 120 and not re.search(r"[;!?]|\.\s+\S", clean)
+        # A compact ID, revision or numeric date is structural. Leave free-form
+        # metadata values to the model: they can contain substantive clauses.
+        label, sep, value = clean.partition(":")
+        if not sep:
+            return False
+        label, value = label.strip().casefold(), value.strip()
+        if label in {"статус", "статус документа", "document status"}:
+            return value.casefold() in {"проект", "черновик", "согласован", "согласовано",
+                                       "утвержден", "утверждён", "утверждено",
+                                       "draft", "approved", "final"}
+        if label in {"дата", "date"}:
+            return bool(re.fullmatch(r"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}", value))
+        return bool(re.fullmatch(r"[\w]+(?:[-./][\w]+)*", value))
     if span.get("fragment") == 1 and len([p for p in span["text"].splitlines() if p.strip()]) != 1:
         return False
     if len(clean) > 120 or re.search(r"[.!?;:]", clean):
@@ -241,6 +253,12 @@ def _apply_reply(reply, batch, payload, counts, trace):
                 reject("invalid_field", raw)
                 block["status"] = "partial"
                 continue
+            # The existing strict table parser already knows this row contains
+            # a metric. Add a topic to substantive requirements without
+            # changing their role or treating examples as obligations.
+            if (block.get("fields", {}).get("metric_value") and
+                    provision["kind"] in {"functional", "nonfunctional", "constraint", "metric"}):
+                provision["topics"] = sorted(set(provision["topics"]) | {"metric"})
             for warning in provision["warnings"]:
                 counts[warning] += 1
             key = (provision["kind"], provision["text"], provision["actor"], tuple(provision["refs"]))
