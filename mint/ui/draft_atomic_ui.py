@@ -154,7 +154,7 @@ def _render_result(result):
     st.subheader(tr("Реестр исходных сведений"))
     st.caption(_mode_labels()[mode])
     st.caption(tr("Кандидаты прошли только программную проверку. Смысловая точность и полнота требуют экспертной оценки."))
-    st.text(tr("Принято кандидатов: {n}; обработано фрагментов: {done} из {total}.",
+    st.text(tr("Сохранено записей: {n}; обработано фрагментов: {done} из {total}.",
                n=counts.get("accepted", 0), done=counts.get("fragments_processed", 0),
                total=counts.get("fragments_selected", 0)))
     st.caption(tr("Без зарегистрированных ошибок: {complete}; частичные: {partial}; не обработаны: {failed}; пустые ответы: {empty}.",
@@ -168,6 +168,9 @@ def _render_result(result):
         st.caption(tr("Строк обычных таблиц: {rows}; неоднозначных: {uncertain}; служебный контекст: {context}; содержательных кандидатов: {candidates}.",
                       rows=counts.get("ordinary_table_rows", 0), uncertain=counts.get("uncertain_table_rows", 0),
                       context=counts.get("context_records", 0), candidates=counts.get("candidate_records", 0)))
+    if mode == "assertions":
+        st.caption(tr("Выбрано исходных отрывков: {selected}; текстовых опор на проверку: {unresolved}.",
+                      selected=counts.get("source_selections", 0), unresolved=counts.get("unresolved_text_records", 0)))
     if counts.get("source_read_errors") or counts.get("partial_fragments") or counts.get("fragments_failed"):
         st.warning(tr("Есть ограничения или ошибки разбора. Полный проход не означает полноту извлечённых сведений."))
     if result.get("scope") != "all":
@@ -182,7 +185,7 @@ def _render_result(result):
     }
     if mode == "assertions":
         categories = {"all": tr("Содержательные кандидаты"), "metrics": categories["metrics"],
-                      "context": tr("Служебный контекст"), "unresolved": tr("Неоднозначные строки")}
+                      "context": tr("Служебный контекст"), "unresolved": tr("Требуют проверки")}
         st.caption(tr("Классификация не выполнялась; в показателях только программно разобранные таблицы."))
     totals = {g: sum(fact_in_group(fact, g) for _, fact in rows) for g in categories}
     group = st.selectbox(tr("Категория сведений"), list(categories),
@@ -197,6 +200,10 @@ def _render_result(result):
     for span, fact in _page(filtered, "atomic_fact_page", size=10):
         with st.container(border=True):
             st.caption(fact["id"])
+            if fact.get("origin") == "source_selection":
+                st.caption(tr("Выбран исходный отрывок; не отдельное подтверждённое требование."))
+            elif fact.get("origin") == "unresolved_source":
+                st.caption(tr("Исходный отрывок сохранён после отклонения цитаты; требуется проверка."))
             if fact.get("table_row"):
                 row = fact["table_row"]
                 if row["layout"] == "aligned":
