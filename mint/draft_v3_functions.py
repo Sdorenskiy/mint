@@ -10,6 +10,7 @@ from .document_context import confirm_context
 from .draft_function_analysis import _valid_refs
 from .draft_progress import tracked
 from .draft_registry import SOURCE_ROLES
+from .draft_target_analysis import _verify_originals
 from .requirement_scope import CATEGORIES, DRAFTABLE
 from .template_draft import DraftError, _candidate_budget, _candidates, _json, _measure_draft
 
@@ -181,6 +182,7 @@ def _functions(cfg, rows, context, emit, budget):
 @_measure_draft
 def assemble_functions(cfg, semantic, roles, context, progress=None):
     context = confirm_context(context)
+    _verify_originals(cfg, {"hashes": semantic["source_hashes"]})
     rows = semantic_rows(semantic, roles)
     emit = progress or (lambda *_: None)
     budget = _candidate_budget(cfg)
@@ -231,7 +233,9 @@ def assemble_functions(cfg, semantic, roles, context, progress=None):
     else:
         for decision in decisions.values():
             decision["status"] = "catalogue_unresolved"
+    _verify_originals(cfg, {"hashes": semantic["source_hashes"]})
     return {"format": "mint-v3-functions/1", "context": context, "roles": dict(roles),
+            "source_hashes": dict(semantic["source_hashes"]), "source_read_issues": semantic.get("source_read_issues", []),
             "rows": rows, "functions": functions, "local_proposals": proposals,
             "discovery_statuses": discovery, "merge_status": merge_status, "decisions": decisions,
             "counts": dict(Counter(d["category"] for d in decisions.values())),
