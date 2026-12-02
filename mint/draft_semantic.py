@@ -392,7 +392,7 @@ def restore_semantic(cfg, prepared, snapshot):
         if (status == "analyzed" and not provisions or status == "context" and provisions
                 or provisions and not primary):
             raise ValueError("Inconsistent saved provisions")
-        evidence = {rid: {"quote": blocks[rid]["quote"] + "\\n" +
+        evidence = {rid: {"quote": blocks[rid]["quote"] + "\n" +
                            blocks[rid].get("table_context", {}).get("header", "")}
                     for rid in primary + nearby}
         restored = []
