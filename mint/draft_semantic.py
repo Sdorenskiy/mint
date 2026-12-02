@@ -56,11 +56,12 @@ def build_source_registry(prepared, selected=None):
                            "section_id": span["section_id"], "revision": revision,
                            "table_context": span.get("table_context", {}),
                            "status": "missing", "provisions": []})
+    section_ids = {f["section_id"] for f in fragments}
     return {"format": "mint-semantic/1", "mode": "semantic",
             "scope": "all" if selected is None else "sample",
             "fragments": fragments, "blocks": blocks,
             "sections": {sid: row for sid, row in prepared["sections"].items()
-                         if sid in {f["section_id"] for f in fragments}},
+                         if sid in section_ids},
             "source_hashes": dict(prepared["hashes"]),
             "source_read_issues": list(prepared["issues"]),
             "requires_expert_review": True}
@@ -187,7 +188,7 @@ def _apply_reply(reply, batch, payload, counts, trace):
             seen.add(key)
             provision["id"] = f'{rid}.P{len(block["provisions"]) + 1}'
             block["provisions"].append(provision)
-        if block.get("table_row", {}).get("layout") == "uncertain" and block["status"] == "analyzed":
+        if block.get("table_row", {}).get("layout") == "uncertain" and block["status"] in {"analyzed", "context"}:
             block["status"] = "uncertain"
     if total >= MAX_ITEMS:
         counts["response_limit"] += 1
@@ -234,6 +235,9 @@ def analyze_source_blocks(cfg, prepared, selected=None, progress=None, *, extend
                 block["status"] = "limit"
         else:
             counts["model_windows"] += 1
+            for block in batch:
+                block["input_context_ids"] = [row["id"] for row in payload["context"]]
+                block["input_batch_ids"] = [row["id"] for row in payload["blocks"]]
             try:
                 reply = _json(cfg, STAGE, payload)
             except DraftError:
@@ -266,4 +270,4 @@ def semantic_diagnostics(result):
             "counts": result["counts"], "status_counts": result["status_counts"],
             "kind_counts": result["kind_counts"], "batch_diagnostics": result["batch_diagnostics"],
             "total_seconds": metrics.get("total_seconds", 0),
-            "stages": safe_stage_metrics(metrics.get("stages", {}))}
+            "stages": safe_stage_metrics(metrics, (STAGE,))}
