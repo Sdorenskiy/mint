@@ -71,9 +71,8 @@ def scenario(target, external, duty, prohibition, metric, category, b_text):
                 return {"functions": [{"name": "Manage duty", "description": duty,
                                        "refs": [payload["items"][0]["id"]]}]}
             if stage == "v3_function_merge":
-                assert len(payload["functions"]) >= 2
-                return {"functions": [{"name": "Manage duty", "description": duty,
-                                       "members": [h["id"] for h in payload["functions"]]}]}
+                raise AssertionError("Global catalogue must not be merged a second time")
+
             assert stage == "v3_allocation"
             results = []
             for item in payload["items"]:
@@ -101,7 +100,8 @@ def scenario(target, external, duty, prohibition, metric, category, b_text):
         assert analysis["decisions"][ids[other]]["category"] == "other"
         assert ids[example] not in functions.function_members(analysis, ["C1"])
         assert ids[prohibition] in functions.function_members(analysis, ["C1"])
-        assert calls.count("v3_function_discovery") >= 2
+        assert calls.count("v3_function_discovery") == 1
+        assert "v3_function_merge" not in calls
 
         raw = template()
         options = pilot_sections(raw)
@@ -181,17 +181,102 @@ def scenario(target, external, duty, prohibition, metric, category, b_text):
             raise AssertionError("Stale original reused")
 
 
-def test_incomplete_merge():
-    rows = {"R1": {"id": "R1", "source": "a", "section": "", "source_role": "need",
-                   "quote": "Need.", "text": "Need.", "kind": "functional", "actor_hint": "",
-                   "topics": [], "block_status": "analyzed", "evidence": []}}
+def test_global_and_recovery():
+    rows = {f"R{i}": {"id": f"R{i}", "source": "a", "section": "Section", "source_role": "need",
+                      "quote": "Need.", "text": "Need " + str(i) + " " + "detail " * 12,
+                      "kind": "functional", "actor_hint": "", "topics": [],
+                      "block_status": "analyzed", "evidence": []}
+            for i in range(272)}
     cfg = SimpleNamespace(max_tokens=3000, llm_context_tokens=100000)
-    answers = [{"functions": [{"name": "Function", "description": "Need", "refs": ["R1"]}]},
-               {"functions": []}]
-    with patch.object(functions, "_json", side_effect=answers):
+    budget = functions.catalogue_budget(cfg)
+    trace = []
+
+    def model(_cfg, stage, payload):
+        assert stage == "v3_function_discovery"
+        assert len(payload["items"]) == 272
+        assert functions._size(payload) <= budget
+        return {"functions": [{"name": "Function", "description": "Need", "refs": ["R0", "R271"]}]}
+
+    with patch.object(functions, "_json", side_effect=model) as call:
         catalogue, proposals, _, status = functions._functions(cfg, rows, {"target": "X"},
-                                                                lambda *_: None, 8000)
-    assert catalogue == {} and proposals and status == "invalid_merge"
+                                                                lambda *_: None, budget, trace)
+    assert call.call_count == 1 and status == "merged" and len(catalogue) == 1
+    assert catalogue["C1"]["refs"] == ["R0", "R271"]
+
+    # Full response failure, two successful smaller batches, failed merge:
+    # all valid local proposals survive, with explicit provisional status.
+    def fallback(_cfg, stage, payload):
+        if stage == "v3_function_discovery":
+            if len(payload["items"]) == 272:
+                raise DraftError("Scripted model error")
+            return {"functions": [{"name": "Function", "description": "Need",
+                                   "refs": [payload["items"][0]["id"]]}]}
+        assert stage == "v3_function_merge"
+        return {"functions": []}
+
+    trace = []
+    with patch.object(functions, "_json", side_effect=fallback):
+        catalogue, proposals, statuses, status = functions._functions(cfg, rows, {"target": "X"},
+                                                                       lambda *_: None, budget, trace)
+    assert status == "provisional" and len(catalogue) == len(proposals) == 2
+    assert set(ref for f in catalogue.values() for ref in f["refs"]) == {"R0", "R136"}
+    assert any(t["status"] == "model_error" for t in trace)
+    assert any(t["rejections"].get("missing_members") for t in trace)
+    assert statuses == ["received", "received"]
+
+    # Unknown IDs cannot become evidence, but surviving candidates are visible.
+    def partial(_cfg, stage, payload):
+        return {"functions": [{"name": "Valid", "description": "Need", "refs": ["R0"]},
+                              {"name": "Invalid", "description": "Need", "refs": ["R9999"]}]}
+
+    with patch.object(functions, "_json", side_effect=partial):
+        catalogue, _, statuses, status = functions._functions(cfg, rows, {"target": "X"},
+                                                               lambda *_: None, budget)
+    assert status == "provisional" and statuses == ["partial"]
+    assert len(catalogue) == 1 and catalogue["C1"]["refs"] == ["R0"]
+
+
+def test_restore_and_context():
+    from mint import draft_semantic as semantic
+    with TemporaryDirectory() as tmp:
+        cfg = SimpleNamespace(kb_path=Path(tmp) / "kb", max_tokens=3000, llm_context_tokens=100000)
+        path = source_path(cfg, "need.md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("The controller shall collect sensor readings.", encoding="utf-8")
+        prepared = prepare_atomic_sources(cfg, ["need.md"])
+        def primary(_cfg, stage, payload):
+            return {"items": [{"id": b["id"], "status": "analyzed",
+                               "provisions": [{"kind": "functional", "text": b["text"],
+                                               "refs": [b["id"]], "actor": "", "topics": []}]}
+                              for b in payload["blocks"]]}
+        with patch.object(semantic, "_json", side_effect=primary):
+            snapshot = semantic.analyze_source_blocks(cfg, prepared)
+        with patch.object(semantic, "_json", side_effect=AssertionError("must not call model")):
+            restored = semantic.restore_semantic(cfg, prepared, snapshot)
+        assert restored["restored"] and restored["blocks"] == snapshot["blocks"]
+        assert not semantic.semantic_diagnostics(restored)["cold_run"]
+        roles = {"need.md": "need"}
+        def context_model(_cfg, stage, payload):
+            assert stage == "v3_context" and payload["items"]
+            return {"target": "Controller", "objective": "Collect readings"}
+        with patch.object(functions, "_json", side_effect=context_model):
+            proposal = functions.infer_v3_context(cfg, restored, roles, current={"target": "Confirmed"})
+        assert proposal["target"] == "Confirmed" and proposal["objective"] == "Collect readings"
+        tampered = deepcopy(snapshot)
+        tampered["blocks"][0]["quote"] = "Changed"
+        try:
+            semantic.restore_semantic(cfg, prepared, tampered)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Changed source quote accepted")
+        path.write_text("Changed source", encoding="utf-8")
+        try:
+            semantic.restore_semantic(cfg, prepared, snapshot)
+        except DraftError:
+            pass
+        else:
+            raise AssertionError("Stale registry accepted")
 
 
 if __name__ == "__main__":
@@ -201,5 +286,6 @@ if __name__ == "__main__":
     scenario("Equipment Controller", "Maintenance Office", "Track equipment availability.",
              "Do not start an unavailable device.", "Refresh availability within 10 seconds.",
              "Telemetry is operational information.", "Device state is read through the approved interface.")
-    test_incomplete_merge()
+    test_global_and_recovery()
+    test_restore_and_context()
     print("V3 section flow regressions passed")
