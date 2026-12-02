@@ -6,6 +6,7 @@ import streamlit as st
 from ..draft_atomic import (MAX_SAMPLE, MODE_STAGES, atomic_diagnostics, extract_atomic_sample, prepare_atomic_sources,
                             fact_rows, fact_in_group, atomic_private_diagnostics)
 from ..draft_checkpoint import _identity
+from ..draft_semantic import analyze_source_blocks, semantic_diagnostics, STAGE as SEMANTIC_STAGE
 from ..i18n import tr
 from ..kb import list_kb_documents, source_path
 from ..template_draft import DraftError
@@ -84,7 +85,8 @@ def _reset_sample_widgets():
         if key.startswith(_PICK_PREFIX) or key in (
                 _SELECTION, "atomic_selection", "atomic_preview", "atomic_result_fragment",
                 "atomic_query", "atomic_section_filter", "atomic_selected_only", "atomic_sample_page",
-                "atomic_category", "atomic_fact_query", "atomic_fact_page", "atomic_problem_page"):
+                "atomic_category", "atomic_fact_query", "atomic_fact_page", "atomic_problem_page",
+                "semantic_group", "semantic_query", "semantic_page"):
             session.pop(key, None)
 
 
@@ -140,15 +142,100 @@ def _render_sample_picker(spans):
 
 def _result_key(cfg, signature, selected, mode="slots"):
     return (signature, None if selected is None else tuple(sorted(selected)), mode,
-            _identity(cfg, "", "", stage=MODE_STAGES[mode]), str(getattr(cfg, "llm_model", "")))
+            _identity(cfg, "", "", stage=SEMANTIC_STAGE if mode == "semantic" else MODE_STAGES[mode]), str(getattr(cfg, "llm_model", "")))
 
 
 def _mode_labels():
-    return {"slots": tr("Извлечение с классификацией (18 полей)"),
+    return {"semantic": tr("Смысловой анализ всех исходных блоков"),
+            "slots": tr("Извлечение с классификацией (18 полей)"),
             "assertions": tr("Только исходные утверждения (без классификации)")}
 
 
+def _render_semantic_result(result):
+    st.subheader(tr("Реестр смысловых положений"))
+    st.caption(tr("Исходные блоки сохранены независимо от ответа модели. Положения требуют смысловой проверки; ответственность целевой системы ещё не определена."))
+    counts = result["counts"]
+    statuses = result["status_counts"]
+    kinds = result["kind_counts"]
+    st.text(tr("Исходных блоков: {blocks}; выделено положений: {provisions}; обработано без зарегистрированных ошибок: {done}.",
+               blocks=counts["blocks_total"], provisions=sum(kinds.values()),
+               done=statuses.get("analyzed", 0) + statuses.get("context", 0)))
+    st.caption(tr("Служебных блоков: {context}; требуют проверки или не обработаны: {pending}.",
+                  context=statuses.get("context", 0),
+                  pending=counts["blocks_total"] - statuses.get("analyzed", 0) - statuses.get("context", 0)))
+    if counts.get("source_read_errors") or counts.get("context_omitted") or counts.get("invalid_range"):
+        st.warning(tr("Есть ограничения или ошибки разбора. Полный проход не означает полноту извлечённых сведений."))
+    labels = {
+        "functional": tr("Функциональное требование"), "nonfunctional": tr("Нефункциональное требование"),
+        "metric": tr("Показатели назначения"), "data_category": tr("Категории данных"),
+        "constraint": tr("Ограничение"), "definition": tr("Определение"),
+        "current_state": tr("Текущее состояние"), "open_question": tr("Открытый вопрос"),
+        "reference": tr("Ссылка"), "example": tr("Пример"), "rejected": tr("Отклонённое предложение"),
+        "non_requirement": tr("Не требование"), "uncertain": tr("Требуют проверки"),
+    }
+    groups = {"all": tr("Все положения"), **{k: labels[k] for k in kinds},
+              "pending": tr("Неоднозначные и необработанные блоки"), "context": tr("Служебный контекст"),
+              "source": tr("Все исходные блоки")}
+    group = st.selectbox(tr("Категория сведений"), list(groups), format_func=groups.get,
+                         key="semantic_group")
+    query = st.text_input(tr("Поиск по извлечённым сведениям"), key="semantic_query").casefold().split()
+    blocks = {b["id"]: b for b in result["blocks"]}
+    rows = []
+    for block in blocks.values():
+        if group in {"source", "pending", "context"}:
+            if (group == "source" or
+                    group == "pending" and block["status"] not in {"analyzed", "context"} or
+                    group == "context" and block["status"] == "context"):
+                rows.append((block, None))
+        else:
+            rows.extend((block, p) for p in block["provisions"] if group == "all" or p["kind"] == group)
+    rows = [(b, p) for b, p in rows if all(t in (b["quote"] + " " + b["section"] + " " +
+             (p["text"] + " " + p["actor"] if p else "")).casefold() for t in query)]
+    st.caption(tr("Найдено: {n} из {total}", n=len(rows), total=len(rows)))
+    for block, provision in _page(rows, "semantic_page", size=10):
+        with st.container(border=True):
+            st.caption(block["id"] + " · " + block["status"])
+            _wrapped(block["source"] + " › " + block["section"])
+            if provision:
+                st.caption(provision["id"] + " · " + labels[provision["kind"]])
+                _wrapped(provision["text"])
+                if provision["actor"]:
+                    _wrapped(tr("Исполнитель: {actor}", actor=provision["actor"]))
+            with st.expander(tr("Просмотр исходного фрагмента") + " · " + (provision["id"] if provision else block["id"]), expanded=not provision):
+                for ref in (provision["refs"] if provision else [block["id"]]):
+                    evidence = blocks[ref]
+                    st.caption(ref + " · " + evidence["source"] + " › " + evidence["section"])
+                    if evidence["table_context"].get("header"):
+                        _wrapped(evidence["table_context"]["header"])
+                    _wrapped(evidence["quote"])
+    st.caption(tr("Локальная выгрузка содержит исходные тексты. Не передавайте её за пределы контура."))
+    st.download_button(tr("Скачать локальный реестр положений"),
+                       json.dumps({k: v for k, v in result.items() if k != "private_diagnostics"},
+                                  ensure_ascii=False, indent=2, allow_nan=False),
+                       file_name="mint_semantic_private.json", mime="application/json", key="semantic_private")
+    st.download_button(tr("Скачать обезличенные данные для анализа"),
+                       json.dumps(semantic_diagnostics(result), ensure_ascii=False, indent=2, allow_nan=False),
+                       file_name="mint_semantic_analysis.json", mime="application/json", key="semantic_safe")
+    detail = result.get("private_diagnostics")
+    if detail is not None:
+        st.warning(tr("Расширенная диагностика содержит исходный текст и отклонённые ответы модели. Только для разрешённых синтетических испытаний; проверьте файл перед передачей."))
+        st.caption(tr("Пропущено записей расширенной диагностики из-за лимита: {n}.", n=detail["omitted"]))
+        st.download_button(tr("Скачать расширенную диагностику (локально)"),
+                           json.dumps(detail, ensure_ascii=False, indent=2, allow_nan=False),
+                           file_name="mint_semantic_diagnostics_private.json", mime="application/json",
+                           key="semantic_detail")
+
+
+def _run(cfg, prepared, selected, progress, mode, extended):
+    if mode == "semantic":
+        return analyze_source_blocks(cfg, prepared, selected, progress, extended=extended)
+    return extract_atomic_sample(cfg, prepared, selected, progress, mode=mode, extended=extended)
+
+
 def _render_result(result):
+    if result.get("mode") == "semantic":
+        _render_semantic_result(result)
+        return
     counts = result["counts"]
     mode = "assertions" if result.get("mode") == "assertions" else "slots"
     st.subheader(tr("Реестр исходных сведений"))
@@ -260,7 +347,7 @@ def render_atomic_sample(cfg):
     names, _ = list_kb_documents(cfg)
     sources = st.multiselect(tr("Документы-основания из вики"), names, key="atomic_sources")
     signature = _signature(cfg, sources)
-    mode = st.radio(tr("Режим извлечения V3"), list(MODE_STAGES),
+    mode = st.radio(tr("Режим извлечения V3"), ["semantic", *MODE_STAGES],
                     format_func=_mode_labels().get, key="atomic_mode")
     manual = st.checkbox(tr("Техническая диагностика: ручная выборка"), key="atomic_manual")
     extended = st.checkbox(tr("Расширенная диагностика — только синтетические испытания"), key="atomic_extended")
@@ -283,7 +370,7 @@ def render_atomic_sample(cfg):
                 prepared = prepare_atomic_sources(cfg, sources, progress)
                 st.session_state["atomic_prepared"] = signature, prepared
                 if not manual:
-                    result = extract_atomic_sample(cfg, prepared, None, progress, mode=mode, extended=extended)
+                    result = _run(cfg, prepared, None, progress, mode, extended)
                     st.session_state["atomic_result"] = _result_key(cfg, signature, None, mode), result
             except (DraftError, OSError, ValueError, RuntimeError):
                 status.update(label=tr("Не удалось обработать выборку."), state="error")
@@ -308,8 +395,7 @@ def render_atomic_sample(cfg):
             st.session_state.pop("atomic_result", None)
             with st.status(tr("Извлечение атомарных сведений"), expanded=False) as status:
                 try:
-                    result = extract_atomic_sample(cfg, prepared, selected, render_progress(status), mode=mode,
-                                                   extended=extended)
+                    result = _run(cfg, prepared, selected, render_progress(status), mode, extended)
                 except (DraftError, OSError, ValueError, RuntimeError):
                     status.update(label=tr("Не удалось обработать выборку."), state="error")
                 else:
