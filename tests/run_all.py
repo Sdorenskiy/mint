@@ -12,6 +12,7 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 SUITES = [
+    ("MINT V3: функции, RAG и формирование раздела Word", ["test_draft_v3_flow.py"]),
     ("MINT V3: смысловые положения из полного реестра", ["test_draft_semantic.py"]),
     ("MINT V3: эксперимент атомарных сведений", ["test_draft_atomic.py"]),
     ("Черновик Word из шаблона или образца", ["test_template_draft.py"]),
