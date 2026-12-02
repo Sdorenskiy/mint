@@ -129,31 +129,53 @@ def _functions(cfg, rows, context, emit, budget):
             pid = "H" + str(len(proposals) + 1)
             proposals[pid] = {"id": pid, "name": name, "description": description, "refs": refs}
         diagnostics.append("partial" if invalid else "received")
-    # A separate global consolidation pass is synthesis, not a second extraction.
-    # Never silently truncate proposals or claim a complete merged catalogue.
     if not proposals:
-        return {}, proposals, diagnostics, "empty"
-    payload = {**base, "functions": list(proposals.values())}
-    answer, status = _ask(cfg, "v3_function_merge", payload, budget)
-    groups, used = {}, set()
-    raw = answer.get("functions") if answer else None
-    if isinstance(raw, list):
-        for item in raw:
-            if not isinstance(item, dict):
-                break
-            name, description = _text(item.get("name"), 180), _text(item.get("description"), 700)
-            refs = _valid_refs(item, "members", set(proposals))
-            if not name or not description or not refs or used.intersection(refs):
-                break
-            used.update(refs)
-            fid = "C" + str(len(groups) + 1)
-            groups[fid] = {"id": fid, "name": name, "description": description, "members": refs,
-                           "refs": list(dict.fromkeys(r for h in refs for r in proposals[h]["refs"]))}
-        else:
-            if used == set(proposals):
-                return groups, proposals, diagnostics, "merged"
-    # Keep every local proposal; no allocation to an unconfirmed partial catalogue.
-    return {}, proposals, diagnostics, status if answer is None else "invalid_merge"
+        return {}, proposals, diagnostics, ("merged" if all(x == "received" for x in diagnostics) else "empty")
+    # Merge compact hypotheses, not duplicated source quotes. If a global call
+    # cannot fit, reduce in bounded groups, then reconcile across all groups.
+    current = {pid: {**p, "members": [pid]} for pid, p in proposals.items()}
+    for level in range(6):
+        def wire(item):
+            return {k: item[k] for k in ("id", "name", "description")}
+        payload = {**base, "functions": [wire(x) for x in current.values()]}
+        global_pass = _size(payload) <= budget and len(current) <= 45
+        parts, part = [], []
+        for item in current.values():
+            trial = part + [wire(item)]
+            if part and (len(trial) > 45 or _size({**base, "functions": trial}) > budget):
+                parts.append(part)
+                part = []
+            part.append(wire(item))
+        if part:
+            parts.append(part)
+        merged = {}
+        for part in parts:
+            allowed = {p["id"] for p in part}
+            answer, status = _ask(cfg, "v3_function_merge", {**base, "functions": part}, budget)
+            used = set()
+            raw = answer.get("functions") if answer else None
+            if not isinstance(raw, list):
+                return {}, proposals, diagnostics, status if answer is None else "invalid_merge"
+            for item in raw:
+                if not isinstance(item, dict):
+                    return {}, proposals, diagnostics, "invalid_merge"
+                name, description = _text(item.get("name"), 180), _text(item.get("description"), 700)
+                refs = _valid_refs(item, "members", allowed)
+                if not name or not description or not refs or used.intersection(refs):
+                    return {}, proposals, diagnostics, "invalid_merge"
+                used.update(refs)
+                fid = ("C" if global_pass else "M" + str(level) + "_") + str(len(merged) + 1)
+                members = [h for ref in refs for h in current[ref]["members"]]
+                merged[fid] = {"id": fid, "name": name, "description": description, "members": members,
+                               "refs": list(dict.fromkeys(r for h in members for r in proposals[h]["refs"]))}
+            if used != allowed:
+                return {}, proposals, diagnostics, "invalid_merge"
+        if global_pass:
+            return merged, proposals, diagnostics, "merged"
+        if len(merged) >= len(current):
+            return {}, proposals, diagnostics, "merge_context_limit"
+        current = merged
+    return {}, proposals, diagnostics, "merge_context_limit"
 
 
 @_measure_draft
