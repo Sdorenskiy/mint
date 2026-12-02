@@ -7,6 +7,7 @@ from ..draft_progress import StageProgress
 from ..i18n import N_, tr
 
 _STAGES = {
+    "atomic_semantic": N_("Смысловой анализ исходных блоков"),
     "source_read": N_("Чтение оригиналов оснований"),
     "atomic_extract": N_("Извлечение атомарных сведений"),
     "target_section_map": N_("Классификация разделов оснований"),
