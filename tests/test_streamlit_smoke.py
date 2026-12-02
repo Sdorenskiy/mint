@@ -151,6 +151,23 @@ try:
         prepared_sample = {"spans": sample_spans, "issues": []}
         at.radio(key="draft_engine").set_value("v3_sample").run()
         at.multiselect(key="atomic_sources").set_value([sample_source]).run()
+        # Default semantic mode must invoke the new path, not the legacy selector.
+        semantic_block = {"id": "F1:L1", "source": sample_source, "section": "1",
+                          "quote": "Shared beginning.", "status": "analyzed", "table_context": {},
+                          "provisions": [{"id": "F1:L1.P1", "kind": "functional",
+                                          "text": "Fixture provision", "actor": "", "refs": ["F1:L1"]}]}
+        semantic_result = {"mode": "semantic", "scope": "all", "counts": {"blocks_total": 1},
+                           "status_counts": {"analyzed": 1}, "kind_counts": {"functional": 1},
+                           "blocks": [semantic_block], "batch_diagnostics": []}
+        with patch.object(atomic_ui, "prepare_atomic_sources", return_value=prepared_sample), \
+                patch.object(atomic_ui, "analyze_source_blocks", return_value=semantic_result) as semantic_run, \
+                patch.object(atomic_ui, "extract_atomic_sample") as legacy_run:
+            at.button(key="atomic_prepare").click().run()
+            res["semantic_default"] = (at.radio(key="atomic_mode").value == "semantic"
+                                       and semantic_run.call_args.args[2] is None
+                                       and not legacy_run.called
+                                       and any("Fixture provision" in str(m.value) for m in at.markdown))
+        at.radio(key="atomic_mode").set_value("slots").run()
         full_fact = {"id": "F1.1", "quote": "Shared beginning.", "start": 0, "end": 17,
                      "fields": {"data_content": "Shared beginning."}}
         full_result = {"scope": "all", "counts": {"accepted": 1, "fragments_selected": len(sample_spans)},
@@ -386,7 +403,7 @@ check(any("MINT" in t for t in res.get("titles", [])) and res.get("theme"), f"ш
 check(res.get("tabs") == 5, f"пять вкладок: {res.get('tabs')}")
 check(all(res.get(k) for k in ("draft_default_v2", "draft_v2_disabled", "draft_legacy_available", "draft_v3_available", "draft_v2_restored")),
       "V2 по умолчанию, запуск без данных запрещён, прежний режим доступен, переключение обратимо")
-check(all(res.get(k) for k in ("atomic_full_scope", "atomic_category_view", "atomic_assertion_mode", "atomic_full_search", "atomic_table_search", "atomic_section_filter",
+check(all(res.get(k) for k in ("semantic_default", "atomic_full_scope", "atomic_category_view", "atomic_assertion_mode", "atomic_full_search", "atomic_table_search", "atomic_section_filter",
                                "atomic_selection_retained", "atomic_exact_scope", "atomic_clear", "atomic_cap")),
       "V3: full-text/table search, section filter, persistent selection, exact scope and cap", str(res))
 check(all(res.get(k) for k in ("wizard_preview", "wizard_collection", "wizard_result", "wizard_review_retained",
