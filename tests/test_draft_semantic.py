@@ -185,7 +185,7 @@ def test_retention_and_topics():
     assert sem._validate_provision(dict(rows[0], refs=["unknown"]), rid, evidence, [rid]) is None
     assert sem._validate_provision(rows[0], rid, evidence) is None
     assert sem._validate_provision(dict(rows[0], refs=[rid], actor=""), rid, evidence)["warnings"] == []
-    assert sem._validate_provision(dict(rows[0], refs=[rid], topics=["unrecognized"]), rid,
+    assert sem._validate_provision(dict(rows[0], refs=[rid], actor="", topics=["unrecognized"]), rid,
                                    evidence)["warnings"] == ["invalid_topics"]
 
 
