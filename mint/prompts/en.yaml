@@ -913,11 +913,15 @@ draft_target_coverage: |-
   Exactly one reply per id. Return {"items":[{"id":"R1","covered":false,"reason":"reason"}]}.
 
 # V3 synthesis: all source roles remain separate.
+draft_v3_context: |-
+  Propose context for the new document using template, current and the compact items registry. current contains user-entered values; do not change them. A template that explicitly states the document subject takes precedence. Blank fields and examples are not evidence of a target system.
+  If no target is specified, propose it only when the bases unambiguously identify the object of change or implementation. Do not choose by frequency of mentions. If several candidates are equally plausible, leave target empty. Objective, scope and participants must match the bases; do not invent details.
+  Return JSON {"target":"","objective":"","scope":"","participants":""}. Leave unknowns empty. The user reviews every suggested value.
 draft_v3_function_discovery: |-
-  Discover candidate functions of the confirmed target system from items and related. A function is a coherent duty or capability, not an individual metric, attribute, system name or human role.
-  Respect the roles of sources: need, solution description, rules, mixed or unspecified. Use original evidence quotations; text, kind, actor_hint and topics are provisional hypotheses, not filters. Prohibitions may be mislabeled non_requirement. Do not assign external duties to the target. Do not infer existing or missing implementation.
-  Relate needs and the solution description semantically. related is supplementary context; at least one reference for each function must be from items. If there is no function, return an empty list. Do not derive a function from an example, prior state or rejected proposal.
-  JSON answer: {"functions":[{"name":"short name","description":"function boundaries","refs":["provision ID from items/related"]}]}.
+  Build a compact unified catalogue of functions of the confirmed target system using ALL items. This is a semantic registry: type and actor are hypotheses, not filters. Relate needs and solution descriptions semantically, respecting source role, section and responsibility boundaries.
+  A function is a coherent target capability, not an individual requirement, metric, attribute, term or participant. Merge related actions and repeated descriptions into one function; do not create a function for each provision. Do not assign external duties to the target. Do not infer existing or missing implementation.
+  For each function provide a short name, boundaries and one to five representative references to actual items.id (do not enumerate all related provisions). Return an empty list if there are no functions. Do not derive functions from examples, prior state or rejected proposals. Every original provision will later be assigned against the catalogue using original evidence.
+  JSON answer: {"functions":[{"name":"short name","description":"function boundaries","refs":["provision ID from items"]}]}.
 draft_v3_function_merge: |-
   Consolidate local functions hypotheses into a global target-system catalogue. Merge semantic duplicates and parts of the same duty, but keep distinct duties separate. Do not introduce new duties or change system boundaries. Use concise names and descriptions. Each input hypothesis must belong to exactly one group; omit none.
   JSON answer: {"functions":[{"name":"name","description":"boundaries","members":["H1","H2"]}]}.
