@@ -54,6 +54,13 @@ def _normalized(text):
 def _json(cfg, stage, payload):
     system = render("draft_system") + "\n" + render("draft_" + stage)
     content = json.dumps(payload, ensure_ascii=False)
+    def diagnose(code):
+        metrics = _DRAFT_METRICS.get()
+        if metrics is not None and stage.startswith("v3_"):
+            with _DRAFT_METRICS_LOCK.get():
+                counts = metrics["diagnostics"].setdefault(stage + "_json", {})
+                counts[code] = counts.get(code, 0) + 1
+
     for _ in range(2):
         t0 = time.perf_counter()
         try:
@@ -69,15 +76,18 @@ def _json(cfg, stage, payload):
                     item["llm_calls"] += 1
                     item["llm_seconds"] = round(item["llm_seconds"] + time.perf_counter() - t0, 3)
         if raw.startswith("❌"):
+            diagnose("gateway_error")
             break
         if any(marker in raw for marker in TRUNCATED_MARKERS):
+            diagnose("truncated")
             continue
         try:
             data = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw.strip(), flags=re.I))
             if isinstance(data, dict):
                 return data
+            diagnose("non_object")
         except (ValueError, TypeError):
-            pass
+            diagnose("invalid_json")
     raise DraftError(tr("Не удалось получить полный ответ модели для этапа «{stage}».", stage=stage))
 
 

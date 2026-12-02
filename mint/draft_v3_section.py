@@ -81,7 +81,7 @@ def _claim(item, allowed, evidence, b_refs):
 
 @_measure_draft
 def derive_section(cfg, analysis, template, section_index, selected, *, general=False,
-                   reference_sources=None, excluded=(), progress=None):
+                   reference_sources=None, excluded=(), accept_provisional=False, progress=None):
     """Generate reviewable paragraphs. Every selected input has an explicit disposition."""
     _, _, section = _section(template, section_index)
     members = function_members(analysis, selected, general=general)
@@ -93,7 +93,7 @@ def derive_section(cfg, analysis, template, section_index, selected, *, general=
     basis = set(analysis["roles"])
     if set(sources) & basis or any(role not in {"reference", "normative"} for role in sources.values()):
         raise ValueError("Invalid supplementary source roles")
-    if analysis["merge_status"] != "merged":
+    if analysis["merge_status"] != "merged" and not (analysis["merge_status"] == "provisional" and accept_provisional):
         raise ValueError("Unresolved function catalogue")
     reference_hashes = {name: sha256(source_path(cfg, name).read_bytes()).hexdigest() for name in sources}
     _verify_originals(cfg, {"hashes": analysis["source_hashes"], "reference_hashes": reference_hashes})
@@ -208,7 +208,8 @@ def derive_section(cfg, analysis, template, section_index, selected, *, general=
                             "invalid_claims": invalid, "search": search_status})
     _verify_originals(cfg, {"hashes": analysis["source_hashes"], "reference_hashes": reference_hashes})
     return {"format": "mint-v3-section/1", "analysis_hash": _analysis_hash(analysis),
-            "reference_hashes": reference_hashes, "excluded": sorted(excluded), "template_hash": sha256(template).hexdigest(),
+            "reference_hashes": reference_hashes, "excluded": sorted(excluded),
+            "accepted_provisional_catalogue": analysis["merge_status"] == "provisional", "template_hash": sha256(template).hexdigest(),
             "section_index": section_index, "section": section["title"], "selected": selected,
             "general": general, "reference_sources": sources, "references": references,
             "claims": claims, "dispositions": dispositions, "batches": diagnostics,
@@ -258,7 +259,8 @@ def render_section(cfg, template, analysis, derived, approved):
               "results": results, "requirements": requirements,
               "section_plan": {target["title"]: {"selected_ids": list(permitted)}},
               "references": derived["references"], "dispositions": derived["dispositions"],
-              "approved_claims": sorted(chosen)}
+              "approved_claims": sorted(chosen),
+              "accepted_provisional_catalogue": derived.get("accepted_provisional_catalogue", False)}
     # An exact written paragraph is not proof of semantic coverage. Existing
     # traceability code deliberately reports cited_without_anchor here.
     report["traceability"] = build_traceability(report)

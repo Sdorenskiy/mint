@@ -6,7 +6,7 @@ import streamlit as st
 from ..draft_atomic import (MAX_SAMPLE, MODE_STAGES, atomic_diagnostics, extract_atomic_sample, prepare_atomic_sources,
                             fact_rows, fact_in_group, atomic_private_diagnostics)
 from ..draft_checkpoint import _identity
-from ..draft_semantic import analyze_source_blocks, semantic_diagnostics, STAGE as SEMANTIC_STAGE
+from ..draft_semantic import analyze_source_blocks, restore_semantic, semantic_diagnostics, STAGE as SEMANTIC_STAGE
 from ..i18n import tr
 from ..kb import list_kb_documents, source_path
 from ..template_draft import DraftError
@@ -397,6 +397,26 @@ def render_atomic_sample(cfg):
             else:
                 status.update(label=tr("Выборка подготовлена") if manual else tr("Эксперимент завершён"),
                               state="complete")
+    if mode == "semantic" and not manual:
+        with st.expander(tr("Продолжить с сохранённого реестра V3")):
+            upload = st.file_uploader(tr("Локальный реестр mint_semantic_private.json"), type=["json"],
+                                      key="atomic_restore_file")
+            st.caption(tr("Выберите те же оригиналы. Mint проверит их ревизии и восстановит положения без нового запроса к модели."))
+            if st.button(tr("Восстановить реестр"), key="atomic_restore", disabled=not sources or upload is None):
+                try:
+                    if upload.size > 64 * 1024 * 1024:
+                        raise ValueError("Snapshot too large")
+                    snapshot = json.loads(upload.getvalue())
+                    with st.spinner(tr("Чтение оригиналов оснований")):
+                        prepared = prepare_atomic_sources(cfg, sources)
+                        restored = restore_semantic(cfg, prepared, snapshot)
+                    _reset_sample_widgets()
+                    st.session_state["atomic_prepared"] = signature, prepared
+                    st.session_state["atomic_result"] = _result_key(cfg, signature, None, mode), restored
+                except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
+                    st.error(tr("Не удалось восстановить реестр: проверьте файл, выбранные оригиналы и их редакции."))
+                else:
+                    st.success(tr("Реестр восстановлен без повторного смыслового извлечения."))
     saved = st.session_state.get("atomic_prepared")
     if not saved or saved[0] != signature:
         return

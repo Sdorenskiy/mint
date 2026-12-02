@@ -4,9 +4,8 @@ import json
 
 import streamlit as st
 
-from ..document_context import infer_context
 from ..draft_section_pilot import pilot_sections
-from ..draft_v3_functions import assemble_functions, function_members
+from ..draft_v3_functions import assemble_functions, function_members, infer_v3_context
 from ..draft_v3_section import derive_section, render_section
 from ..i18n import tr
 from ..template_draft import DraftError
@@ -75,9 +74,11 @@ def render_v3_flow(cfg, semantic, kb_names):
     template = uploaded.getvalue() if uploaded is not None else None
     fields = {"target": tr("Целевая система"), "objective": tr("Цель изменения"),
               "scope": tr("Границы работ"), "participants": tr("Участники взаимодействия")}
-    if template and st.button(tr("Предложить контекст по шаблону"), key=prefix + "_infer"):
+    if st.button(tr("Предложить контекст по основаниям и шаблону"), key=prefix + "_infer"):
         try:
-            proposal = infer_context(cfg, template, names)
+            current = {k: st.session_state.get(prefix + "_" + k, "") for k in fields}
+            with st.spinner(tr("Определение контекста")):
+                proposal = infer_v3_context(cfg, semantic, roles, template, current)
             for k in fields:
                 st.session_state[prefix + "_" + k] = proposal[k]
         except (DraftError, OSError, ValueError, RuntimeError):
@@ -102,7 +103,7 @@ def render_v3_flow(cfg, semantic, kb_names):
         return
     analysis = saved[1]
     _download(tr("Скачать анализ функций V3"), analysis, "mint_v3_functions_private.json", prefix + "_analysis")
-    if analysis["merge_status"] != "merged":
+    if analysis["merge_status"] not in {"merged", "provisional"}:
         st.warning(tr("Единый перечень функций не сформирован. Локальные гипотезы сохранены в выгрузке."))
         return
     if any(s != "received" for s in analysis["discovery_statuses"]):
@@ -112,6 +113,11 @@ def render_v3_flow(cfg, semantic, kb_names):
         st.caption(labels[cat] + ": " + str(count))
     functions = analysis["functions"]
     view_key = prefix + "_" + signature[:12]
+    provisional = analysis["merge_status"] == "provisional"
+    accepted_provisional = False
+    if provisional:
+        st.warning(tr("Перечень функций предварительный: часть ответов неполна или объединение не завершено. Проверьте функции перед детализацией."))
+        accepted_provisional = st.checkbox(tr("Использовать выбранные функции предварительного перечня"), key=view_key + "_provisional")
     selected = st.multiselect(tr("Функции для детализации"), list(functions),
                               format_func=lambda fid: functions[fid]["name"], key=view_key + "_functions")
     general = st.checkbox(tr("Включить общесистемные требования"), key=view_key + "_general")
@@ -157,16 +163,16 @@ def render_v3_flow(cfg, semantic, kb_names):
     norms = st.multiselect(tr("Из них нормативные документы"), references,
                            key=view_key + "_norms_" + _key(references)[:8])
     reference_roles = {n: "normative" if n in norms else "reference" for n in references}
-    derive_key = _key(signature, template_key, section, selected, general, excluded, reference_roles)
+    derive_key = _key(signature, template_key, section, selected, general, excluded, reference_roles, accepted_provisional)
     if st.button(tr("Уточнить требования и подготовить раздел V3"), key=view_key + "_derive",
-                 disabled=not (set(chosen) - set(excluded))):
+                 disabled=not (set(chosen) - set(excluded)) or (provisional and not accepted_provisional)):
         st.session_state.pop("v3_flow_derived", None)
         st.session_state.pop("v3_flow_word", None)
         with st.status(tr("Детализация требований"), expanded=False) as status:
             try:
                 result = derive_section(cfg, analysis, template, section, selected, general=general,
                                         reference_sources=reference_roles, excluded=excluded,
-                                        progress=render_progress(status))
+                                        accept_provisional=accepted_provisional, progress=render_progress(status))
                 st.session_state["v3_flow_derived"] = derive_key, result
             except (DraftError, OSError, ValueError, RuntimeError):
                 status.update(label=tr("Не удалось обработать выборку."), state="error")
