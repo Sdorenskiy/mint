@@ -1,0 +1,142 @@
+"""Opt-in full-context drafting baseline. No allocation, RAG or Word writes.
+
+The complete parsed Markdown is sent without filtering. The budget is an
+explicit conservative estimate, not a tokenizer or a gateway receipt.
+"""
+from hashlib import sha256
+import json
+import re
+import time
+
+from .document_context import confirm_context, normalize_context
+from .draft_atomic import prepare_atomic_sources
+from .draft_registry import SOURCE_ROLES
+from .draft_section_pilot import pilot_section_options
+from .draft_target_analysis import _verify_originals
+from .draft_v3_functions import _parse_functions
+from .i18n import tr
+from .parsing import document_to_markdown
+from .prompts import render
+from .services import TRUNCATED_MARKERS, ask_llm
+from .template_draft import DraftError
+from .version import MINT_VERSION
+
+
+def _digest(text):
+    return sha256(text.encode("utf-8")).hexdigest()
+
+
+def prepare_full_context(cfg, sources, template, progress=None):
+    """Reuse the original reader and fragment map, but keep exact parsed Markdown."""
+    sources = list(dict.fromkeys(sources))
+    if not sources or not template:
+        raise DraftError(tr("Выберите основания и шаблон Word."))
+    prepared = prepare_atomic_sources(cfg, sources, progress, include_markdown=True)
+    if prepared["issues"] or set(prepared["markdown"]) != set(sources):
+        raise DraftError(tr("Не все основания прочитаны. Генерация полного контекста остановлена."))
+    _verify_originals(cfg, prepared)
+    template_text = document_to_markdown("template.docx", template)
+    sections = pilot_section_options(template)
+    if not template_text.strip() or not sections:
+        raise DraftError(tr("Не удалось определить структуру шаблона."))
+    return {"hashes": prepared["hashes"], "revisions": prepared["revisions"],
+            "markdown": prepared["markdown"], "spans": prepared["spans"],
+            "template": template_text, "template_hash": sha256(template).hexdigest(),
+            "sections": sections}
+
+
+def _payload(prepared, roles):
+    if set(roles) != set(prepared["markdown"]) or any(
+            role not in SOURCE_ROLES for role in roles.values()):
+        raise ValueError("Invalid source roles")
+    documents = [{"id": f"D{i}", "name": name, "role": roles[name],
+                  "markdown": text}
+                 for i, (name, text) in enumerate(prepared["markdown"].items(), 1)]
+    return {"documents": documents, "template": prepared["template"],
+            "sections": prepared["sections"]}
+
+
+def _call(cfg, stage, payload, output_tokens):
+    system = render(stage)
+    content = json.dumps(payload, ensure_ascii=False)
+    # One byte per token plus message overhead is deliberately conservative for
+    # byte-based tokenizers. The gateway can have its own unknown overhead.
+    estimated = len(system.encode("utf-8")) + len(content.encode("utf-8")) + 1024
+    context_limit = int(getattr(cfg, "llm_context_tokens", 0) or 0)
+    if not getattr(cfg, "llm_context_known", False) or context_limit <= 0:
+        raise DraftError(tr("Для полного контекста укажите известный размер окна модели."))
+    if output_tokens <= 0 or estimated + output_tokens > context_limit:
+        raise DraftError(tr("Полный контекст с резервом ответа не помещается в окно модели. Запрос не отправлен."))
+    started = time.perf_counter()
+    answer = ask_llm(system, content, cfg, temperature=0, max_tokens=output_tokens)
+    elapsed = round(time.perf_counter() - started, 3)
+    if (not isinstance(answer, str) or not answer.strip() or answer.lstrip().startswith("❌")
+            or any(marker in answer for marker in TRUNCATED_MARKERS)):
+        raise DraftError(tr("Модель не вернула полный ответ. Проверьте шлюз и лимит ответа."))
+    return answer, {"application_calls": 1, "seconds": elapsed,
+                    "source_count": len(payload["documents"]),
+                    "source_chars": sum(len(d["markdown"]) for d in payload["documents"]),
+                    "template_chars": len(payload["template"]),
+                    "system_chars": len(system), "user_chars": len(content),
+                    "input_tokens_estimate": estimated, "estimate_method": "utf8_bytes_plus_1024",
+                    "context_limit": context_limit, "output_tokens_reserved": output_tokens,
+                    "system_sha256": _digest(system), "user_sha256": _digest(content),
+                    "response_chars": len(answer)}
+
+
+def _signature(prepared, roles):
+    return _digest(json.dumps({"hashes": prepared["hashes"], "revisions": prepared["revisions"],
+                               "template": prepared["template_hash"], "roles": roles},
+                              sort_keys=True, ensure_ascii=False))
+
+
+def propose_full_context(cfg, prepared, roles, current=None):
+    """Propose context and a single function catalogue from unfiltered documents."""
+    _verify_originals(cfg, prepared)
+    payload = _payload(prepared, roles)
+    current = normalize_context(current or {})
+    payload["current"] = current
+    answer, diagnostics = _call(cfg, "draft_full_context_discover", payload,
+                                min(3800, int(cfg.max_tokens)))
+    try:
+        raw = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", answer.strip(), flags=re.I))
+        proposed = normalize_context(raw["context"])
+        parsed, rejected = _parse_functions(raw, {d["id"] for d in payload["documents"]})
+    except (ValueError, TypeError, KeyError) as exc:
+        raise DraftError(tr("Не удалось прочитать перечень функций.")) from exc
+    if rejected:
+        raise DraftError(tr("Не удалось прочитать перечень функций."))
+    context = {k: current[k] or proposed[k] for k in current}
+    _verify_originals(cfg, prepared)
+    return {"signature": _signature(prepared, roles), "context": context,
+            "functions": {f"C{i}": row for i, row in enumerate(parsed, 1)},
+            "diagnostics": diagnostics, "requires_expert_review": True}
+
+
+def generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections, *, general=False):
+    """Generate a Markdown draft for explicitly selected sections, not a Word edit."""
+    _verify_originals(cfg, prepared)
+    context = confirm_context(context)
+    if catalogue["signature"] != _signature(prepared, roles) or catalogue["context"] != context:
+        raise DraftError(tr("Контекст или основания изменились. Повторите определение функций."))
+    functions = catalogue["functions"]
+    selected = list(dict.fromkeys(selected))
+    sections = list(dict.fromkeys(sections))
+    section_map = {r["index"]: r["title"] for r in prepared["sections"]}
+    if (not sections or any(s not in section_map for s in sections)
+            or any(f not in functions for f in selected) or not (selected or general)):
+        raise ValueError("Invalid confirmed scope")
+    payload = _payload(prepared, roles)
+    payload.update(context=context, functions=[{"id": f, **functions[f]} for f in selected],
+                   all_functions=[{"id": f, **row} for f, row in functions.items()],
+                   general=bool(general),
+                   selected_sections=[{"index": i, "title": section_map[i]} for i in sections])
+    answer, diagnostics = _call(cfg, "draft_full_context_generate", payload, int(cfg.max_tokens))
+    _verify_originals(cfg, prepared)
+    return {"format": "mint-full-context/1", "mint": MINT_VERSION,
+            "model": str(cfg.llm_model), "context": context, "roles": dict(roles),
+            "source_hashes": dict(prepared["hashes"]), "parsed_hashes": dict(prepared["revisions"]),
+            "template_hash": prepared["template_hash"], "selected": selected,
+            "functions": payload["functions"], "selected_sections": payload["selected_sections"],
+            "general": bool(general), "markdown": answer, "diagnostics": diagnostics,
+            "discovery_diagnostics": catalogue["diagnostics"], "requires_expert_review": True}

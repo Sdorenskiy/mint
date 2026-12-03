@@ -1,0 +1,117 @@
+"""Independent experimental drafting preview; no V2/V3 session writes."""
+from hashlib import sha256
+import json
+
+import streamlit as st
+
+from ..draft_full_context import prepare_full_context, propose_full_context, generate_full_context
+from ..document_context import normalize_context
+from ..i18n import tr
+from ..kb import list_kb_documents
+from ..template_draft import DraftError
+from .draft_atomic_ui import _signature
+from .draft_v3_flow_ui import _role_labels
+
+
+def _key(*values):
+    return sha256(json.dumps(values, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def render_full_context(cfg):
+    st.subheader(tr("Полный контекст — эксперимент"))
+    st.caption(tr("Все прочитанные основания передаются целиком. Без RAG, реестра применимости и записи Word."))
+    st.caption(tr("Черновик требует экспертной проверки."))
+    names, _ = list_kb_documents(cfg)
+    sources = st.multiselect(tr("Документы-основания из вики"), names, key="full_sources")
+    uploaded = st.file_uploader(tr("Файл Word"), type=["docx"], key="full_template")
+    template = uploaded.getvalue() if uploaded is not None else b""
+    sig = _key(_signature(cfg, sources), sha256(template).hexdigest())
+    prefix = "full_" + sig[:16]
+    labels = _role_labels()
+    roles = {}
+    for i, name in enumerate(sources):
+        st.text(name)
+        roles[name] = st.selectbox(tr("Роль основания"), list(labels), format_func=labels.get,
+                                   key=prefix + f"_role_{i}")
+    if st.button(tr("Прочитать полные основания"), key=prefix + "_prepare", disabled=not sources or not template):
+        st.session_state.pop("full_prepared", None)
+        st.session_state.pop("full_catalogue", None)
+        st.session_state.pop("full_draft", None)
+        try:
+            with st.spinner(tr("Чтение оригиналов оснований")):
+                prepared = prepare_full_context(cfg, sources, template)
+            st.session_state["full_prepared"] = sig, prepared
+        except DraftError as exc:
+            st.error(str(exc))
+        except (OSError, ValueError, RuntimeError):
+            st.error(tr("Не удалось обработать выборку."))
+    saved = st.session_state.get("full_prepared")
+    if not saved or saved[0] != sig:
+        return
+    prepared = saved[1]
+    st.caption(tr("Прочитано документов: {n}; символов: {chars}.",
+                  n=len(prepared["markdown"]), chars=sum(map(len, prepared["markdown"].values()))))
+    fields = {"target": tr("Целевая система"), "objective": tr("Цель изменения"),
+              "scope": tr("Границы работ"), "participants": tr("Участники взаимодействия")}
+    model_sig = _key(sig, roles, cfg.llm_model, cfg.llm_context_tokens, cfg.llm_context_known,
+                     cfg.max_tokens, cfg.chars_per_token)
+    if st.button(tr("Предложить контекст и функции"), key=prefix + "_discover"):
+        st.session_state.pop("full_catalogue", None)
+        st.session_state.pop("full_draft", None)
+        try:
+            current = {k: st.session_state.get(prefix + "_" + k, "") for k in fields}
+            with st.spinner(tr("Определение контекста")):
+                result = propose_full_context(cfg, prepared, roles, current)
+            for k, value in result["context"].items():
+                st.session_state[prefix + "_" + k] = value
+            st.session_state["full_catalogue"] = model_sig, result
+        except DraftError as exc:
+            st.error(str(exc))
+        except (OSError, ValueError, RuntimeError):
+            st.error(tr("Не удалось обработать выборку."))
+    context = {k: st.text_input(label, key=prefix + "_" + k) for k, label in fields.items()}
+    saved = st.session_state.get("full_catalogue")
+    if not saved or saved[0] != model_sig:
+        return
+    catalogue = saved[1]
+    if not context["target"].strip() or normalize_context(context) != catalogue["context"]:
+        st.warning(tr("Контекст или основания изменились. Повторите определение функций."))
+        return
+    view = prefix + "_" + _key(model_sig, context, catalogue["functions"])[:12]
+    functions = catalogue["functions"]
+    selected = st.multiselect(tr("Функции для детализации"), list(functions),
+                              default=list(functions), format_func=lambda f: functions[f]["name"],
+                              key=view + "_functions")
+    for f in selected:
+        st.text(functions[f]["name"] + " — " + functions[f]["description"])
+    general = st.checkbox(tr("Включить общесистемные требования"), value=True, key=view + "_general")
+    options = {row["index"]: row["title"] for row in prepared["sections"]}
+    sections = st.multiselect(tr("Разделы шаблона для черновика"), list(options),
+                              format_func=options.get, key=view + "_sections")
+    st.caption(tr("Резерв ответа: {n} токенов. При обрыве увеличьте лимит в настройках модели.", n=cfg.max_tokens))
+    run_sig = _key(view, selected, sections, general)
+    if st.button(tr("Сформировать черновик по полному контексту"), key=view + "_generate",
+                 disabled=not sections or not (selected or general)):
+        st.session_state.pop("full_draft", None)
+        try:
+            with st.spinner(tr("Формирование черновика")):
+                result = generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections,
+                                               general=general)
+            st.session_state["full_draft"] = run_sig, result
+        except DraftError as exc:
+            st.error(str(exc))
+        except (OSError, ValueError, RuntimeError):
+            st.error(tr("Не удалось обработать выборку."))
+    saved = st.session_state.get("full_draft")
+    if not saved or saved[0] != run_sig:
+        return
+    result = saved[1]
+    st.text_area(tr("Черновик полного контекста"), value=result["markdown"], height=480,
+                 disabled=True, key=view + "_preview_" + _key(result["markdown"])[:12])
+    st.json(result["diagnostics"])
+    st.caption(tr("Локальная выгрузка содержит исходные тексты. Не передавайте её за пределы контура."))
+    st.download_button(tr("Скачать черновик полного контекста"), result["markdown"],
+                       file_name="mint_full_context_draft.md", mime="text/markdown", key=view + "_md")
+    st.download_button(tr("Скачать отчёт полного контекста"),
+                       json.dumps(result, ensure_ascii=False, indent=2),
+                       file_name="mint_full_context_private.json", mime="application/json", key=view + "_json")
