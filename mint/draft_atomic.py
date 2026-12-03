@@ -78,14 +78,17 @@ COUNTERS = ("fragments_total", "fragments_selected", "fragments_attempted", "fra
             "source_selections", "unresolved_text_records")
 
 
-def prepare_atomic_sources(cfg, sources, progress=None):
+def prepare_atomic_sources(cfg, sources, progress=None, *, include_markdown=False):
     """Read explicitly selected A originals, without profile inference or retrieval."""
     issues, hashes = [], {}
     docs = _load_draft_sources(cfg, sources, issues, source_hashes=hashes, emit=progress)
     spans, sections = _map_sources(docs, {})
     revisions = {name: hashlib.sha256(md.encode("utf-8")).hexdigest() for name, md in docs}
-    return {"hashes": hashes, "revisions": revisions, "spans": spans,
-            "sections": sections, "issues": issues}
+    result = {"hashes": hashes, "revisions": revisions, "spans": spans,
+              "sections": sections, "issues": issues}
+    if include_markdown:
+        result["markdown"] = dict(docs)
+    return result
 
 
 def _line_parts(text):

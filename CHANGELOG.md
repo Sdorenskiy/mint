@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Opt-in full-context drafting baseline: pass complete parsed sources and template, propose context and functions without allocation, generate a Markdown draft for confirmed sections, stop on insufficient context budget and retain local diagnostics. V3 unchanged; RAG, independent coverage review and Word writing are outside this pilot. Live acceptance pending.
+
 - V3: use a compact global function catalogue with a dedicated context budget, bounded smaller-input recovery and an explicitly provisional catalogue when reconciliation fails. Suggest context from source provisions and template, preserving confirmed values. Restore local full semantic snapshots against freshly parsed originals without repeating model extraction; record text-free rejection and JSON failure counters. Version 21.4.41; live acceptance pending.
 
 - Experimental V3 full section flow: reuse the semantic registry directly, discover and consolidate functions across sources, propose responsibility for all provisions (including mislabeled prohibitions), review by function and retain unresolved/external records. Optional selected B retrieval with separate roles and revision checks, evidence-linked paragraph proposals, safe selected-section Word writing using the existing pilot writer and local traceability exports. V2 unchanged. Version 21.4.40; live acceptance pending.
