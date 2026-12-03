@@ -5,9 +5,11 @@ explicit conservative estimate, not a tokenizer or a gateway receipt.
 """
 from hashlib import sha256
 import json
+import math
 import re
 import time
 
+from .config import FALLBACK_LIMITS
 from .document_context import confirm_context, normalize_context
 from .draft_atomic import prepare_atomic_sources
 from .draft_registry import SOURCE_ROLES
@@ -61,7 +63,13 @@ def _call(cfg, stage, payload, output_tokens):
     content = json.dumps(payload, ensure_ascii=False)
     # One byte per token plus message overhead is deliberately conservative for
     # byte-based tokenizers. The gateway can have its own unknown overhead.
-    estimated = len(system.encode("utf-8")) + len(content.encode("utf-8")) + 1024
+    ratio = float(getattr(cfg, "chars_per_token", 0) or FALLBACK_LIMITS["chars_per_token"])
+    if not math.isfinite(ratio) or ratio <= 0:
+        raise ValueError("Invalid characters-per-token estimate")
+    # Also dominate the shared gateway client\'s character-ratio check, so it
+    # cannot silently reduce the requested output reserve on this estimate.
+    estimated = max(len(system.encode("utf-8")) + len(content.encode("utf-8")),
+                    math.ceil((len(system) + len(content)) / ratio)) + 1024
     context_limit = int(getattr(cfg, "llm_context_tokens", 0) or 0)
     if not getattr(cfg, "llm_context_known", False) or context_limit <= 0:
         raise DraftError(tr("Для полного контекста укажите известный размер окна модели."))
@@ -78,7 +86,7 @@ def _call(cfg, stage, payload, output_tokens):
                     "source_chars": sum(len(d["markdown"]) for d in payload["documents"]),
                     "template_chars": len(payload["template"]),
                     "system_chars": len(system), "user_chars": len(content),
-                    "input_tokens_estimate": estimated, "estimate_method": "utf8_bytes_plus_1024",
+                    "input_tokens_estimate": estimated, "estimate_method": "max_utf8_bytes_or_configured_ratio_plus_1024",
                     "context_limit": context_limit, "output_tokens_reserved": output_tokens,
                     "system_sha256": _digest(system), "user_sha256": _digest(content),
                     "response_chars": len(answer)}

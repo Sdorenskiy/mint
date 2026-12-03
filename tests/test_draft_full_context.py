@@ -77,6 +77,10 @@ def scenario():
             assert result["diagnostics"]["application_calls"] == 1
             assert result["requires_expert_review"]
             assert len(calls) == 2
+            cfg.chars_per_token = 0.01
+            rejected(run)
+            assert len(calls) == 2
+            cfg.chars_per_token = 2.5
             cfg.llm_context_tokens = 100
             rejected(run)
             assert len(calls) == 2
@@ -87,6 +91,16 @@ def scenario():
             cfg.llm_context_known = True
             with patch.object(full, "ask_llm", return_value="partial " + full.TRUNCATED_MARKERS[0]):
                 rejected(run)
+            with patch.object(full, "ask_llm", return_value="not JSON"):
+                rejected(lambda: full.propose_full_context(cfg, prepared, roles))
+            with patch.object(full, "ask_llm", return_value=json.dumps({
+                    "context": {"target": "X"}, "functions": [{"name": "Unknown",
+                    "description": "Unknown source", "refs": ["D999"]}]})):
+                rejected(lambda: full.propose_full_context(cfg, prepared, roles))
+            rejected(lambda: full.generate_full_context(cfg, prepared, roles, catalogue,
+                         catalogue["context"], ["C999"], indices))
+            rejected(lambda: full.generate_full_context(cfg, prepared, roles, catalogue,
+                         catalogue["context"], ["C1"], [9999]))
             rejected(lambda: full.generate_full_context(cfg, prepared, roles, catalogue,
                          {"target": "Y"}, ["C1"], indices))
             source_path(cfg, "needs.md").write_text("Changed", encoding="utf-8")
