@@ -24,6 +24,10 @@ from .template_draft import DraftError
 from .version import MINT_VERSION
 
 
+class ContextBudgetError(DraftError):
+    """No model request was sent because the input/output budget is unavailable."""
+
+
 def _digest(text):
     return sha256(text.encode("utf-8")).hexdigest()
 
@@ -44,7 +48,7 @@ def prepare_full_context(cfg, sources, template, progress=None):
     return {"hashes": prepared["hashes"], "revisions": prepared["revisions"],
             "markdown": prepared["markdown"], "spans": prepared["spans"],
             "template": template_text, "template_hash": sha256(template).hexdigest(),
-            "sections": sections}
+            "sections": sections, "source_sections": prepared["sections"], "issues": prepared["issues"]}
 
 
 def _payload(prepared, roles):
@@ -72,9 +76,9 @@ def _call(cfg, stage, payload, output_tokens):
                     math.ceil((len(system) + len(content)) / ratio)) + 1024
     context_limit = int(getattr(cfg, "llm_context_tokens", 0) or 0)
     if not getattr(cfg, "llm_context_known", False) or context_limit <= 0:
-        raise DraftError(tr("Для полного контекста укажите известный размер окна модели."))
+        raise ContextBudgetError(tr("Для полного контекста укажите известный размер окна модели."))
     if output_tokens <= 0 or estimated + output_tokens > context_limit:
-        raise DraftError(tr("Полный контекст с резервом ответа не помещается в окно модели. Запрос не отправлен."))
+        raise ContextBudgetError(tr("Полный контекст с резервом ответа не помещается в окно модели. Запрос не отправлен."))
     started = time.perf_counter()
     answer = ask_llm(system, content, cfg, temperature=0, max_tokens=output_tokens)
     elapsed = round(time.perf_counter() - started, 3)

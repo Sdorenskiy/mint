@@ -7,6 +7,8 @@ from ..draft_progress import StageProgress
 from ..i18n import N_, tr
 
 _STAGES = {
+    "draft_full_review_forward": N_("От оснований к черновику"),
+    "draft_full_review_reverse": N_("От черновика к основаниям"),
     "v3_function_discovery": N_("Определение функций по исходным требованиям"),
     "v3_function_merge": N_("Группировка функций"),
     "v3_allocation": N_("Распределение ответственности"),
