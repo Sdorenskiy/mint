@@ -6,6 +6,8 @@ import streamlit as st
 
 from ..draft_full_context import prepare_full_context, propose_full_context, generate_full_context
 from ..document_context import normalize_context
+from ..draft_full_review import validate_draft
+from .draft_full_review_ui import render_review
 from ..i18n import tr
 from ..kb import list_kb_documents
 from ..template_draft import DraftError
@@ -51,6 +53,23 @@ def render_full_context(cfg):
     prepared = saved[1]
     st.caption(tr("Прочитано документов: {n}; символов: {chars}.",
                   n=len(prepared["markdown"]), chars=sum(map(len, prepared["markdown"].values()))))
+    if st.checkbox(tr("Проверить ранее сохранённый черновик"), key=prefix + "_import_mode"):
+        upload = st.file_uploader(tr("Локальный черновик mint_full_context_private.json"), type=["json"],
+                                  key=prefix + "_draft_import")
+        if upload is None:
+            return
+        try:
+            if upload.size > 64 * 1024 * 1024:
+                raise ValueError("Draft too large")
+            imported = validate_draft(cfg, prepared, roles, json.loads(upload.getvalue()))
+        except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
+            st.error(tr("Черновик не соответствует выбранным оригиналам, ролям или шаблону."))
+            return
+        st.caption(tr("Восстановлен локальный черновик. Генерация не выполнялась."))
+        st.text_area(tr("Черновик полного контекста"), value=imported["markdown"], height=320,
+                     disabled=True, key=prefix + "_imported_" + _key(imported)[:12])
+        render_review(cfg, prepared, roles, imported, prefix + "_imported", imported=True)
+        return
     fields = {"target": tr("Целевая система"), "objective": tr("Цель изменения"),
               "scope": tr("Границы работ"), "participants": tr("Участники взаимодействия")}
     model_sig = _key(sig, roles, cfg.llm_model, cfg.llm_context_tokens, cfg.llm_context_known,
@@ -115,3 +134,4 @@ def render_full_context(cfg):
     st.download_button(tr("Скачать отчёт полного контекста"),
                        json.dumps(result, ensure_ascii=False, indent=2),
                        file_name="mint_full_context_private.json", mime="application/json", key=view + "_json")
+    render_review(cfg, prepared, roles, result, view)
