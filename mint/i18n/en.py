@@ -3643,4 +3643,9 @@ EN = {
     "Локальный черновик mint_full_context_private.json": "Local draft mint_full_context_private.json",
     "Черновик не соответствует выбранным оригиналам, ролям или шаблону.": "The draft does not match selected originals, roles or template.",
     "Восстановлен локальный черновик. Генерация не выполнялась.": "Local draft restored. Generation was not run.",
+    "Исходные блоки и выделенные положения пересекаются: их счётчики не являются числом уникальных требований.": "Original blocks and extracted proposals overlap: their counters are not counts of unique requirements.",
+    "Исходные блоки": "Original blocks",
+    "Смысловые положения": "Semantic proposals",
+    "Все единицы сверки": "All review units",
+    "Единицы сверки": "Review units",
 }

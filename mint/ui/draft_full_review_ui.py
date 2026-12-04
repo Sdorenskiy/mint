@@ -77,6 +77,10 @@ def render_review(cfg, prepared, roles, draft, key, *, imported=False):
         counts = review["counts"][direction]
         st.write(title + " · " + str(counts["technical"].get("received", 0)) + "/" + str(counts["total"]))
         st.text(" · ".join(labels[k] + ": " + str(v) for k, v in counts["judgements"].items()))
+    st.caption(tr("Исходные блоки и выделенные положения пересекаются: их счётчики не являются числом уникальных требований."))
+    for group, title in (("forward_blocks", tr("Исходные блоки")), ("forward_proposals", tr("Смысловые положения"))):
+        counts = review["counts"][group]
+        st.text(title + " · " + str(counts["technical"].get("received", 0)) + "/" + str(counts["total"]))
     direction = st.radio(tr("Направление сверки"), ["forward", "reverse"],
                          format_func=lambda x: tr("От оснований к черновику") if x == "forward"
                          else tr("От черновика к основаниям"), key=result_key + "_direction")
@@ -84,7 +88,14 @@ def render_review(cfg, prepared, roles, draft, key, *, imported=False):
     subjects = review["source_items"] if direction == "forward" else review["draft_lines"]
     only_issues = st.checkbox(tr("Только замечания и неопределённости"), value=True, key=result_key + "_issues")
     clean = {"covered", "not_applicable"} if direction == "forward" else {"supported", "context"}
-    ids = [rid for rid, row in rows.items() if not only_issues or _status(row) not in clean]
+    kind = "all"
+    if direction == "forward":
+        kind_labels = {"all": tr("Все единицы сверки"), "original_block": tr("Исходные блоки"),
+                       "semantic_proposal": tr("Смысловые положения")}
+        kind = st.selectbox(tr("Единицы сверки"), list(kind_labels), format_func=kind_labels.get,
+                            key=result_key + "_kind")
+    ids = [rid for rid, row in rows.items() if (not only_issues or _status(row) not in clean)
+           and (kind == "all" or subjects[rid]["kind"] == kind)]
     st.caption(tr("Найдено: {n} из {total}", n=len(ids), total=len(rows)))
     if ids:
         st.dataframe([{tr("Идентификатор"): rid, tr("Статус"): labels[_status(rows[rid])],

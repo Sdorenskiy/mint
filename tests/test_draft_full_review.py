@@ -70,6 +70,8 @@ def scenario():
             calls.append(direction)
             assert [d["markdown"] for d in payload["documents"]] == list(text.values())
             assert len(payload["source_blocks"]) == len(registry["blocks"])
+            assert {b["section_id"] for b in payload["source_blocks"]} <= {s["id"] for s in payload["source_sections"]}
+            assert {s["document_id"] for s in payload["source_sections"]} == {"D1", "D2"}
             assert payload["draft_lines"][-1]["text"] == "X calculates sums."
             all_ids = {b["id"] for b in payload["source_blocks"]}
             replies = []
@@ -97,6 +99,8 @@ def scenario():
         assert any("08:00" in b["quote"] for b in result["source_blocks"].values())
         assert result["draft_sha256"] == full._digest(draft["markdown"])
         assert result["diagnostics"]["application_calls"] == len(calls)
+        assert result["counts"]["forward_blocks"]["total"] == len(registry["blocks"])
+        assert result["counts"]["forward_proposals"]["total"] == 1
         # Failures are not semantic judgements; invalid anchors and duplicate IDs fail closed.
         def broken(cfg, stage, payload, output):
             item = payload["items"][0]

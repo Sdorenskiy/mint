@@ -93,7 +93,7 @@ def source_items(registry, roles):
         if bid in blocks:
             raise ValueError("Duplicate source block")
         blocks[bid] = {"id": bid, "source": b["source"], "role": roles[b["source"]],
-                       "section": b["section"], "quote": b["quote"],
+                       "section": b["section"], "section_id": b["section_id"], "quote": b["quote"],
                        "header": b.get("table_context", {}).get("header", "")}
         items[bid] = {"id": bid, "kind": "original_block", "text": b["quote"],
                       "source_refs": [bid], "block_status": b["status"]}
@@ -223,9 +223,18 @@ def review_full_context(cfg, prepared, roles, draft, semantic, progress=None, *,
     if not blocks or not lines:
         raise ValueError("Empty review scope")
     base = _payload(prepared, roles)
+    # Keep exact text and anchors, but do not repeat long file names and
+    # hierarchical section paths on every source row in every request.
+    document_ids = {d["name"]: d["id"] for d in base["documents"]}
+    source_sections = [{"id": sid, "document_id": document_ids[s["source"]],
+                        "section": s["section"]} for sid, s in registry["sections"].items()]
+    wire_blocks = [{"id": b["id"], "section_id": b["section_id"], "quote": b["quote"],
+                    **({"header": b["header"]} if b["header"] else {})}
+                   for b in blocks.values()]
     base.update(context=draft["context"], functions=draft["functions"],
                 selected_sections=draft["selected_sections"], general=draft["general"],
-                source_blocks=list(blocks.values()), draft_lines=list(lines.values()))
+                source_sections=source_sections, source_blocks=wire_blocks,
+                draft_lines=list(lines.values()))
     emit = progress or (lambda *_: None)
     forward, fm = _review_direction(cfg, "forward", items, base, blocks, lines, emit)
     reverse, rm = _review_direction(cfg, "reverse", lines, base, blocks, lines, emit)
@@ -245,7 +254,12 @@ def review_full_context(cfg, prepared, roles, draft, semantic, progress=None, *,
             "draft_model": draft["model"], "review_model": str(cfg.llm_model), "imported_draft": bool(imported),
             "registry_statuses": dict(Counter(b["status"] for b in registry["blocks"])),
             "source_blocks": blocks, "source_items": items, "draft_lines": lines,
-            "forward": forward, "reverse": reverse, "counts": {"forward": counts(forward), "reverse": counts(reverse)},
+            "forward": forward, "reverse": reverse,
+            "counts": {"forward": counts(forward), "reverse": counts(reverse),
+                       "forward_blocks": counts({rid: r for rid, r in forward.items()
+                                                 if items[rid]["kind"] == "original_block"}),
+                       "forward_proposals": counts({rid: r for rid, r in forward.items()
+                                                    if items[rid]["kind"] == "semantic_proposal"})},
             "diagnostics": {"forward": fm, "reverse": rm,
                             "application_calls": sum(m["application_calls"] for m in fm + rm),
                             "seconds": round(time.perf_counter() - started, 3)},
