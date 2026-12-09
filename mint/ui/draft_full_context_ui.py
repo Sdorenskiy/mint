@@ -8,6 +8,7 @@ from ..draft_full_context import prepare_full_context, propose_full_context, gen
 from ..document_context import normalize_context
 from ..draft_full_review import validate_draft
 from .draft_full_review_ui import render_review
+from .draft_full_edit_ui import render_editor
 from ..i18n import tr
 from ..kb import list_kb_documents
 from ..template_draft import DraftError
@@ -39,6 +40,7 @@ def render_full_context(cfg):
         st.session_state.pop("full_prepared", None)
         st.session_state.pop("full_catalogue", None)
         st.session_state.pop("full_draft", None)
+        st.session_state.pop("full_edit_session", None)
         try:
             with st.spinner(tr("Чтение оригиналов оснований")):
                 prepared = prepare_full_context(cfg, sources, template)
@@ -66,9 +68,7 @@ def render_full_context(cfg):
             st.error(tr("Черновик не соответствует выбранным оригиналам, ролям или шаблону."))
             return
         st.caption(tr("Восстановлен локальный черновик. Генерация не выполнялась."))
-        st.text_area(tr("Черновик полного контекста"), value=imported["markdown"], height=320,
-                     disabled=True, key=prefix + "_imported_" + _key(imported)[:12])
-        render_review(cfg, prepared, roles, imported, prefix + "_imported", imported=True)
+        _render_working_draft(cfg, prepared, roles, imported, prefix + "_imported", imported=True)
         return
     fields = {"target": tr("Целевая система"), "objective": tr("Цель изменения"),
               "scope": tr("Границы работ"), "participants": tr("Участники взаимодействия")}
@@ -77,6 +77,7 @@ def render_full_context(cfg):
     if st.button(tr("Предложить контекст и функции"), key=prefix + "_discover"):
         st.session_state.pop("full_catalogue", None)
         st.session_state.pop("full_draft", None)
+        st.session_state.pop("full_edit_session", None)
         try:
             current = {k: st.session_state.get(prefix + "_" + k, "") for k in fields}
             with st.spinner(tr("Определение контекста")):
@@ -112,6 +113,7 @@ def render_full_context(cfg):
     if st.button(tr("Сформировать черновик по полному контексту"), key=view + "_generate",
                  disabled=not sections or not (selected or general)):
         st.session_state.pop("full_draft", None)
+        st.session_state.pop("full_edit_session", None)
         try:
             with st.spinner(tr("Формирование черновика")):
                 result = generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections,
@@ -125,13 +127,19 @@ def render_full_context(cfg):
     if not saved or saved[0] != run_sig:
         return
     result = saved[1]
-    st.text_area(tr("Черновик полного контекста"), value=result["markdown"], height=480,
-                 disabled=True, key=view + "_preview_" + _key(result["markdown"])[:12])
-    st.json(result["diagnostics"])
+    _render_working_draft(cfg, prepared, roles, result, view)
+
+
+def _render_working_draft(cfg, prepared, roles, original, view, *, imported=False):
+    result = render_editor(cfg, prepared, roles, original, view)
+    if result.get("diagnostics"):
+        with st.expander(tr("Диагностика генерации")):
+            st.json(result["diagnostics"])
     st.caption(tr("Локальная выгрузка содержит исходные тексты. Не передавайте её за пределы контура."))
     st.download_button(tr("Скачать черновик полного контекста"), result["markdown"],
                        file_name="mint_full_context_draft.md", mime="text/markdown", key=view + "_md")
     st.download_button(tr("Скачать отчёт полного контекста"),
                        json.dumps(result, ensure_ascii=False, indent=2),
                        file_name="mint_full_context_private.json", mime="application/json", key=view + "_json")
-    render_review(cfg, prepared, roles, result, view)
+    if st.checkbox(tr("Открыть экспериментальную независимую сверку"), key=view + "_show_review"):
+        render_review(cfg, prepared, roles, result, view, imported=imported)

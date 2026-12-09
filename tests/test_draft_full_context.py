@@ -10,7 +10,7 @@ from unittest.mock import patch
 from docx import Document
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mint import draft_full_context as full
+from mint import draft_full_context as full, draft_full_edit as edit
 from mint.kb import source_path
 from mint.template_draft import DraftError
 
@@ -77,6 +77,32 @@ def scenario():
             assert result["diagnostics"]["application_calls"] == 1
             assert result["requires_expert_review"]
             assert len(calls) == 2
+            before = result["markdown"]
+            def edit_model(system, content, cfg, **kw):
+                payload = json.loads(content)
+                assert payload["draft"] == before
+                assert payload["instruction"] == "Clarify receiving"
+                assert [d["markdown"] for d in payload["documents"]] == [needs, architecture]
+                return json.dumps({"message": "Clarification", "edits": [
+                    {"old": "Receive data.", "new": "Receive data from supplier."}]})
+            with patch.object(full, "ask_llm", side_effect=edit_model):
+                proposal = edit.propose_edit(cfg, prepared, roles, result, "Clarify receiving")
+            assert result["markdown"] == before
+            revised = edit.apply_edit(cfg, prepared, roles, result, proposal)
+            assert revised["markdown"] == before.replace("Receive data.", "Receive data from supplier.")
+            assert revised["requires_expert_review"]
+            rejected(lambda: edit.apply_edit(cfg, prepared, roles, revised, proposal))
+            for bad in ([{"old": "missing", "new": "x"}],
+                        [{"old": "Receive", "new": "x"}, {"old": "Receive data.", "new": "y"}],
+                        [{"old": before, "new": "x"}]):
+                rejected(lambda: edit._patched(before, bad))
+            rejected(lambda: edit._patched("same same", [{"old": "same", "new": "x"}]))
+            with patch.object(full, "ask_llm", return_value='{"message":"Answer","edits":[]}'):
+                question = edit.propose_edit(cfg, prepared, roles, result, "Question")
+                assert question["edits"] == []
+                rejected(lambda: edit.apply_edit(cfg, prepared, roles, result, question))
+            with patch.object(full, "ask_llm", return_value='{"message":"Incomplete","edits":['):
+                rejected(lambda: edit.propose_edit(cfg, prepared, roles, result, "Edit"))
             cfg.chars_per_token = 0.01
             rejected(run)
             assert len(calls) == 2

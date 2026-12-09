@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Full-context draft refinement: ask questions or request targeted edits against complete sources, preview exact replacements, explicitly apply or reject and undo the last change. Export the current Markdown and snapshot; independent review is optional. No Word writing or RAG yet.
+
 - Experimental independent bidirectional review of a fixed full-context draft: reuse or rebuild the validated semantic registry, review every original block/proposal and every nonblank draft line, retain invalid/missing responses and exact evidence IDs. Local draft import with revision and scope checks; no automatic repair or Word writing. Live acceptance pending.
 
 - Opt-in full-context drafting baseline: pass complete parsed sources and template, propose context and functions without allocation, generate a Markdown draft for confirmed sections, stop on insufficient context budget and retain local diagnostics. V3 unchanged; RAG, independent coverage review and Word writing are outside this pilot. Live acceptance pending.
