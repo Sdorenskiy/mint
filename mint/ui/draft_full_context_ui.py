@@ -11,6 +11,7 @@ from ..draft_working_rows import pack_review, unpack_review
 from .draft_full_review_ui import render_review
 from .draft_full_edit_ui import render_editor
 from .draft_full_word_ui import render_word_export
+from .project_graph_ui import render_project_graph
 from ..i18n import tr
 from ..kb import list_kb_documents
 from ..template_draft import DraftError
@@ -40,6 +41,7 @@ def render_full_context(cfg):
                                    key=prefix + f"_role_{i}")
     if st.button(tr("Прочитать полные основания"), key=prefix + "_prepare", disabled=not sources or not template):
         st.session_state.pop("full_prepared", None)
+        st.session_state.pop("project_graph_result", None)
         st.session_state.pop("full_catalogue", None)
         st.session_state.pop("full_draft", None)
         st.session_state.pop("full_edit_session", None)
@@ -58,6 +60,7 @@ def render_full_context(cfg):
     prepared = saved[1]
     st.caption(tr("Прочитано документов: {n}; символов: {chars}.",
                   n=len(prepared["markdown"]), chars=sum(map(len, prepared["markdown"].values()))))
+    render_project_graph(cfg, prepared, roles, prefix)
     if st.checkbox(tr("Проверить ранее сохранённый черновик"), key=prefix + "_import_mode"):
         upload = st.file_uploader(tr("Локальный черновик mint_full_context_private.json"), type=["json"],
                                   key=prefix + "_draft_import")
