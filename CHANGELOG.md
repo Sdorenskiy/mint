@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Project-local system map from full selected bases: proposed systems, directed links, current/planned/unknown phases, exact source quotes and revision checks, local diagram and system selector. No external graph or MCP, no persistent graph or graph retrieval yet. Rejected elements are counted; source anchoring is not semantic validation.
+
 - Working requirements view of the current full-context Markdown: exact fragments, section and review filters, manual decisions, selected-fragment chat edits with optional exact scope restriction. Decisions persist only for unchanged unique anchors and are exported with the draft. Word continues to use the same Markdown; no additional model extraction or automatic exclusion.
 
 - Optional vendor-neutral MCP stdio client: private multi-server profiles, explicit trusted-server confirmation, discover tool schemas and manually invoke allowlisted tools with bounded requests. Core dependencies and existing workflows unchanged; HTTP, UI and model calls are future work.
