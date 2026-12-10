@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Working requirements view of the current full-context Markdown: exact fragments, section and review filters, manual decisions, selected-fragment chat edits with optional exact scope restriction. Decisions persist only for unchanged unique anchors and are exported with the draft. Word continues to use the same Markdown; no additional model extraction or automatic exclusion.
+
 - Optional vendor-neutral MCP stdio client: private multi-server profiles, explicit trusted-server confirmation, discover tool schemas and manually invoke allowlisted tools with bounded requests. Core dependencies and existing workflows unchanged; HTTP, UI and model calls are future work.
 
 - Export the current full-context Markdown draft to a copy of the Word template: map headings to explicitly selected safe section bodies, render paragraphs, subheadings, bullets and simple tables, preserve fixed sections, cover and existing tables. Reject ambiguous mappings and malformed tables; no extra model call. Cover fields and complex template tables remain manual; live acceptance pending.

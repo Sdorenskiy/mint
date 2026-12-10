@@ -7,6 +7,7 @@ import streamlit as st
 from ..draft_full_context import prepare_full_context, propose_full_context, generate_full_context
 from ..document_context import normalize_context
 from ..draft_full_review import validate_draft
+from ..draft_working_rows import pack_review, unpack_review
 from .draft_full_review_ui import render_review
 from .draft_full_edit_ui import render_editor
 from .draft_full_word_ui import render_word_export
@@ -65,7 +66,10 @@ def render_full_context(cfg):
         try:
             if upload.size > 64 * 1024 * 1024:
                 raise ValueError("Draft too large")
-            imported = validate_draft(cfg, prepared, roles, json.loads(upload.getvalue()))
+            snapshot = json.loads(upload.getvalue())
+            imported = validate_draft(cfg, prepared, roles, snapshot)
+            imported["working_review"] = pack_review(imported["markdown"],
+                unpack_review(imported["markdown"], snapshot.get("working_review")))
         except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
             st.error(tr("Черновик не соответствует выбранным оригиналам, ролям или шаблону."))
             return
