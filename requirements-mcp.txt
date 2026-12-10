@@ -1,0 +1,2 @@
+# Optional MCP client; core MINT does not require it. Python 3.11+.
+mcp>=2.0,<3

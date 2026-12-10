@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Optional vendor-neutral MCP stdio client: private multi-server profiles, explicit trusted-server confirmation, discover tool schemas and manually invoke allowlisted tools with bounded requests. Core dependencies and existing workflows unchanged; HTTP, UI and model calls are future work.
+
 - Export the current full-context Markdown draft to a copy of the Word template: map headings to explicitly selected safe section bodies, render paragraphs, subheadings, bullets and simple tables, preserve fixed sections, cover and existing tables. Reject ambiguous mappings and malformed tables; no extra model call. Cover fields and complex template tables remain manual; live acceptance pending.
 
 - Full-context draft refinement: ask questions or request targeted edits against complete sources, preview exact replacements, explicitly apply or reject and undo the last change. Export the current Markdown and snapshot; independent review is optional. No Word writing or RAG yet.
