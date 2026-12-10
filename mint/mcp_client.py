@@ -48,7 +48,7 @@ class Server:
 
 def parse_config(data):
     """Strict v1 local stdio profile; multiple independent servers, disabled by default."""
-    if not isinstance(data, dict) or set(data) != {"version", "servers"} or data["version"] != 1:
+    if not isinstance(data, dict) or set(data) != {"version", "servers"} or type(data["version"]) is not int or data["version"] != 1:
         raise MCPClientError("Invalid MCP configuration version")
     rows = data["servers"]
     if not isinstance(rows, list) or len(rows) > 20:
@@ -98,7 +98,7 @@ def load_config(path):
 async def _session(server):
     # Optional SDK: importing MINT or running its ordinary tests needs no MCP.
     try:
-        from mcp import ClientSession, StdioServerParameters, stdio_client
+        from mcp import Client, StdioServerParameters, stdio_client
     except ImportError:
         raise MCPClientError("Install optional MCP dependencies using requirements-mcp.txt") from None
     # Pass only named variables. SDK may also supply its own safe OS defaults.
@@ -111,10 +111,8 @@ async def _session(server):
                                    env={name: os.environ[name] for name in server.env_names})
     # Do not copy server stderr into MINT logs: it can contain private data.
     with open(os.devnull, "w", encoding="utf-8") as stderr:
-        async with stdio_client(params, errlog=stderr) as (read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                yield session
+        async with Client(stdio_client(params, errlog=stderr)) as client:
+            yield client
 
 
 def _dump(value):
@@ -162,7 +160,7 @@ def _enabled(server):
         raise MCPClientError("MCP server is disabled")
 
 
-async def _run(server, tool=None, arguments=None):
+async def _run(server, tool=None, arguments=None, expected_schema=None):
     _enabled(server)
     if tool is not None:
         if not isinstance(tool, str) or tool not in server.allowed_tools:
@@ -175,8 +173,11 @@ async def _run(server, tool=None, arguments=None):
             tools = await _discover(session)
             if tool is None:
                 return tools
-            if tool not in {row["name"] for row in tools}:
+            advertised = {row["name"]: row for row in tools}
+            if tool not in advertised:
                 raise MCPClientError("Allowed MCP tool is not currently advertised")
+            if expected_schema is not None and advertised[tool]["inputSchema"] != expected_schema:
+                raise MCPClientError("MCP tool schema changed; discover again")
             result = _dump(await session.call_tool(tool, arguments=arguments))
             if result.get("isError") is True:
                 raise MCPClientError("MCP tool reported an error")
@@ -196,10 +197,12 @@ async def discover(server):
         raise MCPClientError("MCP request timed out") from None
 
 
-async def call(server, tool, arguments):
-    """One explicit allowed call; no sampling, model routing or retries."""
+async def call(server, tool, arguments, *, expected_schema=None):
+    """One explicit allowed call; no sampling, model routing or application retries."""
+    if not isinstance(tool, str) or not tool.strip():
+        raise MCPClientError("MCP tool name is required")
     try:
-        return await asyncio.wait_for(_run(server, tool, arguments), timeout=server.timeout)
+        return await asyncio.wait_for(_run(server, tool, arguments, expected_schema), timeout=server.timeout)
     except asyncio.TimeoutError:
         raise MCPClientError("MCP request timed out") from None
 

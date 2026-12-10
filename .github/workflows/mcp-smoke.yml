@@ -1,0 +1,26 @@
+name: optional-mcp-sdk
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: ["mcp==2.0.0", "mcp>=2.0,<3"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install optional SDK only
+        run: python -m pip install '${{ matrix.sdk }}'
+      - name: Real local stdio smoke test
+        run: python tests/test_mcp_sdk_live.py

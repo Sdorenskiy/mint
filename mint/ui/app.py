@@ -6,6 +6,8 @@ from ..cache import _file_sig
 from ..config import _load_env_files, config_file_path, env_file_candidates
 from ..i18n import LANGS, default_lang, normalize_lang, set_lang, tr
 from ..logs import setup_logging
+from ..mcp_operator import mcp_ui_enabled
+from .mcp_operator_ui import render_mcp_operator
 from ..prompts import PROFILES, normalize_profile, set_profile, set_session_prompts
 from ..services import apply_tls_policy
 from ..version import MINT_VERSION
@@ -78,13 +80,16 @@ def main():
         render_cards(cfg)         # и черновик карточки системы
         return
 
-    tab_chat, tab_consult, tab_audit, tab_review, tab_draft = st.tabs([
+    tab_labels = [
         tr("💬 Интерактивный чат (RAG)"),
         tr("🧠 Консультант"),
         tr("📋 Аудит документа"),
         tr("🔄 Контроль исправления замечаний"),
         tr("📝 Документ по шаблону"),
-    ])
+    ]
+    if mcp_ui_enabled():
+        tab_labels.append(tr("🔌 MCP"))
+    tab_chat, tab_consult, tab_audit, tab_review, tab_draft, *extra_tabs = st.tabs(tab_labels)
 
     with tab_chat:
         render_chat_tab(cfg, gl)
@@ -97,3 +102,7 @@ def main():
 
     with tab_draft:
         render_template_draft_tab(cfg, gl)
+
+    if extra_tabs:
+        with extra_tabs[0]:
+            render_mcp_operator()
