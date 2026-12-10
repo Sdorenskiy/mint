@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Opt-in wiki reference retrieval for full-context drafting: explicitly selected separate sources, existing hybrid search, revision-matched indexed excerpts, bounded multi-function context and reuse during edits. Project bases remain complete; wiki is not proof of deployment or a new obligation. Independent review of wiki evidence and structured change analysis are future work.
+
 - Private revision-bound graph snapshots and opt-in bounded one-hop context for full-context drafting. Preserve complete original documents, validate restored quotes, record omitted edges. Graph storage is local and independent of Word template; no corpus-wide retrieval yet.
 
 - Project-local system map from full selected bases: proposed systems, directed links, current/planned/unknown phases, exact source quotes and revision checks, local diagram and system selector. No external graph or MCP, no persistent graph or graph retrieval yet. Rejected elements are counted; source anchoring is not semantic validation.
