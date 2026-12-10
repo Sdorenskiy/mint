@@ -10,7 +10,7 @@ from unittest.mock import patch
 from docx import Document
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mint import draft_full_context as full, draft_full_edit as edit
+from mint import draft_full_context as full, draft_full_edit as edit, draft_full_word as word
 from mint.kb import source_path
 from mint.template_draft import DraftError
 
@@ -30,6 +30,10 @@ def scenario():
     doc.add_paragraph("[Describe functions.]")
     doc.add_heading("Metrics", 2)
     doc.add_paragraph("[Describe metrics.]")
+    doc.add_heading("Fixed section", 2)
+    doc.add_paragraph("Do not change.")
+    fixed_table = doc.add_table(rows=1, cols=1)
+    fixed_table.cell(0, 0).text = "Existing table"
     buf = io.BytesIO()
     doc.save(buf)
     template = buf.getvalue()
@@ -91,6 +95,38 @@ def scenario():
             revised = edit.apply_edit(cfg, prepared, roles, result, proposal)
             assert revised["markdown"] == before.replace("Receive data.", "Receive data from supplier.")
             assert revised["requires_expert_review"]
+            markdown = ("# Draft\n## Functions\n**Receive** data from supplier.\n"
+                        "- Deliver safely.\n### Details\nKeep source ID.\n"
+                        "## Metrics\n| Metric | Value |\n| --- | --- |\n| Time | 2 s |\n"
+                        "## Traceability\nDo not write auxiliary report.")
+            current = {**revised, "markdown": markdown}
+            mapping = word.suggested_mapping(current["selected_sections"], word.markdown_headings(markdown))
+            assert set(mapping) == set(indices)
+            with patch.object(full, "ask_llm", side_effect=AssertionError("No model call")):
+                output, report = word.export_word(cfg, template, prepared, roles, current, mapping)
+            written = Document(io.BytesIO(output))
+            texts = [p.text for p in written.paragraphs]
+            assert "Receive data from supplier." in texts and "Deliver safely." in texts
+            assert "Keep source ID." in texts and "Do not change." in texts
+            assert not any("Describe" in t or "auxiliary" in t for t in texts)
+            assert any(p.text == "Deliver safely." and p.style.name == "List Bullet"
+                       for p in written.paragraphs)
+            assert [p.text for p in written.paragraphs if p.style.name.startswith("Heading")] == [
+                "Requirements", "Functions", "Metrics", "Fixed section"]
+            assert len(written.tables) == 2
+            assert written.tables[0].cell(1, 1).text == "2 s"
+            assert written.tables[1].cell(0, 0).text == "Existing table"
+            assert written.tables[0].rows[0]._tr.xpath("./w:trPr/w:tblHeader")
+            assert len(report["sections"]) == 2 and not report["omitted_selected"]
+            rejected(lambda: word.export_word(cfg, b"changed", prepared, roles, current, mapping))
+            rejected(lambda: word.export_word(cfg, template, prepared, roles, current,
+                                               dict.fromkeys(indices, next(iter(mapping.values())))))
+            bad = {**current, "markdown": markdown.replace("| Time | 2 s |", "| Time | 2 s | Extra |")}
+            rejected(lambda: word.export_word(cfg, template, prepared, roles, bad, mapping))
+            partial, partial_report = word.export_word(cfg, template, prepared, roles, current,
+                                                        {indices[0]: mapping[indices[0]]})
+            assert partial_report["omitted_selected"] == ["Metrics"]
+            assert "[Describe metrics.]" in [p.text for p in Document(io.BytesIO(partial)).paragraphs]
             rejected(lambda: edit.apply_edit(cfg, prepared, roles, revised, proposal))
             for bad in ([{"old": "missing", "new": "x"}],
                         [{"old": "Receive", "new": "x"}, {"old": "Receive data.", "new": "y"}],
