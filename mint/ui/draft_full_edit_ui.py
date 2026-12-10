@@ -26,7 +26,8 @@ def render_editor(cfg, prepared, roles, draft, key):
     st.text_area(tr("Черновик полного контекста"), value=current["markdown"], height=480,
                  disabled=True, key=prefix + "_preview")
     decisions = unpack_review(current["markdown"], current.get("working_review"))
-    decisions, row = render_working_rows(current["markdown"], decisions, prefix)
+    decisions, row, current = render_working_rows(current["markdown"], decisions, prefix,
+                                                   cfg=cfg, prepared=prepared, roles=roles, draft=current)
     current = {**current, "working_review": pack_review(current["markdown"], decisions)}
     saved["draft"] = current
     instruction = st.text_area(tr("Вопрос или команда на изменение"), key=prefix + "_instruction")

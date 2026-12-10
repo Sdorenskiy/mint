@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Provisional AS IS / TO BE assessment in the existing working draft table: bounded explicit batches, documented baseline and target-state proposals, project and wiki excerpts, separate incomplete-response status. Assessments tied to exact draft revision; no automatic requirement exclusion or Word changes.
+
 - Opt-in wiki reference retrieval for full-context drafting: explicitly selected separate sources, existing hybrid search, revision-matched indexed excerpts, bounded multi-function context and reuse during edits. Project bases remain complete; wiki is not proof of deployment or a new obligation. Independent review of wiki evidence and structured change analysis are future work.
 
 - Private revision-bound graph snapshots and opt-in bounded one-hop context for full-context drafting. Preserve complete original documents, validate restored quotes, record omitted edges. Graph storage is local and independent of Word template; no corpus-wide retrieval yet.
