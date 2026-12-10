@@ -13,6 +13,7 @@ from .draft_full_edit_ui import render_editor
 from .draft_full_word_ui import render_word_export
 from .project_graph_ui import render_project_graph
 from ..project_graph import graph_signature
+from .draft_reference_context_ui import render_reference_context
 from ..i18n import tr
 from ..kb import list_kb_documents
 from ..template_draft import DraftError
@@ -43,6 +44,7 @@ def render_full_context(cfg):
     if st.button(tr("Прочитать полные основания"), key=prefix + "_prepare", disabled=not sources or not template):
         st.session_state.pop("full_prepared", None)
         st.session_state.pop("project_graph_result", None)
+        st.session_state.pop("full_reference_context", None)
         st.session_state.pop("full_catalogue", None)
         st.session_state.pop("full_draft", None)
         st.session_state.pop("full_edit_session", None)
@@ -132,16 +134,19 @@ def render_full_context(cfg):
             st.caption(tr("Граф добавляет предварительные связи выбранной системы; полные основания сохраняются."))
     active_graph = graph if graph_focus is not None else None
     graph_key = _key(active_graph["nodes"], active_graph["edges"], active_graph["signature"], graph_focus) if active_graph else None
-    run_sig = _key(view, selected, sections, general, graph_key)
+    reference_pack, reference_ready = render_reference_context(
+        cfg, prepared, context["target"], [functions[f]["name"] for f in selected], names, view)
+    run_sig = _key(view, selected, sections, general, graph_key, reference_pack)
     if st.button(tr("Сформировать черновик по полному контексту"), key=view + "_generate",
-                 disabled=not sections or not (selected or general)):
+                 disabled=not sections or not (selected or general) or not reference_ready):
         st.session_state.pop("full_draft", None)
         st.session_state.pop("full_edit_session", None)
         st.session_state.pop("full_word_result", None)
         try:
             with st.spinner(tr("Формирование черновика")):
                 result = generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections,
-                                               general=general, project_graph=active_graph, graph_focus=graph_focus)
+                                               general=general, project_graph=active_graph, graph_focus=graph_focus,
+                                               reference_context=reference_pack)
             st.session_state["full_draft"] = run_sig, result
         except DraftError as exc:
             st.error(str(exc))
@@ -167,4 +172,6 @@ def _render_working_draft(cfg, template, prepared, roles, original, view, *, imp
                        file_name="mint_full_context_private.json", mime="application/json", key=view + "_json")
     render_word_export(cfg, template, prepared, roles, result, view)
     if st.checkbox(tr("Открыть экспериментальную независимую сверку"), key=view + "_show_review"):
+        if result.get("reference_context"):
+            st.warning(tr("Независимая сверка проверяет проектные основания, но ещё не оценивает справочные сведения Вики."))
         render_review(cfg, prepared, roles, result, view, imported=imported)

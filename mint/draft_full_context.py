@@ -126,7 +126,7 @@ def propose_full_context(cfg, prepared, roles, current=None):
 
 
 def generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections, *, general=False,
-                          project_graph=None, graph_focus=None):
+                          project_graph=None, graph_focus=None, reference_context=None):
     """Generate a Markdown draft for explicitly selected sections, not a Word edit."""
     _verify_originals(cfg, prepared)
     context = confirm_context(context)
@@ -154,7 +154,15 @@ def generate_full_context(cfg, prepared, roles, catalogue, context, selected, se
                       "edges": len(extra["edges"]), "omitted_edges": extra["omitted_edges"]}
     elif graph_focus is not None:
         raise ValueError("Graph focus without graph")
+    references = None
+    if reference_context is not None:
+        from .draft_reference_context import validate_reference_context
+        references = validate_reference_context(cfg, prepared, reference_context, target=context["target"],
+                                                functions=[functions[f]["name"] for f in selected])
+        payload["reference_context"] = references
     answer, diagnostics = _call(cfg, "draft_full_context_generate", payload, int(cfg.max_tokens))
+    if references is not None:
+        validate_reference_context(cfg, prepared, references)
     _verify_originals(cfg, prepared)
     return {"format": "mint-full-context/1", "mint": MINT_VERSION,
             "model": str(cfg.llm_model), "context": context, "roles": dict(roles),
@@ -164,4 +172,5 @@ def generate_full_context(cfg, prepared, roles, catalogue, context, selected, se
             "general": bool(general), "markdown": answer, "diagnostics": diagnostics,
             "discovery_diagnostics": catalogue["diagnostics"],
             **({"graph_context": graph_meta} if graph_meta is not None else {}),
+            **({"reference_context": references} if references is not None else {}),
             "requires_expert_review": True}

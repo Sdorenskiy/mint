@@ -43,6 +43,8 @@ def propose_edit(cfg, prepared, roles, draft, instruction):
     payload.update(context=snapshot["context"], functions=snapshot["functions"],
                    general=snapshot["general"], selected_sections=snapshot["selected_sections"],
                    draft=snapshot["markdown"], instruction=instruction.strip())
+    if "reference_context" in snapshot:
+        payload["reference_context"] = snapshot["reference_context"]
     answer, diagnostics = _call(cfg, "draft_full_context_edit", payload, int(cfg.max_tokens))
     validate_draft(cfg, prepared, roles, draft)
     try:

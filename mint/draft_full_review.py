@@ -60,7 +60,14 @@ def validate_draft(cfg, prepared, roles, snapshot):
             or type(snapshot.get("general")) is not bool
             or not (selected or snapshot["general"])):
         raise ValueError("Invalid draft scope")
+    references = None
+    if "reference_context" in snapshot:
+        from .draft_reference_context import validate_reference_context
+        references = validate_reference_context(cfg, prepared, snapshot["reference_context"],
+                                                target=context["target"],
+                                                functions=[f["name"] for f in functions])
     return {"format": snapshot["format"], "markdown": markdown, "context": context,
+            **({"reference_context": references} if references is not None else {}),
             "source_hashes": dict(prepared["hashes"]), "parsed_hashes": dict(prepared["revisions"]),
             "template_hash": prepared["template_hash"], "roles": dict(roles),
             "functions": [{k: f[k] for k in ("id", "name", "description")} for f in functions],
