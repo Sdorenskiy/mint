@@ -6,6 +6,7 @@ import streamlit as st
 from ..draft_target_analysis import _verify_originals
 from ..i18n import tr
 from ..project_graph import build_project_graph, graph_neighbors, graph_signature, graph_svg
+from ..project_graph_store import load_project_graph, save_project_graph
 from ..template_draft import DraftError
 
 
@@ -27,6 +28,13 @@ def render_project_graph(cfg, prepared, roles, prefix):
                     st.session_state["project_graph_result"] = build_project_graph(cfg, prepared, roles)
             except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
                 st.error(tr("Не удалось построить граф. Проверьте основания, ответ модели и лимит контекста."))
+        if st.button(tr("Загрузить сохранённую карту"), key=key + "_load"):
+            try:
+                st.session_state["project_graph_result"] = load_project_graph(cfg, prepared, roles)
+            except FileNotFoundError:
+                st.info(tr("Для этих редакций оснований нет сохранённой карты."))
+            except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
+                st.error(tr("Не удалось восстановить сохранённую карту."))
         graph = st.session_state.get("project_graph_result")
         if not graph or graph["signature"] != signature:
             return
@@ -35,6 +43,12 @@ def render_project_graph(cfg, prepared, roles, prefix):
         except (DraftError, OSError, ValueError, RuntimeError):
             st.warning(tr("Основания графа изменились. Прочитайте документы и постройте карту заново."))
             return
+        if st.button(tr("Сохранить карту локально"), key=key + "_save"):
+            try:
+                save_project_graph(cfg, prepared, roles, graph)
+                st.success(tr("Карта сохранена для выбранных редакций оснований."))
+            except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
+                st.error(tr("Не удалось сохранить карту."))
         nodes = {n["id"]: n for n in graph["nodes"]}
         st.caption(tr("Систем: {n}; направленных связей: {m}.", n=len(nodes), m=len(graph["edges"])))
         rejected = sum(graph["rejected"].values())

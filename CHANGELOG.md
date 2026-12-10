@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Private revision-bound graph snapshots and opt-in bounded one-hop context for full-context drafting. Preserve complete original documents, validate restored quotes, record omitted edges. Graph storage is local and independent of Word template; no corpus-wide retrieval yet.
+
 - Project-local system map from full selected bases: proposed systems, directed links, current/planned/unknown phases, exact source quotes and revision checks, local diagram and system selector. No external graph or MCP, no persistent graph or graph retrieval yet. Rejected elements are counted; source anchoring is not semantic validation.
 
 - Working requirements view of the current full-context Markdown: exact fragments, section and review filters, manual decisions, selected-fragment chat edits with optional exact scope restriction. Decisions persist only for unchanged unique anchors and are exported with the draft. Word continues to use the same Markdown; no additional model extraction or automatic exclusion.

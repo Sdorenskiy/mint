@@ -58,3 +58,8 @@ Thumbs.db
 
 # Obsidian (если схемы открываются из хранилища)
 .obsidian/
+
+# Private graph snapshots and exported project drafts
+.mint_project_graphs/
+mint_project_graph_private.json
+mint_full_context_private.json

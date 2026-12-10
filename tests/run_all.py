@@ -12,6 +12,7 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 SUITES = [
+    ("MINT: хранение карты и графовый контекст", ["test_project_graph_store.py"]),
     ("MINT: собственная карта систем проекта", ["test_project_graph.py"]),
     ("MINT: рабочая таблица текущего черновика", ["test_draft_working_rows.py"]),
     ("MINT: политика универсального MCP-клиента", ["test_mcp_client.py"]),

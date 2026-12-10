@@ -125,7 +125,8 @@ def propose_full_context(cfg, prepared, roles, current=None):
             "diagnostics": diagnostics, "requires_expert_review": True}
 
 
-def generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections, *, general=False):
+def generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections, *, general=False,
+                          project_graph=None, graph_focus=None):
     """Generate a Markdown draft for explicitly selected sections, not a Word edit."""
     _verify_originals(cfg, prepared)
     context = confirm_context(context)
@@ -143,6 +144,16 @@ def generate_full_context(cfg, prepared, roles, catalogue, context, selected, se
                    all_functions=[{"id": f, **row} for f, row in functions.items()],
                    general=bool(general),
                    selected_sections=[{"index": i, "title": section_map[i]} for i in sections])
+    graph_meta = None
+    if project_graph is not None:
+        from .project_graph_store import graph_context
+        extra = graph_context(cfg, prepared, roles, project_graph, graph_focus)
+        payload["project_graph_context"] = extra
+        graph_meta = {"signature": project_graph["signature"], "focus": graph_focus,
+                      "context_sha256": _digest(json.dumps(extra, ensure_ascii=False, sort_keys=True)),
+                      "edges": len(extra["edges"]), "omitted_edges": extra["omitted_edges"]}
+    elif graph_focus is not None:
+        raise ValueError("Graph focus without graph")
     answer, diagnostics = _call(cfg, "draft_full_context_generate", payload, int(cfg.max_tokens))
     _verify_originals(cfg, prepared)
     return {"format": "mint-full-context/1", "mint": MINT_VERSION,
@@ -151,4 +162,6 @@ def generate_full_context(cfg, prepared, roles, catalogue, context, selected, se
             "template_hash": prepared["template_hash"], "selected": selected,
             "functions": payload["functions"], "selected_sections": payload["selected_sections"],
             "general": bool(general), "markdown": answer, "diagnostics": diagnostics,
-            "discovery_diagnostics": catalogue["diagnostics"], "requires_expert_review": True}
+            "discovery_diagnostics": catalogue["diagnostics"],
+            **({"graph_context": graph_meta} if graph_meta is not None else {}),
+            "requires_expert_review": True}
