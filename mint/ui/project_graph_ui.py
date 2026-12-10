@@ -58,7 +58,7 @@ def render_project_graph(cfg, prepared, roles, prefix):
             st.subheader(node["name"])
             st.caption(phase[node["phase"]])
             st.text(node["description"])
-            with st.expander(tr("Источники карточки")):
+            if st.checkbox(tr("Источники карточки"), key=key + "_proof_" + focus):
                 _graph_proofs(node["evidence"])
             _, edges = graph_neighbors(graph, focus)
         if edges:
