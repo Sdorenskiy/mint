@@ -13,6 +13,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parent
 SUITES = [
     ("MINT: рабочая таблица текущего черновика", ["test_draft_working_rows.py"]),
+    ("MINT: политика универсального MCP-клиента", ["test_mcp_client.py"]),
     ("MINT: независимая двусторонняя сверка", ["test_draft_full_review.py"]),
     ("MINT: эксперимент полного контекста", ["test_draft_full_context.py"]),
     ("MINT V3: функции, RAG и формирование раздела Word", ["test_draft_v3_flow.py"]),
