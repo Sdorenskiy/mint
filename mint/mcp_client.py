@@ -204,7 +204,7 @@ async def call(server, tool, arguments):
         raise MCPClientError("MCP request timed out") from None
 
 
-def main(argv=None):
+def _cli_main(argv=None):
     parser = argparse.ArgumentParser(description="Manual optional MCP stdio client")
     parser.add_argument("--config", required=True, help="Local operator-owned JSON profile")
     parser.add_argument("--server", required=True)
@@ -245,4 +245,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_cli_main())
