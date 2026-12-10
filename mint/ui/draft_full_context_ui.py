@@ -12,6 +12,7 @@ from .draft_full_review_ui import render_review
 from .draft_full_edit_ui import render_editor
 from .draft_full_word_ui import render_word_export
 from .project_graph_ui import render_project_graph
+from ..project_graph import graph_signature
 from ..i18n import tr
 from ..kb import list_kb_documents
 from ..template_draft import DraftError
@@ -119,7 +120,19 @@ def render_full_context(cfg):
     sections = st.multiselect(tr("Разделы шаблона для черновика"), list(options),
                               format_func=options.get, key=view + "_sections")
     st.caption(tr("Резерв ответа: {n} токенов. При обрыве увеличьте лимит в настройках модели.", n=cfg.max_tokens))
-    run_sig = _key(view, selected, sections, general)
+    graph = st.session_state.get("project_graph_result")
+    graph_focus = None
+    if graph and graph["signature"] == graph_signature(prepared, roles) and graph["nodes"]:
+        if st.checkbox(tr("Дополнить черновик контекстом карты"), key=view + "_use_graph"):
+            graph_nodes = {n["id"]: n["name"] for n in graph["nodes"]}
+            matches = [i for i, name in graph_nodes.items() if name.casefold() == context["target"].strip().casefold()]
+            graph_focus = st.selectbox(tr("Целевая система для графового контекста"), list(graph_nodes),
+                                       index=list(graph_nodes).index(matches[0]) if len(matches) == 1 else 0,
+                                       format_func=graph_nodes.get, key=view + "_graph_target_" + _key(graph_nodes)[:12])
+            st.caption(tr("Граф добавляет предварительные связи выбранной системы; полные основания сохраняются."))
+    active_graph = graph if graph_focus is not None else None
+    graph_key = _key(active_graph["nodes"], active_graph["edges"], active_graph["signature"], graph_focus) if active_graph else None
+    run_sig = _key(view, selected, sections, general, graph_key)
     if st.button(tr("Сформировать черновик по полному контексту"), key=view + "_generate",
                  disabled=not sections or not (selected or general)):
         st.session_state.pop("full_draft", None)
@@ -128,7 +141,7 @@ def render_full_context(cfg):
         try:
             with st.spinner(tr("Формирование черновика")):
                 result = generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections,
-                                               general=general)
+                                               general=general, project_graph=active_graph, graph_focus=graph_focus)
             st.session_state["full_draft"] = run_sig, result
         except DraftError as exc:
             st.error(str(exc))

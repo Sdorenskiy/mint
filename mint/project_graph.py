@@ -10,7 +10,7 @@ from hashlib import sha256
 from html import escape
 from math import cos, sin, pi
 
-from .draft_full_context import _call, _digest, _payload, _signature
+from .draft_full_context import _call, _digest, _payload
 from .draft_target_analysis import _verify_originals
 
 _PHASES = {"current", "planned", "unknown"}
@@ -105,7 +105,10 @@ def parse_project_graph(answer, documents):
 
 
 def graph_signature(prepared, roles):
-    return _signature(prepared, roles)
+    # Document IDs are order-sensitive; a different Word template is not.
+    return _digest(json.dumps({"hashes": prepared["hashes"], "revisions": prepared["revisions"],
+                               "order": list(prepared["markdown"]), "roles": roles},
+                              sort_keys=True, ensure_ascii=False))
 
 
 def build_project_graph(cfg, prepared, roles):

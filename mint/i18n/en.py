@@ -3717,4 +3717,13 @@ EN = {
     "Связь для просмотра источников": "Link to inspect evidence",
     "Нет извлечённых связей для выбранного представления.": "No extracted links for selected view.",
     "Скачать граф проекта": "Download project graph",
+    "Загрузить сохранённую карту": "Load saved map",
+    "Для этих редакций оснований нет сохранённой карты.": "No saved map for these source revisions.",
+    "Не удалось восстановить сохранённую карту.": "Could not restore saved map.",
+    "Сохранить карту локально": "Save map locally",
+    "Карта сохранена для выбранных редакций оснований.": "Map saved for selected source revisions.",
+    "Не удалось сохранить карту.": "Could not save map.",
+    "Дополнить черновик контекстом карты": "Enrich draft with map context",
+    "Целевая система для графового контекста": "Target system for graph context",
+    "Граф добавляет предварительные связи выбранной системы; полные основания сохраняются.": "The graph adds provisional links of the selected system; complete bases are retained.",
 }
