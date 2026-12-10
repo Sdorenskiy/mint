@@ -65,7 +65,9 @@ def apply_edit(cfg, prepared, roles, draft, proposal):
     if proposal["base_sha256"] != _digest(snapshot["markdown"]) or not proposal["edits"]:
         raise ValueError("Stale or empty proposal")
     revised = _patched(snapshot["markdown"], proposal["edits"])
-    return {**draft, "markdown": revised, "requires_expert_review": True,
+    # All assessment claims depend on the exact draft and source context.
+    return {**{k: v for k, v in draft.items() if k != "change_analysis"},
+            "markdown": revised, "requires_expert_review": True,
             "last_edit": {"base_sha256": proposal["base_sha256"],
                           "result_sha256": _digest(revised),
                           "diagnostics": proposal["diagnostics"]}}
