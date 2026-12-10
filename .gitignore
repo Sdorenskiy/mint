@@ -63,3 +63,7 @@ Thumbs.db
 .mint_project_graphs/
 mint_project_graph_private.json
 mint_full_context_private.json
+
+# Private MCP operator data
+mint_mcp_private.json
+mint_mcp_arguments_private.json

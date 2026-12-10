@@ -1,10 +1,9 @@
-# Optional MCP client — first milestone
+# Optional MCP client
 
 MINT works without any MCP server or SDK. The initial client is vendor-neutral,
 local stdio, manual only, supports multiple named profiles, discovers tool
 schemas and calls one explicitly allowed tool. No model can execute tools or
-alter configuration. Streamable HTTP, UI, model-assisted calls and graph
-integration are future milestones. No changes to base requirements or search.
+alter configuration. Streamable HTTP, model-assisted calls and graph integration are future milestones. No changes to base requirements or search.
 
 Install the optional official Python SDK in a compatible Python 3.11+ environment:
 
@@ -57,3 +56,7 @@ and transport exceptions are not printed. Explicit CLI output contains untrusted
 possibly confidential server results, so keep it local. No automatic retries.
 The tests simulate session responses; actual SDK/server compatibility needs
 a separate authorised local smoke test.
+
+## Local operator UI
+
+Trusted single-user local use only: set `MINT_MCP_UI=1` and `MINT_MCP_CONFIG` to the absolute path of the private JSON profile in the process environment. Bind MINT to localhost; do not enable in shared web deployments. The optional MCP tab reads operator profiles, accepts no executable paths or credentials from the browser, and allows only narrowing of the operator allowlist. Confirm server trust, discover schemas, provide JSON arguments and confirm each manual invocation. The profile and schema are rechecked. Results stay in the session, not sent to the model. SDK v2 Client follows https://py.sdk.modelcontextprotocol.io/client/transports/. The separate optional-mcp-sdk CI installs the SDK and launches a synthetic local server; `python tests/test_mcp_sdk_live.py` runs that test locally after optional SDK installation. Actual external server acceptance is still required.
