@@ -2,6 +2,8 @@
 
 > Назначение: быстро найти место изменения и соответствующие тесты. Это краткая карта, а не полный call graph и не спецификация реализации.
 >
+> Лаборатория графов (проверенная база `3d6707167022`): `mint/graph_experiments.py` — отдельное сравнение A (штатный), B (полный текст с номерами строк), C (`LLMEntityRelationExtractor`, Neo4j GraphRAG Python), D (LangExtract, точные spans), общий шлюз и лимит вызовов, структурная проверка, отдельные кандидаты и приватная выгрузка; `ui/graph_experiments_ui.py` — запуск и сравнение на одном документе. Экспериментальные пакеты только онлайн, `requirements-graph-lab.txt`, без записи в Neo4j и штатные карты. Тест `test_graph_experiments.py`; CI `optional-graph-lab` с реальными библиотеками и заглушкой LLM.
+>
 > Самостоятельный граф (проверенная база `d64828fea038`): `ui/graph_operator_ui.py` — отдельная вкладка, `draft_full_context.prepare_graph_sources` — чтение без Word, `project_graph.GraphBuildError` и `full_context_budget` — безопасные коды/счётчики, `ui/project_graph_ui` — отдельный бюджет ответа и диагностика. `update.sh --neo4j` передаёт опцию установки и путь к архивам. Тесты `test_project_graph.py`, `test_graph_catalog_ui.py`, CI `neo4j-local-install`.
 >
 > Установка локального Neo4j (проверенная база `e3e04c7ba09e`): `install.sh --neo4j` — опциональная онлайн/офлайн установка, `prepare_neo4j_offline.sh` — сбор комплекта, `tools/fetch_neo4j_bundle.py` — загрузка и проверка архивов, `tools/neo4j_local.sh` и `tools/neo4j_local_config.py` — локальная БД, пароль, схема, .env и запуск; `run_mint.sh` — автозапуск ранее установленной БД. CI `neo4j-local-install` — реальная установка/перезапуск, отдельно от штатного install и optional-neo4j.
