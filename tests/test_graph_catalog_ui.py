@@ -176,7 +176,8 @@ def run_standalone_smoke():
 from types import SimpleNamespace
 from mint.ui.graph_operator_ui import render_graph_operator
 render_graph_operator(SimpleNamespace(kb_path="/synthetic", max_tokens=1500,
-                                      llm_context_known=True, llm_context_tokens=100000))
+                                      llm_context_known=True, llm_context_tokens=100000,
+                                      llm_model="fixture", chars_per_token=2.5))
 """
     failure = GraphBuildError("invalid_json", {"response_chars": 12, "request_sent": True,
                                                "output_tokens_reserved": 8000})
