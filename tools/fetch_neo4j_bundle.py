@@ -40,6 +40,15 @@ def download(url, target, expected):
 
 def main():
     target = Path(sys.argv[1])
+    if "--verify-only" in sys.argv:
+        if digest(target / NEO_NAME) != NEO_SHA:
+            raise ValueError("Neo4j checksum mismatch")
+        manifest = (target / "SHA256SUMS").read_text(encoding="ascii").splitlines()
+        java = [line.split()[0] for line in manifest if line.endswith("  java21.tar.gz")]
+        if len(java) != 1 or digest(target / "java21.tar.gz") != java[0]:
+            raise ValueError("Java checksum mismatch")
+        print("Offline archive checksums OK")
+        return
     target.mkdir(parents=True, exist_ok=True)
     arch = {"x86_64": "x64", "aarch64": "aarch64"}.get(platform.machine())
     if platform.system() != "Linux" or arch is None:
