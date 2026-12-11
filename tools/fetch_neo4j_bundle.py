@@ -1,6 +1,5 @@
 """Download upstream archives with SHA-256 verification; never used in offline mode."""
 import hashlib
-import json
 import platform
 import re
 import sys
@@ -54,14 +53,20 @@ def main():
     if platform.system() != "Linux" or arch is None:
         raise ValueError("Supported preparation host: Linux x86_64 or aarch64")
     download("https://dist.neo4j.org/" + NEO_NAME, target / NEO_NAME, NEO_SHA)
-    api = ("https://api.adoptium.net/v3/assets/latest/21/hotspot"
-           "?architecture=" + arch + "&image_type=jdk&os=linux&vendor=eclipse")
-    with urllib.request.urlopen(api, timeout=60) as response:
-        assets = json.load(response)
-    pkg = assets[0]["binary"]["package"]
-    download(pkg["link"], target / "java21.tar.gz", pkg["checksum"])
+    # Fixed upstream release avoids dependency on Adoptium's live metadata API.
+    name = "OpenJDK21U-jdk_" + arch + "_linux_hotspot_21.0.13_9.tar.gz"
+    url = ("https://github.com/adoptium/temurin21-binaries/releases/download/"
+           "jdk-21.0.13%2B9/" + name)
+    with urllib.request.urlopen(url + ".sha256.txt", timeout=60) as response:
+        if not response.geturl().startswith("https://"):
+            raise ValueError("Insecure checksum redirect")
+        fields = response.read(4096).decode("ascii").split()
+    if not fields or not re.fullmatch(r"[a-f0-9]{64}", fields[0]):
+        raise ValueError("Invalid upstream Java checksum")
+    checksum = fields[0]
+    download(url, target / "java21.tar.gz", checksum)
     (target / "SHA256SUMS").write_text(
-        NEO_SHA + "  " + NEO_NAME + "\n" + pkg["checksum"] + "  java21.tar.gz\n",
+        NEO_SHA + "  " + NEO_NAME + "\n" + checksum + "  java21.tar.gz\n",
         encoding="ascii")
     print("Verified Neo4j and Java archives ready.")
 
