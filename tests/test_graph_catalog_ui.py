@@ -167,6 +167,42 @@ render_draft_graph_context(object(),{"hashes":{"base.md":"1"*64},"revisions":{"b
     print("Draft graph UI smoke passed")
 
 
+def run_standalone_smoke():
+    from mint.ui import graph_operator_ui as operator, project_graph_ui as ui
+    from mint.project_graph import GraphBuildError
+    prepared = {"hashes": {"demo.md": a}, "revisions": {"demo.md": b},
+                "markdown": {"demo.md": "Alpha sends to Beta."}, "template": "", "sections": []}
+    script = """
+from types import SimpleNamespace
+from mint.ui.graph_operator_ui import render_graph_operator
+render_graph_operator(SimpleNamespace(kb_path="/synthetic", max_tokens=1500,
+                                      llm_context_known=True, llm_context_tokens=100000))
+"""
+    failure = GraphBuildError("invalid_json", {"response_chars": 12, "request_sent": True,
+                                               "output_tokens_reserved": 8000})
+    with patch.dict(os.environ, {"MINT_NEO4J_ENABLE": "0", "MINT_NEO4J_UI": "0"}), \
+            patch.object(operator, "list_kb_documents", return_value=(["demo.md"], 1)), \
+            patch.object(operator, "_signature", return_value=("synthetic", ())), \
+            patch.object(operator, "prepare_graph_sources", return_value=prepared) as prepare, \
+            patch.object(ui, "build_project_graph", side_effect=failure) as build, \
+            patch.object(db, "check") as db_check:
+        at = AppTest.from_string(script).run()
+        assert not at.exception and prepare.call_count == 0
+        at.multiselect(key="graph_operator_sources").set_value(["demo.md"]).run()
+        next(b for b in at.button if b.key.endswith("_prepare")).click().run()
+        assert not at.exception and prepare.call_count == 1
+        assert not at.get("file_uploader")
+        next(b for b in at.button if b.key.endswith("_build")).click().run()
+        assert not at.exception and build.call_count == 1 and db_check.call_count == 0
+        assert build.call_args.kwargs == {"output_tokens": 8000}
+        assert at.session_state["graph_operator_result_diagnostics"][1]["error_code"] == "invalid_json"
+        assert len(at.error) == 1
+        at.run()
+        assert not at.exception and len(at.error) == 1 and build.call_count == 1
+    print("Standalone graph UI smoke passed")
+
+
 if __name__ == "__main__":
+    run_standalone_smoke()
     run_smoke()
     run_draft_graph_smoke()
