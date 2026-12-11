@@ -105,18 +105,18 @@ AND ($all_sources OR NOT EXISTS {
 })
 WITH DISTINCT a
 OPTIONAL MATCH (r:MintGraphClaimReview {scope:$scope,selection:$selection,claim:a.id})
-WITH a,coalesce(r.status,'pending') AS status
+WITH a,coalesce(r.status,'pending') AS status,coalesce(r.version,0) AS version
 """
     args = {"scope":config.scope, "ids":state["snapshot_ids"], "selection":state["selection"],
             "members":members, "phase":phase, "all_sources":sources is None, "sources":sources or []}
     counts = tx.run(common + """RETURN count(a) AS total,
 sum(CASE WHEN status='rejected' THEN 1 ELSE 0 END) AS rejected""", **args).single(strict=True)
     rows = tx.run(common + """WHERE status IN ['pending','confirmed']
-WITH a,status,toLower(coalesce(a.name,'')+' '+coalesce(a.description,'')+' '+
+WITH a,status,version,toLower(coalesce(a.name,'')+' '+coalesce(a.description,'')+' '+
 coalesce(a.kind,'')+' '+coalesce(a.object,'')+' '+coalesce(a.condition,'')) AS hay
-WITH a,status,size([t IN $terms WHERE hay CONTAINS t]) AS overlap,
+WITH a,status,version,size([t IN $terms WHERE hay CONTAINS t]) AS overlap,
 CASE WHEN a.source IN $members AND a.target IN $members THEN 1 ELSE 0 END AS both
-RETURN properties(a) AS claim,status,overlap,both
+RETURN properties(a) AS claim,status,version,overlap,both
 ORDER BY both DESC,overlap DESC,status ASC,a.id ASC LIMIT $limit""",
                   **args, terms=terms, limit=MAX_GRAPH_SEARCH_CANDIDATES).data()
     return rows, int(counts["total"] or 0), int(counts["rejected"] or 0)
@@ -150,7 +150,8 @@ def _graph_claim_rows(candidates, proofs, verified, mapping, names):
             stale += 1
             continue
         row = {"id":"G"+str(len(rows)+1), "claim_id":claim["id"], "phase":claim["phase"],
-               "claim_type":claim["claim_type"], "review":candidate["status"], "proofs":evidence,
+               "claim_type":claim["claim_type"], "review":candidate["status"],
+               "review_version":candidate.get("version",0), "proofs":evidence,
                "provisional":True}
         if claim["claim_type"] == "connection":
             a, b = mapping[claim["source"]], mapping[claim["target"]]
