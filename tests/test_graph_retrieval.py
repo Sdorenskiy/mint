@@ -79,8 +79,8 @@ def test_hybrid_retrieval():
             return ([{"ids":["0","2","3","4"]}] if query=="Source A" else [{"ids":["1","0"]}]),[]
         with patch.object(g.catalog,"read_graph_catalog",return_value=current), \
                 patch.object(g,"retrieve_graph_evidence",side_effect=lambda *args,**kwargs:copy.deepcopy(graph)) as graph_call, \
-                patch.object(g,"load_kb_snapshot",return_value=snap), \
-                patch.object(g,"search_parent_child",side_effect=search):
+                patch.object(g,"_graph_load_snapshot",return_value=snap), \
+                patch.object(g,"_graph_text_search",side_effect=search):
             baseline=g.retrieve_graph_search(cfg,None,"Source A",mode="text",expected_generation=2)
             assert graph_call.call_count==0 and baseline["graph"] is None
             assert queries==["Source A"]
