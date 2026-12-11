@@ -6,6 +6,8 @@
 #   ./update.sh ~/Downloads/mint-21.2.zip      — from an archive (.zip or .tar.gz) / из архива (.zip или .tar.gz)
 #   ./update.sh ~/Downloads/mint-21.2          — from a folder / из папки
 #   ./update.sh mint-21.2.zip wheels_folder    — packages offline / пакеты без интернета (как install.sh wheels)
+#   ./update.sh mint-new.zip wheels --neo4j  — optional local Neo4j, offline / офлайн Neo4j
+#   ./update.sh mint-new.zip --neo4j         — optional local Neo4j, online / онлайн Neo4j
 #   SKIP_INSTALL=1 ./update.sh mint-21.2.zip   — files only, no package install / только файлы, без установки пакетов
 # Stop MINT first (Ctrl+C in its window). / Сначала остановите MINT (Ctrl+C в его окне).
 
@@ -14,7 +16,17 @@
 {
 abs() { case "$1" in /*|"") echo "$1" ;; *) echo "$PWD/$1" ;; esac; }   # пути — от папки, где запущен скрипт
 SRC=$(abs "$1")
-WHEELS=$(abs "$2")
+WHEELS=""
+NEO4J=""
+[ "$#" -eq 0 ] || shift
+for arg in "$@"; do
+    case "$arg" in
+        --neo4j) NEO4J=--neo4j ;;
+        --*) echo "Unknown option: $arg"; exit 1 ;;
+        *) [ -z "$WHEELS" ] || { echo "Only one wheels folder is allowed."; exit 1; }
+           WHEELS=$(abs "$arg") ;;
+    esac
+done
 cd "$(dirname "$0")" || exit 1
 HERE=$(pwd)
 if [ -z "$SRC" ]; then
@@ -51,6 +63,7 @@ fi
 [ -f "$SRC/mint/version.py" ] || fail "No MINT in $1 (mint/version.py not found) / в $1 нет MINT"
 SRC=$(cd "$SRC" && pwd)
 [ "$SRC" = "$HERE" ] && fail "This is the same folder / это та же папка"
+[ -z "$NEO4J" ] || [ -z "$SKIP_INSTALL" ] || fail "--neo4j cannot be combined with SKIP_INSTALL."
 
 ver() { sed -n 's/^MINT_VERSION = "\(.*\)"/\1/p' "$1" 2>/dev/null; }
 OLD=$(ver mint/version.py)
@@ -90,7 +103,21 @@ fi
 if [ -z "$WHEELS" ] && [ -d "$SRC/wheels" ]; then
     WHEELS="$SRC/wheels"                           # новая версия с офлайн-комплектом — пакеты из него
 fi
-if [ -n "$WHEELS" ]; then ./install.sh "$WHEELS"; else ./install.sh; fi
+if [ -n "$NEO4J" ] && [ -n "$WHEELS" ]; then
+    if [ -d "$SRC/neo4j-offline" ]; then
+        MINT_NEO4J_BUNDLE_DIR="$SRC/neo4j-offline"
+    elif [ -d "$(dirname "$WHEELS")/neo4j-offline" ]; then
+        MINT_NEO4J_BUNDLE_DIR="$(dirname "$WHEELS")/neo4j-offline"
+    else
+        MINT_NEO4J_BUNDLE_DIR="$HERE/neo4j-offline"
+    fi
+    export MINT_NEO4J_BUNDLE_DIR
+fi
+if [ -n "$WHEELS" ]; then
+    ./install.sh "$WHEELS" $NEO4J
+else
+    ./install.sh $NEO4J
+fi
 code=$?
 cleanup
 [ $code -eq 0 ] && echo "MINT $NEW. Start / запуск: ./run_mint.sh"
