@@ -105,12 +105,14 @@ d.source_sha256 AS hash ORDER BY phase""", scope=scope).data()
             assert all(r["source"] == "source a" and r["target"] == "transit b"
                        and r["quote"] == "Source A sends data to Transit B." for r in rows)
         # Force a real transaction failure after the first successful write.
-        broken = copy.deepcopy(g.graph_records(scope, {**fixture(), "signature": "9"*64}))
+        broken = copy.deepcopy(g.graph_records(scope + "-rollback", {**fixture(), "signature": "9"*64}))
         broken["systems"][0]["unsupported"] = {"nested": "map property"}
         rejects(lambda: db._persist(cfg, broken))
         with db._driver(cfg) as driver, driver.session(database=cfg.database) as session:
             assert session.run("MATCH (s:MintSnapshot {id:$id}) RETURN count(s) AS n",
                                id=broken["snapshot"]["id"]).single()["n"] == 0
+            assert session.run("MATCH (n:MintGraphRecord {scope:$scope}) RETURN count(n) AS n",
+                               scope=scope + "-rollback").single()["n"] == 0
 
 
 if __name__ == "__main__":
