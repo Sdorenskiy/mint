@@ -11,9 +11,6 @@ import unicodedata
 from . import graph_catalog as catalog
 from . import graph_view as view
 from . import neo4j_graph_store as db
-from .draft_reference_context import _file_hash, _verified_sources, _excerpt
-from .kb import load_kb_snapshot
-from .search import search_parent_child
 
 GRAPH_SEARCH_MODES = ("text", "graph", "hybrid")
 GRAPH_SEARCH_PHASES = ("all", "current", "planned", "unknown")
@@ -62,12 +59,28 @@ def _graph_safe_source(name):
             and "/" not in name and "\\" not in name)
 
 
+def _graph_file_hash(cfg, name):
+    # The real Neo4j-only test suite does not install the text RAG stack.
+    from .draft_reference_context import _file_hash
+    return _file_hash(cfg,name)
+
+
+def _graph_load_snapshot(cfg):
+    from .kb import load_kb_snapshot
+    return load_kb_snapshot(cfg)
+
+
+def _graph_text_search(query,cfg,**kwargs):
+    from .search import search_parent_child
+    return search_parent_child(query,cfg,**kwargs)
+
+
 def _graph_current_hashes(cfg, documents):
     """Return only originals matching the exact selected revision."""
     return {d["name"]: d["hash"] for d in documents
             if _graph_safe_source(d["name"]) and isinstance(d["hash"], str)
             and re.fullmatch(r"[0-9a-f]{64}", d["hash"])
-            and _file_hash(cfg, d["name"]) == d["hash"]}
+            and _graph_file_hash(cfg, d["name"]) == d["hash"]}
 
 
 def _graph_retrieval_rows(tx, config, state, members, terms, phase):
@@ -118,7 +131,7 @@ def _graph_claim_rows(candidates, proofs, verified, mapping, names):
                 or len(p["quote"]) > 4000 for p in evidence)):
             invalid += 1
             continue
-        if any(verified.get(p["source"]) != p["source_sha256"] for p in evidence):
+        if any(p["source"] not in verified or verified[p["source"]] != p["source_sha256"] for p in evidence):
             stale += 1
             continue
         row = {"id":"G"+str(len(rows)+1), "claim_id":claim["id"], "phase":claim["phase"],
@@ -196,7 +209,8 @@ def _graph_expanded_queries(question, evidence, limit):
 
 def _graph_text_retrieval(cfg, question, documents, evidence):
     """Same base text query in text and hybrid modes; expansion has a separate quota."""
-    snapshot = load_kb_snapshot(cfg)
+    from .draft_reference_context import _verified_sources, _excerpt
+    snapshot = _graph_load_snapshot(cfg)
     current = _graph_current_hashes(cfg, documents)
     verified = _verified_sources(cfg, snapshot, list(current))
     verified = {name: h for name,h in verified.items() if current[name] == h}
@@ -208,7 +222,7 @@ def _graph_text_retrieval(cfg, question, documents, evidence):
     if verified:
         for i, query in enumerate(queries):
             diagnostics = {}
-            items,_ = search_parent_child(query,cfg,k_neighbors=6,return_items=True,
+            items,_ = _graph_text_search(query,cfg,k_neighbors=6,return_items=True,
                                           allow_sources=set(verified),expected_hashes=verified,
                                           snapshot=snapshot,quiet=True,diagnostics=diagnostics)
             if not isinstance(items,list):
