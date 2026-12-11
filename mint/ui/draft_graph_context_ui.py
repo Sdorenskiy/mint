@@ -21,6 +21,9 @@ def render_draft_graph_context(cfg,prepared,target,functions,names,key,mode):
     if not state or state["prefix"]!=prefix:
         state={"prefix":prefix,"catalog":None,"pack":None}
         st.session_state["full_neo4j_context"]=state
+    if not st.checkbox(tr("Подтверждаю доверие к настроенной БД графа"),key=prefix+"_trust"):
+        state.update(catalog=None,pack=None)
+        return None,False
     if st.button(tr("Загрузить активный каталог для черновика"),key=prefix+"_load"):
         state.update(catalog=None,pack=None)
         try:
