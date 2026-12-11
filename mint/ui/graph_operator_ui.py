@@ -5,7 +5,6 @@ from importlib.util import find_spec
 
 import streamlit as st
 
-from .. import neo4j_graph_store as db
 from ..draft_full_context import prepare_graph_sources
 from ..i18n import tr
 from ..kb import list_kb_documents
@@ -22,6 +21,7 @@ def render_graph_operator(cfg):
     if enabled:
         st.caption(tr("Neo4j включён в настройках. Подключение проверяется по запросу."))
     else:
+        st.session_state.pop("neo4j_catalog_state", None)
         st.info(tr("Neo4j не включён. Локальную карту можно построить без базы. Для установки используйте install.sh --neo4j."))
     if enabled and find_spec("neo4j") is None:
         st.warning(tr("Драйвер Neo4j не установлен."))
