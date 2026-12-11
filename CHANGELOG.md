@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Explicit Neo4j active catalog across disjoint validated snapshots: preview, immutable selections, generation-checked activation, source revision conflict rejection and operator-confirmed identity aliases. Retain all original claims/evidence; no automatic extraction, deployment verification or retrieval.
+
 - Optional Neo4j graph storage: explicit operator configuration and schema initialization, immutable revision-linked project snapshots, candidate identities and separate evidenced claims; atomic idempotent import, independent real database CI. No automatic ingestion or retrieval yet.
 
 - Optional local operator MCP tab: operator-owned profiles, discovery, session-restricted allowlist, explicit JSON calls and session-only results. SDK v2 Client and dedicated real synthetic stdio CI; no automatic model calls or HTTP.

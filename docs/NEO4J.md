@@ -1,8 +1,8 @@
-# Optional Neo4j graph storage (first stage)
+# Optional Neo4j graph storage and active catalog
 
 [Русский](ru/NEO4J.md)
 
-MINT continues to work without Neo4j. This stage stores explicitly approved,
+MINT continues to work without Neo4j. This implementation stores explicitly approved,
 revision-validated project maps in an operator-selected, trusted database;
 it does not yet build a corpus-wide graph or use Neo4j for retrieval.
 
@@ -52,9 +52,39 @@ Schema:
   and original revision.
 
 Repeat import of the same snapshot is idempotent; changed extractions/revisions
-remain separate, with no active revision selected yet. Homonyms and aliases need
-review; a matching name is not proof of identity. Every claim remains provisional.
-No automated corpus ingestion, alias resolution, revision activation, deletion,
-interactive graph editing or GraphRAG retrieval in this stage.
+remain separate. The optional catalog explicitly selects snapshots for a logical scope.
+A matching name is only a candidate, not proof of identity. Every claim remains provisional.
+
+## Controlled multi-source catalog
+
+Save maps for explicitly selected documents using the existing UI. Each save revalidates
+source hashes and quotes before transfer. Save independent document sets separately;
+then use the operator CLI (process environment only):
+
+```sh
+python -m mint.graph_catalog list
+python -m mint.graph_catalog status
+python -m mint.graph_catalog preview --snapshot <id1> --snapshot <id2>
+python -m mint.graph_catalog activate --snapshot <id1> --snapshot <id2> --expected-generation 0 --confirm
+```
+
+Use the generation returned by status, not a fixed zero for later updates. The preview
+lists documents and identity candidates; optional repeated `--alias SOURCE_ID=TARGET_ID`
+explicitly groups candidates in the selected view without modifying claims or evidence.
+No alias chains, self-mapping or unknown candidates; homonyms are not disambiguated yet.
+Selection is a replacement of the whole active set, not an append. Use disjoint document
+sets (up to 32 snapshots): even same-revision overlap is rejected, not silently deduplicated.
+For an updated source, save a new map for its set, preview the complete replacement set,
+then activate it with the expected current generation. Old snapshots and selections remain.
+To deactivate all, explicitly use `activate --clear --expected-generation N --confirm`.
+There is no automatic activation, deletion, or assertion that a selected revision is the
+latest on disk or deployed. Selection does not re-read source files; original validation
+occurs at save time. CLI output contains source names; keep it private.
+
+MintGraphCatalog points to an immutable MintGraphSelection (selected snapshot IDs and
+explicit alias mapping). A transaction and generation check prevent stale overwrites.
+Exact-name candidates share the existing identity key within a scope; claims and citations
+remain independent. No automatic corpus ingestion, fuzzy matching, homonym splitting,
+interactive graph editing or GraphRAG retrieval yet.
 No real documents in CI: the optional-neo4j workflow uses a disposable database
 and synthetic records; the normal unit suite needs neither driver nor server.
