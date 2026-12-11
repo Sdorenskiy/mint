@@ -172,7 +172,7 @@ def catalog_live(cfg, a, b):
     rejects(lambda: view.read_active_claim(cfg, b["assertions"][2]["id"], expected_generation=1))
     rejects(lambda: view.read_active_graph(cfg, focus=alias[0], expected_generation=1))
     hashes = {"design.md": "a"*64, "unused.md": "d"*64, "another.md": "8"*64}
-    with patch.object(retrieval, "_file_hash", side_effect=lambda cfg,name: hashes.get(name)):
+    with patch.object(retrieval, "_graph_file_hash", side_effect=lambda cfg,name: hashes.get(name)):
         pack = retrieval.retrieve_graph_search(None,cfg,"Transit Alias",mode="graph",expected_generation=1)
         evidence = pack["graph"]
         assert pack["text"] is None and evidence["seed_ids"] == [alias[1]]
@@ -219,7 +219,7 @@ def catalog_live(cfg, a, b):
     assert revised_detail["review"]["version"] == 0
     assert revised_detail["proofs"][0]["source_sha256"] == "e"*64
     hashes["design.md"] = "e"*64
-    with patch.object(retrieval, "_file_hash", side_effect=lambda cfg,name: hashes.get(name)):
+    with patch.object(retrieval, "_graph_file_hash", side_effect=lambda cfg,name: hashes.get(name)):
         revised_search = retrieval.retrieve_graph_evidence(None,cfg,"Transit Alias",expected_generation=2,phase="planned")
         assert [row["claim_id"] for row in revised_search["rows"]] == [b["assertions"][2]["id"]]
         assert revised_search["rows"][0]["review"] == "pending"
