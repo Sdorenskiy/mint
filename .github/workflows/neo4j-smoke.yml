@@ -1,0 +1,40 @@
+name: optional-neo4j
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  neo4j:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      neo4j:
+        image: neo4j:5.26-community
+        env:
+          NEO4J_AUTH: neo4j/mint-ci-only-password
+          NEO4J_dbms_usage__report_enabled: "false"
+        ports:
+          - 7687:7687
+        options: >-
+          --health-cmd "cypher-shell -u neo4j -p mint-ci-only-password 'RETURN 1'"
+          --health-interval 10s --health-timeout 10s --health-retries 18
+    env:
+      MINT_NEO4J_ENABLE: "1"
+      MINT_NEO4J_URI: bolt://127.0.0.1:7687
+      MINT_NEO4J_USER: neo4j
+      MINT_NEO4J_PASSWORD: mint-ci-only-password
+      MINT_NEO4J_DATABASE: neo4j
+      MINT_NEO4J_SCOPE: ci
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install optional Neo4j driver only
+        run: python -m pip install -r requirements-neo4j.txt
+      - name: Real database graph test
+        run: python tests/test_neo4j_graph_store.py --live

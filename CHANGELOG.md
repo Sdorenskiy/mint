@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Optional Neo4j graph storage: explicit operator configuration and schema initialization, immutable revision-linked project snapshots, candidate identities and separate evidenced claims; atomic idempotent import, independent real database CI. No automatic ingestion or retrieval yet.
+
 - Optional local operator MCP tab: operator-owned profiles, discovery, session-restricted allowlist, explicit JSON calls and session-only results. SDK v2 Client and dedicated real synthetic stdio CI; no automatic model calls or HTTP.
 
 - Provisional AS IS / TO BE assessment in the existing working draft table: bounded explicit batches, documented baseline and target-state proposals, project and wiki excerpts, separate incomplete-response status. Assessments tied to exact draft revision; no automatic requirement exclusion or Word changes.
