@@ -3931,4 +3931,5 @@ EN = {
     "Протокол": "Protocol",
     "Опоры": "Evidence",
     "Скачать сравнение графов": "Download graph comparison",
+    "На схеме не показано систем: {n}. Все элементы доступны в JSON.": "Systems omitted from the diagram: {n}. All elements are available in JSON.",
 }
