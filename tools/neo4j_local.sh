@@ -7,16 +7,19 @@ ROOT=$(pwd -P)
 PY="$ROOT/.venv/bin/python"
 fail() { printf '%s\n' "MINT Neo4j: $*" >&2; exit 1; }
 [[ $(uname -s) == Linux ]] || fail "Linux only."
-[[ $EUID != 0 ]] || fail "Run as a regular user, not root."
-[[ -x "$PY" ]] || fail "Install MINT first."
 KEY=$(printf '%s' "$ROOT" | sha256sum | cut -c1-16)
 BASE="$HOME/.local/share/mint-neo4j/$KEY"
 NEO="$BASE/neo4j"
 ACTION=${1:-}
 case "$ACTION" in install|start|stop) ;; *) fail "Usage: $0 install WHEELS BUNDLE | start | stop";; esac
 if [[ $ACTION != install && ! -f "$BASE/ready" ]]; then exit 0; fi
+[[ $EUID != 0 ]] || fail "Run as a regular user, not root."
+[[ -x "$PY" ]] || fail "Install MINT first."
 mkdir -p "$BASE"
 chmod 700 "$BASE"
+# Serialize installations and restarts for this MINT directory.
+exec 9>"$BASE/lock"
+flock -w 180 9 || fail "Another local Neo4j operation is running."
 export MINT_LOCAL_NEO4J_HOME="$BASE"
 export NEO4J_HOME="$NEO" NEO4J_CONF="$NEO/conf"
 "$PY" tools/neo4j_local_config.py check
@@ -78,7 +81,7 @@ if [[ $ACTION == stop ]]; then
 fi
 if ! "$NEO/bin/neo4j" status >/dev/null 2>&1; then
     "$PY" tools/neo4j_local_config.py ports
-    "$NEO/bin/neo4j" start
+    "$NEO/bin/neo4j" start 9>&-
 fi
 "$PY" tools/neo4j_local_config.py "$ACTION"
 if [[ $ACTION == install ]]; then
