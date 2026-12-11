@@ -85,6 +85,36 @@ MintGraphCatalog points to an immutable MintGraphSelection (selected snapshot ID
 explicit alias mapping). A transaction and generation check prevent stale overwrites.
 Exact-name candidates share the existing identity key within a scope; claims and citations
 remain independent. No automatic corpus ingestion, fuzzy matching, homonym splitting,
-interactive graph editing or GraphRAG retrieval yet.
+homonym splitting or GraphRAG retrieval yet.
 No real documents in CI: the optional-neo4j workflow uses a disposable database
 and synthetic records; the normal unit suite needs neither driver nor server.
+
+
+## Optional system graph interface
+
+For a trusted single-user MINT process, set `MINT_NEO4J_UI=1` in addition to
+`MINT_NEO4J_ENABLE=1`. The separate System graph tab is hidden by default;
+no database read is triggered on startup or unrelated reruns. Confirm the
+configured database and explicitly load/refresh the view. Do not enable this
+operator interface in a shared deployment.
+
+The active graph groups exact-name candidates and explicitly selected aliases;
+claims remain individual. Open a system card to see its original descriptions,
+AS IS / TO BE proposals, directed connections and select a claim for exact
+quotes and original/parsed revision hashes. The local SVG shows at most 12 nodes;
+queries return at most 200 connection claims and 100 system claims per focus,
+with limit warnings. Focus reads are independent of the truncated overview.
+
+Configure the complete active snapshot set in the same tab: add/remove snapshots,
+page through the history, preview candidates, add/remove alias pairs, preview again,
+and explicitly confirm activation. The same generation guard as CLI prevents stale
+activation. No source extraction or automatic database write is introduced.
+
+Expert review records (`MintGraphClaimReview`) store a pending/confirmed/rejected
+decision and up to 500 characters of comment, scoped to the immutable selection
+and assertion. Explicit save uses both catalog generation and review version checks.
+Original claims, citations and topology are not rewritten or removed by a decision.
+Reviews are not proof of deployment and are not yet used for retrieval or generation.
+Changing selection invalidates the old view; reselecting an identical immutable set
+can restore its existing reviews. Homonym splitting and correction of claim text are
+not provided; record a rejection/comment or save a revised extraction instead.
