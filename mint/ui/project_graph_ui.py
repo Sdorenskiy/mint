@@ -5,6 +5,7 @@ import streamlit as st
 
 from ..draft_target_analysis import _verify_originals
 from ..i18n import tr
+from .. import neo4j_graph_store as neo4j
 from ..project_graph import build_project_graph, graph_neighbors, graph_signature, graph_svg
 from ..project_graph_store import load_project_graph, save_project_graph
 from ..template_draft import DraftError
@@ -49,6 +50,23 @@ def render_project_graph(cfg, prepared, roles, prefix):
                 st.success(tr("Карта сохранена для выбранных редакций оснований."))
             except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
                 st.error(tr("Не удалось сохранить карту."))
+        if neo4j.enabled():
+            st.caption(tr("Neo4j: сохранение отправляет имена и цитаты в настроенную оператором БД."))
+            if st.button(tr("Проверить подключение Neo4j"), key=key + "_neo4j_check"):
+                try:
+                    neo4j.check(neo4j.settings())
+                    st.success(tr("Подключение Neo4j доступно."))
+                except neo4j.GraphStoreError:
+                    st.error(tr("Neo4j недоступен. Проверьте настройки и драйвер."))
+            consent = st.checkbox(tr("Подтверждаю передачу карты в доверенную БД Neo4j"),
+                                  key=key + "_neo4j_consent")
+            if st.button(tr("Сохранить снимок в Neo4j"), disabled=not consent or not graph["nodes"],
+                         key=key + "_neo4j_save"):
+                try:
+                    sid = neo4j.save_neo4j_project_graph(cfg, prepared, roles, graph, confirm=consent)
+                    st.success(tr("Снимок Neo4j сохранён: {id}", id=sid[:12]))
+                except (neo4j.GraphStoreError, DraftError, OSError, ValueError, TypeError, KeyError):
+                    st.error(tr("Не удалось сохранить снимок Neo4j. Проверьте схему, настройки и редакции оснований."))
         nodes = {n["id"]: n for n in graph["nodes"]}
         st.caption(tr("Систем: {n}; направленных связей: {m}.", n=len(nodes), m=len(graph["edges"])))
         rejected = sum(graph["rejected"].values())

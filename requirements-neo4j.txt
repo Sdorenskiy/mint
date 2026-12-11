@@ -1,0 +1,2 @@
+# Optional Neo4j 5.26 LTS-compatible Python driver
+neo4j>=5.26,<6

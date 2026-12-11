@@ -4,6 +4,14 @@ Generated from the tr() / N_() calls in the code and edited by hand. tests/test_
 string has a translation with the same {placeholders}."""
 
 EN = {
+    "Neo4j: сохранение отправляет имена и цитаты в настроенную оператором БД.": "Neo4j: saving sends source names and quotes to the operator-configured database.",
+    "Проверить подключение Neo4j": "Check Neo4j connection",
+    "Подключение Neo4j доступно.": "Neo4j connection is available.",
+    "Neo4j недоступен. Проверьте настройки и драйвер.": "Neo4j is unavailable. Check settings and driver.",
+    "Подтверждаю передачу карты в доверенную БД Neo4j": "I approve sending this map to the trusted Neo4j database",
+    "Сохранить снимок в Neo4j": "Save snapshot to Neo4j",
+    "Снимок Neo4j сохранён: {id}": "Neo4j snapshot saved: {id}",
+    "Не удалось сохранить снимок Neo4j. Проверьте схему, настройки и редакции оснований.": "Could not save Neo4j snapshot. Check schema, settings and source revisions.",
     "Полный контекст исходного фрагмента": "Full original fragment context",
     "Извлечь сведения из документов": "Extract facts from documents",
     "Mint автоматически обработает все фрагменты выбранных оригиналов.": "Mint automatically processes all fragments of the selected originals.",

@@ -45,6 +45,8 @@ os.chdir(WORK)
 }, ensure_ascii=False), encoding="utf-8")
 
 app = harness.load_mint(WORK)
+# CLI entry points must not shadow the real UI in the flattened test namespace.
+assert app.main is sys.modules["mint.ui.app"].main, "CLI entry point shadows MINT UI main"
 import streamlit as st  # noqa: E402  (заглушка)
 
 check = harness.Checker()
