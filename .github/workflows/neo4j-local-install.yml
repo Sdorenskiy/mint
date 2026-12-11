@@ -3,9 +3,13 @@ on:
   pull_request:
   workflow_dispatch:
 jobs:
-  offline-linux:
+  linux:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [offline, online]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -19,8 +23,10 @@ jobs:
           sh -n run_mint.sh
           python -m py_compile tools/fetch_neo4j_bundle.py tools/neo4j_local_config.py
       - name: Prepare offline bundle
+        if: matrix.mode == 'offline'
         run: bash prepare_neo4j_offline.sh
       - name: Install from local packages and archives
+        if: matrix.mode == 'offline'
         env:
           PIP_NO_INDEX: "1"
         run: |
@@ -29,6 +35,13 @@ jobs:
           grep -qx 'LLM_MODEL=synthetic-test' .env
           grep -qx 'MINT_NEO4J_UI=1' .env
           test "$(stat -c %a .env)" = 600
+      - name: Install from internet
+        if: matrix.mode == 'online'
+        run: |
+          printf 'LLM_MODEL=synthetic-test\n' > .env
+          bash install.sh --neo4j
+          grep -qx 'LLM_MODEL=synthetic-test' .env
+          grep -qx 'MINT_NEO4J_UI=1' .env
       - name: Stop, restart and repeat installation
         env:
           PIP_NO_INDEX: "1"
@@ -36,7 +49,11 @@ jobs:
           bash tools/neo4j_local.sh stop
           bash tools/neo4j_local.sh start
           cp .env "$RUNNER_TEMP/local-env-test"
-          bash tools/neo4j_local.sh install wheels neo4j-offline
+          if [ -d wheels ]; then
+            bash tools/neo4j_local.sh install wheels neo4j-offline
+          else
+            bash tools/neo4j_local.sh install neo4j-offline/wheels neo4j-offline
+          fi
           .venv/bin/python - <<'PY'
           from pathlib import Path
           import os
