@@ -203,3 +203,7 @@ bidirectional review still evaluates project bases only; the AS IS/TO BE
 assessment uses only D and W text evidence, not graph assertions as proof.
 No automatic requirement exclusion or change of the default V2/V3 workflows.
 Quality and latency on the target model and actual corpus are unmeasured.
+
+## Standalone graph extraction
+
+In the System graph tab, select wiki documents and roles, read them and build the map without a Word template. Local extraction does not require Neo4j. The separate output budget defaults to at least 8000 and at most 32768 tokens; reduce it to match gateway limits if needed. Diagnostics distinguish unknown context, budget overflow, incomplete/truncated answer, invalid JSON/schema and source changes. The diagnostic export contains counters and a code, not quotations; actual gateway token usage is not measured. A single unambiguous fenced JSON block is supported; partial or competing answers are not reconstructed. The optional catalog can test connectivity before any snapshot is saved.
