@@ -6,7 +6,7 @@ from .. import neo4j_graph_store as db
 from ..i18n import tr
 
 
-def _graph_search_output(result):
+def _graph_search_output(result, prefix):
     st.caption(tr("Результат поиска по поколению каталога: {n}", n=result["generation"]))
     st.caption(tr("Это найденные опоры, не ответ модели и не доказательство эксплуатации."))
     graph = result["graph"]
@@ -31,20 +31,27 @@ def _graph_search_output(result):
         phases = {"current": tr("Текущее состояние"), "planned": tr("Проектное состояние"),
                   "unknown": tr("Состояние не определено")}
         reviews = {"pending": tr("Не проверено"), "confirmed": tr("Подтверждено экспертом")}
-        for row in graph["rows"]:
-            if row["claim_type"] == "connection":
-                title = row["source"]+" → "+row["target"]+" · "+row["kind"]
-                description = " · ".join(v for v in (row["object"],row["condition"]) if v)
-            else:
-                title = row["name"]
-                description = row["description"]
-            with st.expander(row["id"]+" · "+title):
-                st.caption(phases[row["phase"]]+" · "+reviews[row["review"]])
-                st.text(description)
-                st.text(row["claim_id"])
-                for proof in row["proofs"]:
-                    st.caption(proof["source"]+" · "+proof["source_sha256"][:12]+" · "+proof["parsed_sha256"][:12])
-                    st.text(proof["quote"])
+        if graph["rows"]:
+            labels = {}
+            descriptions = {}
+            for row in graph["rows"]:
+                if row["claim_type"] == "connection":
+                    title = row["source"]+" → "+row["target"]+" · "+row["kind"]
+                    description = " · ".join(v for v in (row["object"],row["condition"]) if v)
+                else:
+                    title = row["name"]
+                    description = row["description"]
+                labels[row["id"]] = row["id"]+" · "+title+" · "+phases[row["phase"]]
+                descriptions[row["id"]] = description
+            selected = st.selectbox(tr("Графовая опора для просмотра"),list(labels),
+                                    format_func=labels.get,key=prefix+"_graph_result")
+            row = next(r for r in graph["rows"] if r["id"]==selected)
+            st.caption(phases[row["phase"]]+" · "+reviews[row["review"]])
+            st.text(descriptions[selected])
+            st.text(row["claim_id"])
+            for proof in row["proofs"]:
+                st.caption(proof["source"]+" · "+proof["source_sha256"][:12]+" · "+proof["parsed_sha256"][:12])
+                st.text(proof["quote"])
     text = result["text"]
     if text is not None:
         st.subheader(tr("Текстовые опоры RAG"))
@@ -58,12 +65,15 @@ def _graph_search_output(result):
         if text["queries"]:
             st.caption(tr("Поисковые запросы"))
             st.text("\n".join(text["queries"]))
-        for row in text["rows"]:
-            with st.expander(row["id"]+" · "+row["source"]+" · "+row["section"]):
-                st.caption((tr("Исходный запрос") if row["channel"]=="baseline"
-                            else tr("Расширение по графу"))+" · "+row["source_sha256"][:12])
-                st.text(row["parent_id"])
-                st.text(row["indexed_excerpt"])
+        if text["rows"]:
+            labels = {row["id"]:row["id"]+" · "+row["source"]+" · "+row["section"] for row in text["rows"]}
+            selected = st.selectbox(tr("Текстовая опора для просмотра"),list(labels),
+                                    format_func=labels.get,key=prefix+"_text_result")
+            row = next(r for r in text["rows"] if r["id"]==selected)
+            st.caption((tr("Исходный запрос") if row["channel"]=="baseline"
+                        else tr("Расширение по графу"))+" · "+row["source_sha256"][:12])
+            st.text(row["parent_id"])
+            st.text(row["indexed_excerpt"])
 
 
 def render_graph_search(cfg, config, state, prefix):
@@ -103,4 +113,4 @@ def render_graph_search(cfg, config, state, prefix):
             except (db.GraphStoreError,ValueError,OSError,RuntimeError,TypeError,KeyError):
                 st.error(tr("Поиск опор не выполнен. Проверьте запрос, источники, индекс и поколение каталога."))
         if state.get("search_result") is not None:
-            _graph_search_output(state["search_result"])
+            _graph_search_output(state["search_result"], prefix)
