@@ -153,7 +153,8 @@ def assess_draft_changes(cfg, prepared, roles, draft, row_ids):
     payload.update(context=snapshot["context"], functions=snapshot["functions"],
                    selected_sections=snapshot["selected_sections"], general=snapshot["general"],
                    draft=snapshot["markdown"],
-                   reference_context={"rows": draft_wiki_rows(snapshot)},
+                   reference_context=(snapshot.get("reference_context", {"rows": []})
+                                      if "neo4j_context" not in snapshot else {"rows": draft_wiki_rows(snapshot)}),
                    items=[{"id": rid, "section": rows[rid]["section"], "text": rows[rid]["text"]}
                           for rid in row_ids])
     answer, diagnostics = _call(cfg, "draft_change_assessment", payload, int(cfg.max_tokens))
