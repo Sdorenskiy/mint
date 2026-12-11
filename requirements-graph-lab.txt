@@ -1,0 +1,3 @@
+# Optional online-only experiments. Not used by normal install/update.
+neo4j-graphrag==1.24.0
+langextract==1.7.2

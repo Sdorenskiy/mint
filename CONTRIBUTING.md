@@ -24,6 +24,10 @@ python tests/run_all.py      # about 10 s, no network or models needed
 The tests simulate the LLM gateway and generate test documents on the fly, so you do not need model access
 to work on MINT. To try the real interface without a gateway, use Ollama ([docs/OLLAMA.md](docs/OLLAMA.md)).
 
+## Experimental dependencies
+
+Install experiment-only libraries or services explicitly online; do not prepare offline wheels/bundles until promoted to supported functionality. Keep them optional, out of normal requirements and update/install, and make missing dependencies non-fatal. Use the existing trusted gateway and verify dependency compatibility. Core offline support stays unchanged.
+
 ## Code layout and rules
 
 Start with [the code map (Russian)](docs/CODE_MAP.md) for entry points, data files and relevant tests.

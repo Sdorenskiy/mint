@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Optional A/B/C/D graph extraction lab on one document: direct LLM, Neo4j GraphRAG and LangExtract through the same gateway; candidate-only results, comparison and private export. Experimental dependencies are online-only and optional.
+
 - Standalone graph workspace without Word, independent output budget and redacted diagnostics; optional Neo4j via update.sh.
 
 - Optional automated local Neo4j installation on Linux: online and offline bundle preparation, checksum verification, configuration and restart.
