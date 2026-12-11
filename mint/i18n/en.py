@@ -4,6 +4,8 @@ Generated from the tr() / N_() calls in the code and edited by hand. tests/test_
 string has a translation with the same {placeholders}."""
 
 EN = {
+    "Графовая опора для просмотра": "Graph evidence to inspect",
+    "Текстовая опора для просмотра": "Text evidence to inspect",
     "Результат поиска по поколению каталога: {n}": "Search result for catalog generation: {n}",
     "Это найденные опоры, не ответ модели и не доказательство эксплуатации.": "These are retrieved evidence items, not a model answer or proof of deployment.",
     "Графовые опоры": "Graph evidence",
