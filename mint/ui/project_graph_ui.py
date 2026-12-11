@@ -39,11 +39,11 @@ def _show_graph_diagnostics(meta, key):
     safe = {k: meta[k] for k in fields if type(meta.get(k)) in (int, float, bool)}
     if isinstance(meta.get("error_code"), str):
         safe["error_code"] = meta["error_code"]
-    with st.expander(tr("Диагностика построения графа")):
-        st.caption(tr("Токены входа — консервативная оценка, выход — запрошенный лимит, а не фактический расход шлюза."))
-        st.json(safe)
-        st.download_button(tr("Скачать диагностику графа"), json.dumps(safe, ensure_ascii=False, indent=2),
-                           file_name="mint_graph_diagnostics.json", mime="application/json", key=key + "_diagnostics_download")
+    st.caption(tr("Диагностика построения графа"))
+    st.caption(tr("Токены входа — консервативная оценка, выход — запрошенный лимит, а не фактический расход шлюза."))
+    st.json(safe, expanded=False)
+    st.download_button(tr("Скачать диагностику графа"), json.dumps(safe, ensure_ascii=False, indent=2),
+                       file_name="mint_graph_diagnostics.json", mime="application/json", key=key + "_diagnostics_download")
 
 
 def render_project_graph(cfg, prepared, roles, prefix, *, result_key="project_graph_result", allow_db=True):
