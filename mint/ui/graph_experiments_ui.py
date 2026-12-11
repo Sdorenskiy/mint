@@ -15,7 +15,7 @@ def render_graph_lab(cfg, prepared, roles, prefix):
     if len(prepared["markdown"]) != 1:
         st.info(tr("Для контрольного испытания выберите ровно один документ."))
         return
-    st.caption(".venv/bin/python -m pip install -r requirements-graph-lab.txt")
+    st.caption("bash install_graph_lab.sh")
     labels = {"A": tr("A — текущий MINT"), "B": tr("B — прямой запрос LLM"),
               "C": "C — Neo4j GraphRAG Python", "D": "D — LangExtract"}
     available = [m for m in METHODS if dependency_version(m)]
@@ -73,7 +73,7 @@ def render_graph_lab(cfg, prepared, roles, prefix):
             svg, hidden = graph_svg(result)
             st.image(svg, use_container_width=True)
             if hidden:
-                st.caption(tr("На схеме не показано систем: {n}. Выберите систему для просмотра её связей.", n=hidden))
+                st.caption(tr("На схеме не показано систем: {n}. Все элементы доступны в JSON.", n=hidden))
             names = {n["id"]: n["name"] for n in result["nodes"]}
             st.dataframe([{tr("Откуда"): names[e["source"]], tr("Куда"): names[e["target"]],
                            tr("Связь"): e["kind"], tr("Передаваемые данные"): e["object"],
