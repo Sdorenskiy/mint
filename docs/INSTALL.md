@@ -318,3 +318,17 @@ re-indexing, the sidebar will say so.
 | The installation stopped with a pip error | The end of the log is on screen; the full pip output is in `.venv/install.log` (Windows: `.venv\install.log`) — send that file |
 | `GOST engine already loaded` | A message of the Astra system cryptography (the GOST engine in OpenSSL), not of MINT; harmless |
 | A review (or another action) has been running for a long time, nothing new in the log | Linux, macOS: `kill -USR1 $(pgrep -f "streamlit run app.py")` — MINT writes where each of its threads is right now to `LOG_DIR/mint_stacks.txt` (only program file names, line numbers and functions, no document text) and keeps working; send that file. Works from 21.2.1 (in older versions this signal stops MINT); before 21.2.1 a long heading in a basis document could stop a review for hours — update |
+
+## Automated local Neo4j installation (Linux)
+
+Opt-in, trusted single-user use only. Use a regular account, not root. Obtain approval for third-party software and transfer into restricted environments.
+
+Online: `bash install.sh --neo4j`.
+
+Offline:
+1. On a connected Linux host matching the target architecture and Python version, run `bash prepare_neo4j_offline.sh` from the new MINT directory.
+2. Transfer the code, `wheels/` and `neo4j-offline/` through approved channels; do not transfer someone else's .env, documents, knowledge base or logs.
+3. Run `bash install.sh wheels --neo4j` in the target MINT directory.
+4. Start `bash run_mint.sh`.
+
+The installer verifies archive checksums, uses Java 17/21 or extracts Java 21, installs the driver into .venv, generates a password, configures loopback ports 7687/7474, disables Neo4j telemetry, initializes the schema and updates only Neo4j keys in a UTF-8 .env. Free local ports and permission to run Java are required. The database is under `~/.local/share/mint-neo4j/` (a subdirectory tied to the absolute MINT path); keep the MINT and database directories when updating. Without --neo4j ordinary installation downloads no add-on. run_mint.sh starts a previously installed local database, which continues after MINT stops; stop it with `bash tools/neo4j_local.sh stop`. Existing external graph configuration is not overwritten. Astra execution restrictions may need administrator approval. See [Neo4j](NEO4J.md).
