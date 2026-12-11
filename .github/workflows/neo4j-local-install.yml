@@ -20,6 +20,7 @@ jobs:
           bash -n prepare_neo4j_offline.sh
           bash -n tools/neo4j_local.sh
           sh -n install.sh
+          sh -n update.sh
           sh -n run_mint.sh
           python -m py_compile tools/fetch_neo4j_bundle.py tools/neo4j_local_config.py
       - name: Prepare offline bundle
@@ -66,6 +67,15 @@ jobs:
           for key in ("MINT_NEO4J_PASSWORD", "MINT_NEO4J_URI", "LLM_MODEL"):
               assert next(line for line in old.splitlines() if line.startswith(key+"=")) == next(line for line in new.splitlines() if line.startswith(key+"="))
           PY
+      - name: Update existing MINT with offline Neo4j option
+        if: matrix.mode == 'offline'
+        env:
+          PIP_NO_INDEX: "1"
+        run: |
+          git archive --format=tar.gz --output="$RUNNER_TEMP/mint-update.tar.gz" HEAD
+          bash update.sh "$RUNNER_TEMP/mint-update.tar.gz" wheels --neo4j
+          grep -qx 'LLM_MODEL=synthetic-test' .env
+          grep -qx 'MINT_NEO4J_UI=1' .env
       - name: Stop local database
         if: always()
         run: bash tools/neo4j_local.sh stop

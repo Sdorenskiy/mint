@@ -32,15 +32,25 @@ def _digest(text):
     return sha256(text.encode("utf-8")).hexdigest()
 
 
+def prepare_graph_sources(cfg, sources, progress=None):
+    """Read the same exact originals for a standalone graph, without Word."""
+    sources = list(dict.fromkeys(sources))
+    if not sources:
+        raise DraftError(tr("Не все основания прочитаны. Генерация полного контекста остановлена."))
+    prepared = prepare_atomic_sources(cfg, sources, progress, include_markdown=True)
+    if prepared["issues"] or set(prepared["markdown"]) != set(sources):
+        raise DraftError(tr("Не все основания прочитаны. Генерация полного контекста остановлена."))
+    _verify_originals(cfg, prepared)
+    return {**prepared, "source_sections": prepared["sections"], "template": "",
+            "template_hash": "", "sections": []}
+
+
 def prepare_full_context(cfg, sources, template, progress=None):
     """Reuse the original reader and fragment map, but keep exact parsed Markdown."""
     sources = list(dict.fromkeys(sources))
     if not sources or not template:
         raise DraftError(tr("Выберите основания и шаблон Word."))
-    prepared = prepare_atomic_sources(cfg, sources, progress, include_markdown=True)
-    if prepared["issues"] or set(prepared["markdown"]) != set(sources):
-        raise DraftError(tr("Не все основания прочитаны. Генерация полного контекста остановлена."))
-    _verify_originals(cfg, prepared)
+    prepared = prepare_graph_sources(cfg, sources, progress)
     template_text = document_to_markdown("template.docx", template)
     sections = pilot_section_options(template)
     if not template_text.strip() or not sections:
@@ -48,7 +58,7 @@ def prepare_full_context(cfg, sources, template, progress=None):
     return {"hashes": prepared["hashes"], "revisions": prepared["revisions"],
             "markdown": prepared["markdown"], "spans": prepared["spans"],
             "template": template_text, "template_hash": sha256(template).hexdigest(),
-            "sections": sections, "source_sections": prepared["sections"], "issues": prepared["issues"]}
+            "sections": sections, "source_sections": prepared["source_sections"], "issues": prepared["issues"]}
 
 
 def _payload(prepared, roles):
@@ -62,7 +72,7 @@ def _payload(prepared, roles):
             "sections": prepared["sections"]}
 
 
-def _call(cfg, stage, payload, output_tokens):
+def full_context_budget(cfg, stage, payload, output_tokens):
     system = render(stage)
     content = json.dumps(payload, ensure_ascii=False)
     # One byte per token plus message overhead is deliberately conservative for
@@ -75,13 +85,37 @@ def _call(cfg, stage, payload, output_tokens):
     estimated = max(len(system.encode("utf-8")) + len(content.encode("utf-8")),
                     math.ceil((len(system) + len(content)) / ratio)) + 1024
     context_limit = int(getattr(cfg, "llm_context_tokens", 0) or 0)
-    if not getattr(cfg, "llm_context_known", False) or context_limit <= 0:
+    return {"input_tokens_estimate": estimated, "context_limit": context_limit,
+            "context_known": bool(getattr(cfg, "llm_context_known", False)),
+            "output_tokens_reserved": output_tokens, "source_count": len(payload["documents"]),
+            "source_chars": sum(len(d["markdown"]) for d in payload["documents"]),
+            "template_chars": len(payload["template"]), "system_chars": len(system),
+            "user_chars": len(content)}
+
+
+def _call(cfg, stage, payload, output_tokens, *, diagnostic=None):
+    system = render(stage)
+    content = json.dumps(payload, ensure_ascii=False)
+    budget = full_context_budget(cfg, stage, payload, output_tokens)
+    if diagnostic is not None:
+        diagnostic.update(budget, request_sent=False, response_chars=0, application_calls=0)
+    estimated, context_limit = budget["input_tokens_estimate"], budget["context_limit"]
+    if not budget["context_known"] or context_limit <= 0:
         raise ContextBudgetError(tr("Для полного контекста укажите известный размер окна модели."))
     if output_tokens <= 0 or estimated + output_tokens > context_limit:
         raise ContextBudgetError(tr("Полный контекст с резервом ответа не помещается в окно модели. Запрос не отправлен."))
     started = time.perf_counter()
-    answer = ask_llm(system, content, cfg, temperature=0, max_tokens=output_tokens)
-    elapsed = round(time.perf_counter() - started, 3)
+    if diagnostic is not None:
+        diagnostic.update(request_sent=True, application_calls=1)
+    try:
+        answer = ask_llm(system, content, cfg, temperature=0, max_tokens=output_tokens)
+    finally:
+        elapsed = round(time.perf_counter() - started, 3)
+        if diagnostic is not None:
+            diagnostic["seconds"] = elapsed
+    if diagnostic is not None:
+        diagnostic.update(response_chars=len(answer) if isinstance(answer, str) else 0,
+                          response_truncated=isinstance(answer, str) and any(m in answer for m in TRUNCATED_MARKERS))
     if (not isinstance(answer, str) or not answer.strip() or answer.lstrip().startswith("❌")
             or any(marker in answer for marker in TRUNCATED_MARKERS)):
         raise DraftError(tr("Модель не вернула полный ответ. Проверьте шлюз и лимит ответа."))

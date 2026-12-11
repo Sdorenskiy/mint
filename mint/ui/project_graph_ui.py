@@ -6,7 +6,8 @@ import streamlit as st
 from ..draft_target_analysis import _verify_originals
 from ..i18n import tr
 from .. import neo4j_graph_store as neo4j
-from ..project_graph import build_project_graph, graph_neighbors, graph_signature, graph_svg
+from ..project_graph import (GraphBuildError, build_project_graph, graph_extraction_budget,
+                             graph_neighbors, graph_signature, graph_svg)
 from ..project_graph_store import load_project_graph, save_project_graph
 from ..template_draft import DraftError
 
@@ -17,26 +18,74 @@ def _graph_proofs(evidence):
         st.text(proof["quote"])
 
 
-def render_project_graph(cfg, prepared, roles, prefix):
+def _graph_error_message(code):
+    return {
+        "source_changed": tr("Основания изменились или недоступны. Прочитайте их заново."),
+        "invalid_input": tr("Некорректные параметры извлечения графа."),
+        "context_unknown": tr("Для полного контекста укажите известный размер окна модели."),
+        "context_budget": tr("Полный контекст с резервом ответа не помещается в окно модели. Запрос не отправлен."),
+        "model_error": tr("Модель не вернула полный ответ. Проверьте шлюз и лимит ответа."),
+        "response_truncated": tr("Ответ графа обрезан. Увеличьте лимит ответа или выберите меньше документов."),
+        "invalid_json": tr("Модель вернула некорректный JSON. Повторите построение или увеличьте лимит ответа."),
+        "invalid_schema": tr("JSON модели не соответствует структуре графа или превышает лимит элементов."),
+    }.get(code, tr("Не удалось построить граф. Проверьте основания, ответ модели и лимит контекста."))
+
+
+def _show_graph_diagnostics(meta, key):
+    # Allowlist only counters and stage flags. Never expose prompt, answer, names or URLs.
+    fields = ("source_count", "source_chars", "context_known", "context_limit",
+              "input_tokens_estimate", "output_tokens_reserved", "response_chars",
+              "response_truncated", "application_calls", "request_sent", "seconds")
+    safe = {k: meta[k] for k in fields if type(meta.get(k)) in (int, float, bool)}
+    if isinstance(meta.get("error_code"), str):
+        safe["error_code"] = meta["error_code"]
+    st.caption(tr("Диагностика построения графа"))
+    st.caption(tr("Токены входа — консервативная оценка, выход — запрошенный лимит, а не фактический расход шлюза."))
+    st.json(safe, expanded=False)
+    st.download_button(tr("Скачать диагностику графа"), json.dumps(safe, ensure_ascii=False, indent=2),
+                       file_name="mint_graph_diagnostics.json", mime="application/json", key=key + "_diagnostics_download")
+
+
+def render_project_graph(cfg, prepared, roles, prefix, *, result_key="project_graph_result", allow_db=True):
     with st.expander(tr("Карта систем проекта")):
         st.caption(tr("Собственный граф по выбранным основаниям. Связи предварительные: наличие цитаты не доказывает смысл и направление."))
         signature = graph_signature(prepared, roles)
         key = prefix + "_graph_" + signature[:12]
+        diag_key = result_key + "_diagnostics"
+        tokens = st.number_input(tr("Лимит ответа для графа (токены)"), min_value=256,
+                                 max_value=32768, value=min(32768, max(8000, int(cfg.max_tokens))),
+                                 step=256, key=key + "_tokens")
+        try:
+            budget = graph_extraction_budget(cfg, prepared, roles, int(tokens))
+            st.caption(tr("Оценка входа: {n} токенов; резерв ответа: {m}; окно: {c}.",
+                          n=budget["input_tokens_estimate"], m=tokens, c=budget["context_limit"]))
+        except (ValueError, TypeError, KeyError):
+            budget = {}
         if st.button(tr("Построить карту систем"), key=key + "_build"):
-            st.session_state.pop("project_graph_result", None)
+            st.session_state.pop(result_key, None)
+            st.session_state.pop(diag_key, None)
             try:
                 with st.spinner(tr("Извлечение систем и связей")):
-                    st.session_state["project_graph_result"] = build_project_graph(cfg, prepared, roles)
+                    st.session_state[result_key] = build_project_graph(cfg, prepared, roles, output_tokens=int(tokens))
+                    st.session_state[diag_key] = (signature, st.session_state[result_key]["diagnostics"])
+            except GraphBuildError as exc:
+                st.session_state[diag_key] = (signature, {**exc.diagnostics, "error_code": exc.code})
             except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
-                st.error(tr("Не удалось построить граф. Проверьте основания, ответ модели и лимит контекста."))
+                st.session_state[diag_key] = (signature, {**budget, "error_code": "unexpected"})
+        saved_diag = st.session_state.get(diag_key)
+        if saved_diag and saved_diag[0] == signature:
+            if saved_diag[1].get("error_code"):
+                st.error(_graph_error_message(saved_diag[1]["error_code"]))
+            _show_graph_diagnostics(saved_diag[1], key)
         if st.button(tr("Загрузить сохранённую карту"), key=key + "_load"):
             try:
-                st.session_state["project_graph_result"] = load_project_graph(cfg, prepared, roles)
+                st.session_state[result_key] = load_project_graph(cfg, prepared, roles)
+                st.session_state.pop(diag_key, None)
             except FileNotFoundError:
                 st.info(tr("Для этих редакций оснований нет сохранённой карты."))
             except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
                 st.error(tr("Не удалось восстановить сохранённую карту."))
-        graph = st.session_state.get("project_graph_result")
+        graph = st.session_state.get(result_key)
         if not graph or graph["signature"] != signature:
             return
         try:
@@ -50,7 +99,7 @@ def render_project_graph(cfg, prepared, roles, prefix):
                 st.success(tr("Карта сохранена для выбранных редакций оснований."))
             except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
                 st.error(tr("Не удалось сохранить карту."))
-        if neo4j.enabled():
+        if allow_db and neo4j.enabled():
             st.caption(tr("Neo4j: сохранение отправляет имена и цитаты в настроенную оператором БД."))
             if st.button(tr("Проверить подключение Neo4j"), key=key + "_neo4j_check"):
                 try:

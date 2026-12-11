@@ -123,7 +123,7 @@ fi
 echo
 if [ -n "$NEO4J" ]; then
     if [ -n "$WHEELS" ]; then
-        bash tools/neo4j_local.sh install "$WHEELS" neo4j-offline || exit 1
+        bash tools/neo4j_local.sh install "$WHEELS" "${MINT_NEO4J_BUNDLE_DIR:-neo4j-offline}" || exit 1
     else
         mkdir -p neo4j-offline/wheels || exit 1
         .venv/bin/python -m pip download --only-binary=:all: -r requirements-neo4j.txt -d neo4j-offline/wheels || exit 1
