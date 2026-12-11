@@ -14,6 +14,7 @@ TESTS = Path(__file__).resolve().parent
 SUITES = [
     ("MINT: модель графа Neo4j и настройки", ["test_neo4j_graph_store.py"]),
     ("MINT: интерфейс каталога Neo4j", ["test_graph_catalog_ui.py"]),
+    ("MINT: графовый и гибридный поиск", ["test_graph_retrieval.py"]),
     ("MINT: оценка изменений AS IS / TO BE", ["test_draft_change_analysis.py"]),
     ("MINT: справочный RAG полного контекста", ["test_draft_reference_context.py"]),
     ("MINT: хранение карты и графовый контекст", ["test_project_graph_store.py"]),
