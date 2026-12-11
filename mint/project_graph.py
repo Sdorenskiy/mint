@@ -51,8 +51,22 @@ def _phase(value):
 
 
 def parse_project_graph(answer, documents):
-    raw = json.loads(re.sub(r"^\s*~~~(?:json)?\s*|\s*~~~\s*$|^\s*\x60{3}(?:json)?\s*|\s*\x60{3}\s*$",
-                           "", answer.strip(), flags=re.I))
+    # Prefer strict JSON or a whole fenced JSON block. Accept a single fenced
+    # JSON block surrounded by commentary only if no competing braces/blocks exist.
+    cleaned = re.sub(r"^\s*~~~(?:json)?\s*|\s*~~~\s*$|^\s*\x60{3}(?:json)?\s*|\s*\x60{3}\s*$",
+                     "", answer.strip(), flags=re.I)
+    try:
+        raw = json.loads(cleaned)
+    except json.JSONDecodeError:
+        blocks = list(re.finditer(r"(\x60{3}|~~~)(?:json)?[ \t]*\r?\n(.*?)\r?\n\1",
+                                  answer, re.I | re.S))
+        if len(blocks) != 1:
+            raise
+        match = blocks[0]
+        outside = answer[:match.start()] + answer[match.end():]
+        if any(mark in outside for mark in ("{", "}", "\x60\x60\x60", "~~~")):
+            raise
+        raw = json.loads(match.group(2))
     if not isinstance(raw, dict) or set(raw) != {"nodes", "edges"}:
         raise ValueError("Invalid graph schema")
     if (not isinstance(raw["nodes"], list) or len(raw["nodes"]) > _MAX_NODES
