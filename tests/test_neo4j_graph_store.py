@@ -7,7 +7,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mint import graph_records as g, neo4j_graph_store as db
+from mint import graph_records as g, neo4j_graph_store as db, graph_catalog as catalog
 
 
 def fixture():
@@ -75,6 +75,100 @@ def unit():
             assert db.settings().uri == "bolt+s://host:7687"
 
 
+def independent_graph():
+    graph = fixture()
+    graph["signature"] = "7"*64
+    graph["source_hashes"] = {"another.md": "8"*64}
+    graph["roles"] = {"another.md": "architecture"}
+    graph["nodes"][1]["name"] = "Transit Alias"
+    for row in graph["nodes"] + graph["edges"]:
+        for proof in row["evidence"]:
+            proof["source"] = "another.md"
+            proof["quote"] = "Source A sends data to Transit Alias."
+    return graph
+
+
+def catalog_unit():
+    a, b, c = ("a"*64, "b"*64, "c"*64)
+    rows = [{"id": a, "documents": [{"name": "a.md", "hash": "1"*64}]},
+            {"id": b, "documents": [{"name": "b.md", "hash": "2"*64}]}]
+    candidates = [{"id": a, "name_key": "alpha", "claims": 2},
+                  {"id": b, "name_key": "beta", "claims": 1},
+                  {"id": c, "name_key": "gamma", "claims": 1}]
+    plan = catalog._catalog_plan("test", [b, a], rows, candidates, [(b, a)])
+    assert plan == catalog._catalog_plan("test", [a, b], rows[::-1], candidates[::-1], [(b, a)])
+    assert plan["candidates"][1]["resolved_id"] == a
+    assert plan["candidates"][0]["claims"] == 2
+    assert plan["snapshot_ids"] == [a, b]
+    rejects(lambda: catalog._catalog_plan("test", [a, a], rows, candidates, []))
+    rejects(lambda: catalog._catalog_plan("test", [a, c], rows, candidates, []))
+    rejects(lambda: catalog._catalog_plan("test", [a, b], rows, candidates, [(a, b), (b, c)]))
+    rejects(lambda: catalog._catalog_plan("test", [a, b], rows, candidates, [(a, b), (b, a)]))
+    rejects(lambda: catalog._catalog_plan("test", [a, b], rows, candidates, [(a, a)]))
+    rejects(lambda: catalog._catalog_plan("test", [a, b], rows, candidates, [(a, "d"*64)]))
+    rejects(lambda: catalog._catalog_plan("test", [a, b], rows, candidates, [(a, b), (a, c)]))
+    overlap = copy.deepcopy(rows)
+    overlap[1]["documents"][0]["name"] = "a.md"
+    rejects(lambda: catalog._catalog_plan("test", [a, b], overlap, candidates, []))
+    overlap[1]["documents"][0]["hash"] = "1"*64
+    rejects(lambda: catalog._catalog_plan("test", [a, b], overlap, candidates, []))
+    rejects(lambda: catalog.activate_graph_catalog(None, [a], expected_generation=0))
+    rejects(lambda: catalog.activate_graph_catalog(None, [a], expected_generation=True, confirm=True))
+
+
+def catalog_live(cfg, a, b):
+    first, revised = a["snapshot"]["id"], b["snapshot"]["id"]
+    other = g.graph_records(cfg.scope, independent_graph())
+    extra = db._persist(cfg, other)
+    assert catalog.read_graph_catalog(cfg)["generation"] == 0
+    assert catalog.read_graph_catalog(cfg)["snapshot_ids"] == []
+    page = catalog.list_graph_snapshots(cfg)
+    assert {s["id"] for s in page["snapshots"]} == {first, revised, extra}
+    assert page["next_offset"] is None
+    assert catalog.list_graph_snapshots(cfg, offset=3)["snapshots"] == []
+    preview = catalog.preview_graph_catalog(cfg, [extra, first])
+    assert len(preview["documents"]) == 3
+    names = {c["name_key"]: c for c in preview["candidates"]}
+    assert len(names) == 3 and names["source a"]["claims"] == 2
+    alias = (names["transit alias"]["id"], names["transit b"]["id"])
+    assert catalog.read_graph_catalog(cfg)["generation"] == 0
+    rejects(lambda: catalog.activate_graph_catalog(cfg, [first, revised], expected_generation=0, confirm=True))
+    rejects(lambda: catalog.activate_graph_catalog(cfg, ["0"*64], expected_generation=0, confirm=True))
+    assert catalog.read_graph_catalog(cfg)["generation"] == 0
+    selected = catalog.activate_graph_catalog(cfg, [first, extra], aliases=[alias],
+                                              expected_generation=0, confirm=True)
+    assert selected["generation"] == 1
+    assert catalog.read_graph_catalog(cfg) == selected
+    assert next(c for c in selected["candidates"] if c["id"] == alias[0])["resolved_id"] == alias[1]
+    repeated = catalog.activate_graph_catalog(cfg, [extra, first], aliases=[alias],
+                                              expected_generation=1, confirm=True)
+    assert repeated == selected
+    rejects(lambda: catalog.activate_graph_catalog(cfg, [revised, extra],
+                                                    expected_generation=0, confirm=True))
+    rejects(lambda: catalog.activate_graph_catalog(cfg, [first], aliases=[alias],
+                                                    expected_generation=1, confirm=True))
+    assert catalog.read_graph_catalog(cfg) == selected
+    updated = catalog.activate_graph_catalog(cfg, [revised, extra], aliases=[alias],
+                                             expected_generation=1, confirm=True)
+    assert updated["generation"] == 2
+    assert next(d for d in updated["documents"] if d["name"] == "design.md")["hash"] == "e"*64
+    assert first not in updated["snapshot_ids"]
+    assert {s["id"] for s in catalog.list_graph_snapshots(cfg)["snapshots"]} == {first, revised, extra}
+    with db._driver(cfg) as driver, driver.session(database=cfg.database) as session:
+        assert session.run("""MATCH (:MintGraphCatalog {scope:$scope})-[:HAS_SELECTION]->(v:MintGraphSelection)
+RETURN count(v) AS n""", scope=cfg.scope).single()["n"] == 2
+        assert session.run("""MATCH (v:MintGraphSelection {id:$id})-[:SELECTS]->(s:MintSnapshot)
+RETURN count(s) AS n""", id=updated["selection"]).single()["n"] == 2
+    with patch.dict(os.environ, {"MINT_NEO4J_SCOPE": cfg.scope + "-other"}):
+        foreign = db.settings()
+        foreign_id = db._persist(foreign, g.graph_records(foreign.scope, fixture()))
+        rejects(lambda: catalog.preview_graph_catalog(cfg, [foreign_id]))
+        assert catalog.read_graph_catalog(foreign)["generation"] == 0
+    cleared = catalog.activate_graph_catalog(cfg, [], expected_generation=2, confirm=True)
+    assert cleared["generation"] == 3 and cleared["snapshot_ids"] == []
+    assert catalog.read_graph_catalog(cfg) == cleared
+
+
 def live():
     # CI disposable server only; no destructive commands or real user data.
     scope = "ci-" + uuid4().hex
@@ -113,10 +207,12 @@ d.source_sha256 AS hash ORDER BY phase""", scope=scope).data()
                                id=broken["snapshot"]["id"]).single()["n"] == 0
             assert session.run("MATCH (n:MintGraphRecord {scope:$scope}) RETURN count(n) AS n",
                                scope=scope + "-rollback").single()["n"] == 0
+        catalog_live(cfg, a, b)
 
 
 if __name__ == "__main__":
     unit()
+    catalog_unit()
     if "--live" in sys.argv:
         live()
     print("Neo4j graph checks passed")
