@@ -4,6 +4,22 @@ Generated from the tr() / N_() calls in the code and edited by hand. tests/test_
 string has a translation with the same {placeholders}."""
 
 EN = {
+    "Для сравнения B/C выберите один и тот же набор справочных документов активного каталога Neo4j. Полные основания не изменяются.": "For B/C comparison, select the same reference documents from the active Neo4j catalog. Complete project bases are unchanged.",
+    "Загрузить активный каталог для черновика": "Load active catalog for draft",
+    "Не удалось загрузить активный каталог графа.": "Could not load the active graph catalog.",
+    "Нет справочных документов активного каталога вне оснований.": "No active catalog reference documents outside the project bases.",
+    "Справочные документы активного каталога": "Active catalog reference documents",
+    "Целевая система для графового поиска": "Target system for graph retrieval",
+    "Подготовить справочные опоры для черновика": "Prepare reference evidence for draft",
+    "Не удалось подготовить опоры. Проверьте источники и обновите активный каталог.": "Could not prepare evidence. Check sources and refresh the active catalog.",
+    "Графовых опор: {g}; текстовых фрагментов: {w}.": "Graph evidence: {g}; text excerpts: {w}.",
+    "Опоры перепроверяются при генерации. Отсутствие опор не доказывает отсутствие реализации.": "Evidence is rechecked during generation. Missing evidence does not prove absence of implementation.",
+    "Диагностика подготовки опор": "Evidence preparation diagnostics",
+    "A — только полные основания": "A — complete project bases only",
+    "B — основания + текстовый RAG": "B — bases + text RAG",
+    "C — основания + RAG + GraphRAG": "C — bases + RAG + GraphRAG",
+    "Прежние настройки справочного контекста": "Previous reference context settings",
+    "Режим подготовки контекста документа": "Document context preparation mode",
     "Графовая опора для просмотра": "Graph evidence to inspect",
     "Текстовая опора для просмотра": "Text evidence to inspect",
     "Результат поиска по поколению каталога: {n}": "Search result for catalog generation: {n}",
