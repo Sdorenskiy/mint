@@ -171,7 +171,7 @@ def save_neo4j_project_graph(cfg, prepared, roles, snapshot, *, confirm=False):
     return _persist(config, records)
 
 
-def main():
+def neo4j_cli_main():
     parser = argparse.ArgumentParser(description="Optional Neo4j operator setup (environment variables)")
     parser.add_argument("action", choices=("check", "init"))
     args = parser.parse_args()
@@ -184,4 +184,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    neo4j_cli_main()
