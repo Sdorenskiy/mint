@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Standalone graph workspace without Word, independent output budget and redacted diagnostics; optional Neo4j via update.sh.
+
 - Optional automated local Neo4j installation on Linux: online and offline bundle preparation, checksum verification, configuration and restart.
 
 - Optional full-context A/B/C experiment: unchanged project bases with no references, text RAG, or graph-expanded text RAG plus G evidence. Explicit active reference scope, bounded packet, current catalog/claim/review/index validation before and after model calls, diagnostics and preservation through draft edits/export. No automatic requirements exclusion or default workflow changes.
