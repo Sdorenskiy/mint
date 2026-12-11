@@ -10,6 +10,7 @@ from .. import graph_view as view
 from .. import neo4j_graph_store as db
 from ..i18n import tr
 from ..project_graph import graph_svg
+from .graph_search_ui import render_graph_search
 
 
 def neo4j_catalog_ui_enabled():
@@ -177,8 +178,10 @@ def _render_active_claim(config, state, prefix):
             detail["review"] = view.review_active_claim(config, claim["id"], status=status, comment=comment,
                                                        expected_generation=detail["generation"],
                                                        expected_version=review["version"], confirm=confirm)
+            state.pop("search_result", None)
             st.rerun()
         except db.GraphStoreError:
+            state.pop("search_result", None)
             state["claim"] = None
             _catalog_ui_error()
 
@@ -241,7 +244,7 @@ def _render_catalog_graph(config, state, prefix):
     _render_active_claim(config, state, prefix)
 
 
-def render_neo4j_catalog():
+def render_neo4j_catalog(cfg=None):
     st.subheader(tr("Граф систем Neo4j"))
     st.warning(tr("Только доверенный однопользовательский запуск. Каталог не разграничивает доступ к данным."))
     try:
@@ -271,5 +274,7 @@ def render_neo4j_catalog():
     if "notice" in state:
         st.success(tr("Активный набор сохранён. Поколение: {n}", n=state.pop("notice")))
     _render_catalog_graph(config, state, prefix)
+    if cfg is not None:
+        render_graph_search(cfg, config, state, prefix)
     with st.expander(tr("Настроить активный набор графа")):
         _render_catalog_selection(config, state, prefix)
