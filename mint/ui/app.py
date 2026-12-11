@@ -8,6 +8,7 @@ from ..i18n import LANGS, default_lang, normalize_lang, set_lang, tr
 from ..logs import setup_logging
 from ..mcp_operator import mcp_ui_enabled
 from .mcp_operator_ui import render_mcp_operator
+from .graph_catalog_ui import neo4j_catalog_ui_enabled, render_neo4j_catalog
 from ..prompts import PROFILES, normalize_profile, set_profile, set_session_prompts
 from ..services import apply_tls_policy
 from ..version import MINT_VERSION
@@ -87,8 +88,14 @@ def main():
         tr("🔄 Контроль исправления замечаний"),
         tr("📝 Документ по шаблону"),
     ]
-    if mcp_ui_enabled():
+    mcp_tab_enabled = mcp_ui_enabled()
+    graph_tab_enabled = neo4j_catalog_ui_enabled()
+    if mcp_tab_enabled:
         tab_labels.append(tr("🔌 MCP"))
+    if graph_tab_enabled:
+        tab_labels.append(tr("🕸 Граф систем"))
+    else:
+        st.session_state.pop("neo4j_catalog_state", None)
     tab_chat, tab_consult, tab_audit, tab_review, tab_draft, *extra_tabs = st.tabs(tab_labels)
 
     with tab_chat:
@@ -103,6 +110,9 @@ def main():
     with tab_draft:
         render_template_draft_tab(cfg, gl)
 
-    if extra_tabs:
+    if mcp_tab_enabled:
         with extra_tabs[0]:
             render_mcp_operator()
+    if graph_tab_enabled:
+        with extra_tabs[int(mcp_tab_enabled)]:
+            render_neo4j_catalog()
