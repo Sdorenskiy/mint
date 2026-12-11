@@ -57,6 +57,7 @@ def configure(path):
         "server.bolt.listen_address": "127.0.0.1:7687",
         "server.http.listen_address": "127.0.0.1:7474",
         "server.https.enabled": "false",
+        "server.bolt.telemetry.enabled": "false",
         "dbms.usage_report.enabled": "false",
         "server.memory.heap.initial_size": "256m",
         "server.memory.heap.max_size": "512m",
@@ -86,7 +87,7 @@ def ready(install):
     if install:
         initialize(settings())
         # Preserve the user's model URLs, keys and all non-Neo4j settings.
-        existing = ENV.read_text(encoding="utf-8") if ENV.exists() else ""
+        existing = ENV.read_text(encoding="utf-8-sig") if ENV.exists() else ""
         lines = [line for line in existing.splitlines()
                  if re.split(r"\s*=\s*", line.removeprefix("export ").strip(), maxsplit=1)[0] not in config]
         private_write(ENV, "\n".join(lines + [""] + [f"{k}={v}" for k, v in config.items()]) + "\n")
