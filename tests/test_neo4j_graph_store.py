@@ -7,7 +7,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mint import graph_records as g, neo4j_graph_store as db, graph_catalog as catalog, graph_view as view
+from mint import graph_records as g, neo4j_graph_store as db, graph_catalog as catalog, graph_view as view, graph_retrieval as retrieval
 
 
 def fixture():
@@ -171,6 +171,31 @@ def catalog_live(cfg, a, b):
     assert saved["review"] == review and saved["claim"] == detail["claim"] and saved["proofs"] == detail["proofs"]
     rejects(lambda: view.read_active_claim(cfg, b["assertions"][2]["id"], expected_generation=1))
     rejects(lambda: view.read_active_graph(cfg, focus=alias[0], expected_generation=1))
+    hashes = {"design.md": "a"*64, "unused.md": "d"*64, "another.md": "8"*64}
+    with patch.object(retrieval, "_file_hash", side_effect=lambda cfg,name: hashes.get(name)):
+        pack = retrieval.retrieve_graph_search(None,cfg,"Transit Alias",mode="graph",expected_generation=1)
+        evidence = pack["graph"]
+        assert pack["text"] is None and evidence["seed_ids"] == [alias[1]]
+        assert len(evidence["rows"]) == 4 and evidence["diagnostics"]["matched_claims"] == 4
+        returned = next(row for row in evidence["rows"] if row["claim_id"] == claim_id)
+        assert returned["review"] == "confirmed" and returned["phase"] == "current"
+        assert returned["target_id"] == alias[1] and returned["proofs"][0]["quote"] == detail["proofs"][0]["quote"]
+        assert retrieval._graph_expanded_queries("Transit Alias",evidence,600) == ["Transit Alias — source a"]
+        no_match = retrieval.retrieve_graph_evidence(None,cfg,"Transit Aliases",expected_generation=1)
+        assert not no_match["rows"] and not no_match["seed_ids"]
+        focused = retrieval.retrieve_graph_evidence(None,cfg,"unknown",focus=alias[1],expected_generation=1)
+        assert len(focused["rows"]) == 4
+        planned = retrieval.retrieve_graph_evidence(None,cfg,"Transit Alias",phase="planned",expected_generation=1)
+        assert not planned["rows"]
+        hashes["design.md"] = "f"*64
+        stale = retrieval.retrieve_graph_evidence(None,cfg,"Transit Alias",expected_generation=1)
+        assert stale["diagnostics"]["stale_claims"] == 2 and len(stale["rows"]) == 2
+        hashes["design.md"] = "a"*64
+        view.review_active_claim(cfg,claim_id,status="rejected",comment="incorrect",
+                                 expected_generation=1,expected_version=1,confirm=True)
+        rejected = retrieval.retrieve_graph_evidence(None,cfg,"Transit Alias",expected_generation=1)
+        assert rejected["diagnostics"]["rejected_claims"] == 1 and len(rejected["rows"]) == 3
+        assert claim_id not in {row["claim_id"] for row in rejected["rows"]}
     repeated = catalog.activate_graph_catalog(cfg, [extra, first], aliases=[alias],
                                               expected_generation=1, confirm=True)
     assert repeated == selected
@@ -193,6 +218,12 @@ def catalog_live(cfg, a, b):
     revised_detail = view.read_active_claim(cfg, b["assertions"][2]["id"], expected_generation=2)
     assert revised_detail["review"]["version"] == 0
     assert revised_detail["proofs"][0]["source_sha256"] == "e"*64
+    hashes["design.md"] = "e"*64
+    with patch.object(retrieval, "_file_hash", side_effect=lambda cfg,name: hashes.get(name)):
+        revised_search = retrieval.retrieve_graph_evidence(None,cfg,"Transit Alias",expected_generation=2,phase="planned")
+        assert [row["claim_id"] for row in revised_search["rows"]] == [b["assertions"][2]["id"]]
+        assert revised_search["rows"][0]["review"] == "pending"
+        rejects(lambda: retrieval.retrieve_graph_evidence(None,cfg,"Transit Alias",expected_generation=1))
     assert {s["id"] for s in catalog.list_graph_snapshots(cfg)["snapshots"]} == {first, revised, extra}
     with db._driver(cfg) as driver, driver.session(database=cfg.database) as session:
         assert session.run("""MATCH (:MintGraphCatalog {scope:$scope})-[:HAS_SELECTION]->(v:MintGraphSelection)
