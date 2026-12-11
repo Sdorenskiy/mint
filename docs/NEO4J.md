@@ -4,7 +4,7 @@
 
 MINT continues to work without Neo4j. This implementation stores explicitly approved,
 revision-validated project maps in an operator-selected, trusted database;
-it does not yet build a corpus-wide graph or use Neo4j for retrieval.
+it supports bounded retrieval from explicitly selected snapshots, not a corpus-wide graph.
 
 Use Neo4j Community 5.26 LTS and the optional Python driver on Python 3.10+.
 Install separately into MINT's environment: `python -m pip install -r requirements-neo4j.txt`.
@@ -85,7 +85,7 @@ MintGraphCatalog points to an immutable MintGraphSelection (selected snapshot ID
 explicit alias mapping). A transaction and generation check prevent stale overwrites.
 Exact-name candidates share the existing identity key within a scope; claims and citations
 remain independent. No automatic corpus ingestion, fuzzy matching,
-homonym splitting or GraphRAG retrieval yet.
+homonym splitting or multi-hop inference yet.
 No real documents in CI: the optional-neo4j workflow uses a disposable database
 and synthetic records; the normal unit suite needs neither driver nor server.
 
@@ -114,7 +114,43 @@ Expert review records (`MintGraphClaimReview`) store a pending/confirmed/rejecte
 decision and up to 500 characters of comment, scoped to the immutable selection
 and assertion. Explicit save uses both catalog generation and review version checks.
 Original claims, citations and topology are not rewritten or removed by a decision.
-Reviews are not proof of deployment and are not yet used for retrieval or generation.
+Reviews are not proof of deployment. Rejected claims are excluded in the explicit graph search; reviews are not yet used by generation.
 Changing selection invalidates the old view; reselecting an identical immutable set
 can restore its existing reviews. Homonym splitting and correction of claim text are
 not provided; record a rejection/comment or save a revised extraction instead.
+
+
+## Retrieval comparison (graph and existing text RAG)
+
+In the System graph tab, open **Graph and text RAG search**, enter a question,
+select text only, graph only, or hybrid, and explicitly run the search. All three
+operate over the same active source set. Text search requires an indexed original
+whose manifest and file hashes both equal the selected revision. Graph claims
+require every original proof source to match its selected revision on disk;
+the original quote was validated against parsed text when the map was saved.
+Unavailable/stale originals and rejected claims are reported, not used as evidence.
+
+Graph mode matches complete token sequences of system names and explicit aliases,
+or uses an explicitly selected system. It retrieves its own system claims and
+one-hop incoming/outgoing connections, independent of the displayed map. It
+does not infer transitive relations or ask a model to resolve unknown entities.
+Optional phase filtering applies to graph claims only. Candidates are ordered
+by both endpoints matching, lexical overlap, expert status and stable ID.
+Up to 6 seed systems, 64 candidate claims and 16 evidence rows (48 KiB) are used;
+limits and omissions are reported. Each claim retains its original ID,
+provisional status, phase, expert decision and all exact proof quotes with hashes.
+Expert comments are not evidence. An empty result is not proof of absence.
+
+Text mode uses the existing dense/BM25/RRF/reranker pipeline on the original query.
+Hybrid preserves that baseline and can add up to two bounded queries using
+neighbor system names from returned graph connections. Text results are
+deduplicated by parent ID and remain separate from the graph channel (G/W IDs).
+At most 12 baseline and 6 expansion rows, with a shared 48 KiB text budget.
+Text excerpts are indexed fragments, not necessarily verbatim quotes.
+No generated Cypher, no answer synthesis, no automatic transfer of retrieved
+evidence to the LLM. Text query/expansion uses the configured embedding/reranker
+services as before. Search fails if catalog generation changes during retrieval;
+original hashes are rechecked. Results reflect search-time expert decisions;
+rerun after external reviews or source changes. No claims of retrieval quality
+until measured against a real-document benchmark. The ordinary chat, consultant
+and document generator are unchanged.
