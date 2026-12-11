@@ -115,4 +115,4 @@ def main():
             render_mcp_operator()
     if graph_tab_enabled:
         with extra_tabs[int(mcp_tab_enabled)]:
-            render_neo4j_catalog()
+            render_neo4j_catalog(cfg)
