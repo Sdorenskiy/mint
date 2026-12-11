@@ -49,6 +49,7 @@ fi
 export PATH="$JAVA_HOME/bin:$PATH"
 if [[ $ACTION == install ]]; then
     [[ $# == 3 && -d "$2" && -d "$3" ]] || fail "Wheels and archives required."
+    "$PY" tools/fetch_neo4j_bundle.py "$3" --verify-only
     "$PY" -m pip install --disable-pip-version-check --no-index --find-links "$2" -r requirements-neo4j.txt
     if [[ ! -d "$NEO" ]]; then
         shopt -s nullglob
