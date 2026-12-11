@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Opt-in graph/text/hybrid retrieval experiment on identical active source sets: exact name/alias or explicit focus, bounded one-hop claims, expert rejection and current-source revision checks, separate exact graph proofs and indexed text evidence, baseline text query plus bounded graph neighbor expansion. No default RAG or generation changes.
+
 - Optional trusted single-user Neo4j system graph tab: explicit refresh, bounded map and system cards, revision-linked evidence, snapshot selection/aliases and separate expert review decisions with generation/version guards. No model routing or retrieval changes.
 
 - Explicit Neo4j active catalog across disjoint validated snapshots: preview, immutable selections, generation-checked activation, source revision conflict rejection and operator-confirmed identity aliases. Retain all original claims/evidence; no automatic extraction, deployment verification or retrieval.
