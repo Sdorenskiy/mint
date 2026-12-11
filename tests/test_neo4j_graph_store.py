@@ -3,11 +3,13 @@ import copy
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mint import graph_records as g, neo4j_graph_store as db, graph_catalog as catalog, graph_view as view, graph_retrieval as retrieval
+from mint import draft_graph_context as drafting
 
 
 def fixture():
@@ -187,12 +189,34 @@ def catalog_live(cfg, a, b):
         assert len(focused["rows"]) == 4
         planned = retrieval.retrieve_graph_evidence(None,cfg,"Transit Alias",phase="planned",expected_generation=1)
         assert not planned["rows"]
+        scoped = retrieval.retrieve_graph_evidence(None,cfg,"Transit Alias",expected_generation=1,
+                                                    sources=["design.md"])
+        assert len(scoped["rows"]) == 2
+        assert {p["source"] for row in scoped["rows"] for p in row["proofs"]} == {"design.md"}
+        rejects(lambda: retrieval.retrieve_graph_evidence(None,cfg,"Transit Alias",
+                       expected_generation=1,sources=["not-active.md"]))
+        prepared = {"hashes":{"base.md":"1"*64},"revisions":{"base.md":"2"*64}}
+        conf = SimpleNamespace(max_query_chars=600,cascade_split_chars=600)
+        empty_text = {"rows":[],"queries":[],"unverified_sources":["design.md"],
+                      "failed_queries":0,"low_confidence_queries":0,"omitted_fragments":0}
+        with patch.object(retrieval,"_graph_text_retrieval",return_value=empty_text):
+            packet = drafting.retrieve_draft_graph_context(
+                conf,prepared,"Transit Alias",[],["design.md"],"hybrid",
+                expected_generation=1,config=cfg)
+        assert len(packet["graph_rows"]) == 2 and not packet["text_rows"]
+        assert drafting.validate_draft_graph_context(conf,prepared,packet,config=cfg) == packet
+        forged = copy.deepcopy(packet)
+        forged["graph_rows"][0]["proofs"][0]["quote"] = "Invented"
+        rejects(lambda: drafting.validate_draft_graph_context(conf,prepared,forged,config=cfg))
+        view.review_active_claim(cfg,claim_id,status="confirmed",comment="rechecked",
+                                 expected_generation=1,expected_version=1,confirm=True)
+        rejects(lambda: drafting.validate_draft_graph_context(conf,prepared,packet,config=cfg))
         hashes["design.md"] = "f"*64
         stale = retrieval.retrieve_graph_evidence(None,cfg,"Transit Alias",expected_generation=1)
         assert stale["diagnostics"]["stale_claims"] == 2 and len(stale["rows"]) == 2
         hashes["design.md"] = "a"*64
         view.review_active_claim(cfg,claim_id,status="rejected",comment="incorrect",
-                                 expected_generation=1,expected_version=1,confirm=True)
+                                 expected_generation=1,expected_version=2,confirm=True)
         rejected = retrieval.retrieve_graph_evidence(None,cfg,"Transit Alias",expected_generation=1)
         assert rejected["diagnostics"]["rejected_claims"] == 1 and len(rejected["rows"]) == 3
         assert claim_id not in {row["claim_id"] for row in rejected["rows"]}

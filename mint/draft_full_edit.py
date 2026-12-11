@@ -45,6 +45,9 @@ def propose_edit(cfg, prepared, roles, draft, instruction):
                    draft=snapshot["markdown"], instruction=instruction.strip())
     if "reference_context" in snapshot:
         payload["reference_context"] = snapshot["reference_context"]
+    if "neo4j_context" in snapshot:
+        from .draft_graph_context import draft_graph_wire
+        payload["neo4j_context"] = draft_graph_wire(snapshot["neo4j_context"])
     answer, diagnostics = _call(cfg, "draft_full_context_edit", payload, int(cfg.max_tokens))
     validate_draft(cfg, prepared, roles, draft)
     try:

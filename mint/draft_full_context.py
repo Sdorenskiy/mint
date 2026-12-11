@@ -126,7 +126,7 @@ def propose_full_context(cfg, prepared, roles, current=None):
 
 
 def generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections, *, general=False,
-                          project_graph=None, graph_focus=None, reference_context=None):
+                          project_graph=None, graph_focus=None, reference_context=None, neo4j_context=None):
     """Generate a Markdown draft for explicitly selected sections, not a Word edit."""
     _verify_originals(cfg, prepared)
     context = confirm_context(context)
@@ -144,6 +144,8 @@ def generate_full_context(cfg, prepared, roles, catalogue, context, selected, se
                    all_functions=[{"id": f, **row} for f, row in functions.items()],
                    general=bool(general),
                    selected_sections=[{"index": i, "title": section_map[i]} for i in sections])
+    if neo4j_context is not None and (reference_context is not None or project_graph is not None):
+        raise ValueError("Select one experimental reference context")
     graph_meta = None
     if project_graph is not None:
         from .project_graph_store import graph_context
@@ -160,7 +162,21 @@ def generate_full_context(cfg, prepared, roles, catalogue, context, selected, se
         references = validate_reference_context(cfg, prepared, reference_context, target=context["target"],
                                                 functions=[functions[f]["name"] for f in selected])
         payload["reference_context"] = references
+    neo4j = None
+    if neo4j_context is not None:
+        from .draft_graph_context import validate_draft_graph_context, draft_graph_wire
+        neo4j = validate_draft_graph_context(cfg, prepared, neo4j_context, target=context["target"],
+                                            functions=[functions[f]["name"] for f in selected])
+        payload["neo4j_context"] = draft_graph_wire(neo4j)
     answer, diagnostics = _call(cfg, "draft_full_context_generate", payload, int(cfg.max_tokens))
+    if neo4j is not None:
+        validate_draft_graph_context(cfg, prepared, neo4j)
+        diagnostics.update(reference_mode=neo4j["mode"], graph_rows=len(neo4j["graph_rows"]),
+                           text_rows=len(neo4j["text_rows"]), reference_seconds=neo4j["diagnostics"]["seconds"],
+                           reference_context_sha256=_digest(json.dumps(payload["neo4j_context"],
+                                                                       ensure_ascii=False, sort_keys=True)))
+    if neo4j is None:
+        diagnostics["reference_mode"] = "legacy" if references is not None or graph_meta is not None else "base"
     if references is not None:
         validate_reference_context(cfg, prepared, references)
     _verify_originals(cfg, prepared)
@@ -173,4 +189,5 @@ def generate_full_context(cfg, prepared, roles, catalogue, context, selected, se
             "discovery_diagnostics": catalogue["diagnostics"],
             **({"graph_context": graph_meta} if graph_meta is not None else {}),
             **({"reference_context": references} if references is not None else {}),
+            **({"neo4j_context": neo4j} if neo4j is not None else {}),
             "requires_expert_review": True}

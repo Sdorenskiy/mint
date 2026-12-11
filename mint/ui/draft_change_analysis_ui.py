@@ -3,6 +3,7 @@ import streamlit as st
 
 from ..draft_change_analysis import MAX_CHANGE_ROWS, assess_draft_changes, validate_change_analysis
 from ..i18n import tr
+from ..draft_graph_context import draft_wiki_rows
 from ..template_draft import DraftError
 
 
@@ -20,7 +21,7 @@ def render_change_controls(cfg, prepared, roles, draft, visible, prefix):
                        value=bool(draft.get("change_analysis"))):
         return draft, {}
     st.caption(tr("Оценка по проектным основаниям и справочной Вики. Это предложения модели, не подтверждение эксплуатации и не автоматическое исключение требований."))
-    if not draft.get("reference_context", {}).get("rows"):
+    if not draft_wiki_rows(draft):
         st.warning(tr("Нет справочных фрагментов Вики. Реализация, настройка или разработка не могут быть подтверждены."))
     assessment = draft.get("change_analysis")
     records = {}
@@ -66,7 +67,7 @@ def render_change_proofs(record, prepared, draft):
         return
     st.text(record["reason"])
     project = {"D"+str(i): name for i, name in enumerate(prepared["markdown"], 1)}
-    wiki = {r["id"]: r["source"]+" · "+r["section"] for r in draft.get("reference_context", {}).get("rows", [])}
+    wiki = {r["id"]: r["source"]+" · "+r["section"] for r in draft_wiki_rows(draft)}
     for refs, names in ((record["project"], project), (record["wiki"], wiki)):
         for proof in refs:
             st.caption(proof["source"]+" · "+names.get(proof["source"], ""))

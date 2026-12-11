@@ -117,5 +117,56 @@ render_neo4j_catalog(object())
     print("Graph UI smoke passed")
 
 
+def run_draft_graph_smoke():
+    from mint import draft_graph_context as drafting
+    from mint.ui import draft_graph_context_ui as ui
+    prepared={"hashes":{"base.md":"1"*64},"revisions":{"base.md":"2"*64}}
+    key="fixture_draft"
+    p=key+"_draft_neo4j_"+drafting.draft_graph_database_id(cfg)[:16]
+    cat={**current,"documents":[{"name":"demo.md","hash":a},{"name":"base.md","hash":b}]}
+    def prepare_packet(_cfg,bases,target,functions,sources,mode,**kwargs):
+        assert sources==["demo.md"] and mode=="hybrid"
+        assert kwargs=={"focus":None,"expected_generation":1,"config":cfg}
+        return {"signature":drafting.draft_graph_signature(bases,target,functions,sources,mode,None),
+                "graph_rows":[{"id":"G1","claim_type":"system","name":"Alpha","phase":"current",
+                               "review":"pending","description":"Fixture",
+                               "proofs":[{"source":"demo.md","source_sha256":a,
+                                          "parsed_sha256":b,"quote":"Alpha sends to Beta."}]}],
+                "text_rows":[{"id":"W1","source":"demo.md","section":"Current","channel":"baseline",
+                              "source_sha256":a,"indexed_excerpt":"Alpha sends to Beta."}],
+                "diagnostics":{"seconds":1},"queries":["Alpha"]}
+    script="""
+import streamlit as st
+from mint.ui.draft_graph_context_ui import render_draft_graph_context
+mode=st.radio("mode",["hybrid","text"],key="fixture_mode")
+render_draft_graph_context(object(),{"hashes":{"base.md":"1"*64},"revisions":{"base.md":"2"*64}},
+                           "Alpha",[],["base.md","demo.md"],"fixture_draft",mode)
+"""
+    with patch.object(db,"settings",return_value=cfg), \
+            patch.object(catalog,"read_graph_catalog",return_value=cat) as read, \
+            patch.object(ui,"retrieve_draft_graph_context",side_effect=prepare_packet) as retrieve:
+        at=AppTest.from_string(script).run()
+        assert not at.exception and read.call_count==0
+        at.checkbox(key=p+"_trust").set_value(True).run()
+        assert read.call_count==0
+        at.button(key=p+"_load").click().run()
+        assert not at.exception and read.call_count==1
+        assert at.multiselect(key=p+"_sources").options==["demo.md"]
+        assert at.button(key=p+"_find").disabled
+        at.multiselect(key=p+"_sources").set_value(["demo.md"]).run()
+        assert retrieve.call_count==0 and not at.button(key=p+"_find").disabled
+        at.button(key=p+"_find").click().run()
+        assert not at.exception and retrieve.call_count==1
+        assert at.session_state["full_neo4j_context"]["pack"]["graph_rows"][0]["id"]=="G1"
+        at.run()
+        assert read.call_count==1 and retrieve.call_count==1
+        at.radio(key="fixture_mode").set_value("text").run()
+        assert not at.exception and at.session_state["full_neo4j_context"]["pack"] is None
+        at.checkbox(key=p+"_trust").set_value(False).run()
+        assert at.session_state["full_neo4j_context"]["catalog"] is None
+    print("Draft graph UI smoke passed")
+
+
 if __name__ == "__main__":
     run_smoke()
+    run_draft_graph_smoke()

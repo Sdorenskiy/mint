@@ -75,6 +75,17 @@ def _graph_text_search(query,cfg,**kwargs):
     return search_parent_child(query,cfg,**kwargs)
 
 
+def _graph_search_documents(documents, sources):
+    if sources is None:
+        return documents
+    if (not isinstance(sources, list) or not 1 <= len(sources) <= 30
+            or any(not _graph_safe_source(n) for n in sources)
+            or len(set(sources)) != len(sources)
+            or not set(sources) <= {d["name"] for d in documents}):
+        raise ValueError("Invalid graph reference source selection")
+    return [d for d in documents if d["name"] in sources]
+
+
 def _graph_current_hashes(cfg, documents):
     """Return only originals matching the exact selected revision."""
     return {d["name"]: d["hash"] for d in documents
@@ -83,25 +94,29 @@ def _graph_current_hashes(cfg, documents):
             and _graph_file_hash(cfg, d["name"]) == d["hash"]}
 
 
-def _graph_retrieval_rows(tx, config, state, members, terms, phase):
+def _graph_retrieval_rows(tx, config, state, members, terms, phase, sources=None):
     # Count rejected matches separately. Never use expert comments as evidence.
     common = """MATCH (s:MintSnapshot {scope:$scope})-[:HAS_ASSERTION]->(a:MintAssertion {scope:$scope})
 WHERE s.id IN $ids AND ($phase='all' OR a.phase=$phase)
 AND (a.system IN $members OR a.source IN $members OR a.target IN $members)
+AND ($all_sources OR NOT EXISTS {
+    MATCH (a)-[:SUPPORTED_BY]->(:MintEvidence)-[:FROM_REVISION]->(d:MintDocumentRevision)
+    WHERE NOT d.name IN $sources
+})
 WITH DISTINCT a
 OPTIONAL MATCH (r:MintGraphClaimReview {scope:$scope,selection:$selection,claim:a.id})
-WITH a,coalesce(r.status,'pending') AS status
+WITH a,coalesce(r.status,'pending') AS status,coalesce(r.version,0) AS version
 """
     args = {"scope":config.scope, "ids":state["snapshot_ids"], "selection":state["selection"],
-            "members":members, "phase":phase}
+            "members":members, "phase":phase, "all_sources":sources is None, "sources":sources or []}
     counts = tx.run(common + """RETURN count(a) AS total,
 sum(CASE WHEN status='rejected' THEN 1 ELSE 0 END) AS rejected""", **args).single(strict=True)
     rows = tx.run(common + """WHERE status IN ['pending','confirmed']
-WITH a,status,toLower(coalesce(a.name,'')+' '+coalesce(a.description,'')+' '+
+WITH a,status,version,toLower(coalesce(a.name,'')+' '+coalesce(a.description,'')+' '+
 coalesce(a.kind,'')+' '+coalesce(a.object,'')+' '+coalesce(a.condition,'')) AS hay
-WITH a,status,size([t IN $terms WHERE hay CONTAINS t]) AS overlap,
+WITH a,status,version,size([t IN $terms WHERE hay CONTAINS t]) AS overlap,
 CASE WHEN a.source IN $members AND a.target IN $members THEN 1 ELSE 0 END AS both
-RETURN properties(a) AS claim,status,overlap,both
+RETURN properties(a) AS claim,status,version,overlap,both
 ORDER BY both DESC,overlap DESC,status ASC,a.id ASC LIMIT $limit""",
                   **args, terms=terms, limit=MAX_GRAPH_SEARCH_CANDIDATES).data()
     return rows, int(counts["total"] or 0), int(counts["rejected"] or 0)
@@ -135,7 +150,8 @@ def _graph_claim_rows(candidates, proofs, verified, mapping, names):
             stale += 1
             continue
         row = {"id":"G"+str(len(rows)+1), "claim_id":claim["id"], "phase":claim["phase"],
-               "claim_type":claim["claim_type"], "review":candidate["status"], "proofs":evidence,
+               "claim_type":claim["claim_type"], "review":candidate["status"],
+               "review_version":candidate.get("version",0), "proofs":evidence,
                "provisional":True}
         if claim["claim_type"] == "connection":
             a, b = mapping[claim["source"]], mapping[claim["target"]]
@@ -152,7 +168,7 @@ def _graph_claim_rows(candidates, proofs, verified, mapping, names):
     return rows, stale, invalid, omitted
 
 
-def retrieve_graph_evidence(cfg, config, question, *, expected_generation, focus=None, phase="all"):
+def retrieve_graph_evidence(cfg, config, question, *, expected_generation, focus=None, phase="all", sources=None):
     """One-hop retrieval, independent of the truncated map; exact names/aliases or explicit focus."""
     if (not isinstance(question, str) or not question.strip() or len(question)>MAX_GRAPH_QUERY_CHARS
             or phase not in GRAPH_SEARCH_PHASES or type(expected_generation) is not int
@@ -162,6 +178,7 @@ def retrieve_graph_evidence(cfg, config, question, *, expected_generation, focus
         with db._driver(config) as driver, driver.session(database=config.database) as session:
             with session.begin_transaction(timeout=20) as tx:
                 state, plan = view._view_state(tx, config, expected_generation)
+                documents = _graph_search_documents(plan["documents"], sources)
                 seeds, seeds_limited = _graph_seeds(question, plan["candidates"], focus)
                 mapping = {c["id"]:c["resolved_id"] for c in plan["candidates"]}
                 names = {c["id"]:c["name_key"] for c in plan["candidates"]}
@@ -170,15 +187,15 @@ def retrieve_graph_evidence(cfg, config, question, *, expected_generation, focus
                 candidates, total, rejected = [], 0, 0
                 proofs = {}
                 if members:
-                    candidates,total,rejected = _graph_retrieval_rows(tx,config,state,members,terms,phase)
+                    candidates,total,rejected = _graph_retrieval_rows(tx,config,state,members,terms,phase,sources)
                     proofs = _graph_retrieval_proofs(tx,config,[r["claim"]["id"] for r in candidates])
                 tx.commit()
-        verified = _graph_current_hashes(cfg, plan["documents"])
+        verified = _graph_current_hashes(cfg, documents)
         rows,stale,invalid,omitted = _graph_claim_rows(candidates,proofs,verified,mapping,names)
         return {"format":"mint-graph-evidence/1","selection":state["selection"],
                 "generation":state["generation"],"phase":phase,"seed_ids":seeds,
-                "seeds":[names[k] for k in seeds],"rows":rows,"documents":plan["documents"],
-                "unverified_sources":[d["name"] for d in plan["documents"] if d["name"] not in verified],
+                "seeds":[names[k] for k in seeds],"rows":rows,"documents":documents,
+                "unverified_sources":[d["name"] for d in documents if d["name"] not in verified],
                 "diagnostics":{"seeds_limited":seeds_limited,"matched_claims":total,
                                "rejected_claims":rejected,"stale_claims":stale,"invalid_claims":invalid,
                                "candidate_omitted":max(0,total-rejected-len(candidates)),
@@ -260,7 +277,7 @@ def _graph_text_retrieval(cfg, question, documents, evidence):
 
 
 def retrieve_graph_search(cfg, config, question, *, mode="hybrid", expected_generation,
-                          focus=None, phase="all"):
+                          focus=None, phase="all", sources=None):
     """Comparable retrieval-only modes over the identical selected source set.
 
     Graph claims and indexed text are separate channels, never interchangeable.
@@ -273,14 +290,14 @@ def retrieve_graph_search(cfg, config, question, *, mode="hybrid", expected_gene
     evidence = None
     if mode!="text":
         evidence = retrieve_graph_evidence(cfg,config,question,expected_generation=expected_generation,
-                                           focus=focus,phase=phase)
+                                           focus=focus,phase=phase,**({"sources":sources} if sources is not None else {}))
         documents = evidence["documents"]
         selection = evidence["selection"]
     else:
         current = catalog.read_graph_catalog(config)
         if current["generation"]!=expected_generation:
             raise db.GraphStoreError("Catalog changed; refresh the graph")
-        documents,selection = current["documents"],current["selection"]
+        documents,selection = _graph_search_documents(current["documents"], sources),current["selection"]
     text = _graph_text_retrieval(cfg,question,documents,evidence) if mode!="graph" else None
     # Do not reuse an output after a catalog change. Reviews are read at query time.
     latest = catalog.read_graph_catalog(config)

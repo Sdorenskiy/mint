@@ -66,7 +66,15 @@ def validate_draft(cfg, prepared, roles, snapshot):
         references = validate_reference_context(cfg, prepared, snapshot["reference_context"],
                                                 target=context["target"],
                                                 functions=[f["name"] for f in functions])
+    neo4j = None
+    if "neo4j_context" in snapshot:
+        if "reference_context" in snapshot or "graph_context" in snapshot:
+            raise ValueError("Mixed reference contexts")
+        from .draft_graph_context import validate_draft_graph_context
+        neo4j = validate_draft_graph_context(cfg, prepared, snapshot["neo4j_context"],
+                                            target=context["target"], functions=[f["name"] for f in functions])
     return {"format": snapshot["format"], "markdown": markdown, "context": context,
+            **({"neo4j_context": neo4j} if neo4j is not None else {}),
             **({"reference_context": references} if references is not None else {}),
             "source_hashes": dict(prepared["hashes"]), "parsed_hashes": dict(prepared["revisions"]),
             "template_hash": prepared["template_hash"], "roles": dict(roles),

@@ -15,6 +15,8 @@ from .draft_full_word_ui import render_word_export
 from .project_graph_ui import render_project_graph
 from ..project_graph import graph_signature
 from .draft_reference_context_ui import render_reference_context
+from .draft_graph_context_ui import render_draft_graph_context
+from .graph_catalog_ui import neo4j_catalog_ui_enabled
 from ..i18n import tr
 from ..kb import list_kb_documents
 from ..template_draft import DraftError
@@ -28,7 +30,7 @@ def _key(*values):
 
 def render_full_context(cfg):
     st.subheader(tr("Полный контекст — эксперимент"))
-    st.caption(tr("Все прочитанные основания передаются целиком. Без RAG и реестра применимости."))
+    st.caption(tr("Все прочитанные основания передаются целиком. Справочные опоры подключаются отдельно."))
     st.caption(tr("Черновик требует экспертной проверки."))
     names, _ = list_kb_documents(cfg)
     sources = st.multiselect(tr("Документы-основания из вики"), names, key="full_sources")
@@ -46,6 +48,7 @@ def render_full_context(cfg):
         st.session_state.pop("full_prepared", None)
         st.session_state.pop("project_graph_result", None)
         st.session_state.pop("full_reference_context", None)
+        st.session_state.pop("full_neo4j_context", None)
         st.session_state.pop("full_catalogue", None)
         st.session_state.pop("full_draft", None)
         st.session_state.pop("full_edit_session", None)
@@ -125,23 +128,39 @@ def render_full_context(cfg):
     sections = st.multiselect(tr("Разделы шаблона для черновика"), list(options),
                               format_func=options.get, key=view + "_sections")
     st.caption(tr("Резерв ответа: {n} токенов. При обрыве увеличьте лимит в настройках модели.", n=cfg.max_tokens))
-    graph = st.session_state.get("project_graph_result")
-    graph_focus = None
-    if graph and graph["signature"] == graph_signature(prepared, roles) and graph["nodes"]:
-        if st.checkbox(tr("Дополнить черновик контекстом карты"), key=view + "_use_graph"):
-            graph_nodes = {n["id"]: n["name"] for n in graph["nodes"]}
-            matches = [i for i, name in graph_nodes.items() if name.casefold() == context["target"].strip().casefold()]
-            graph_focus = st.selectbox(tr("Целевая система для графового контекста"), list(graph_nodes),
-                                       index=list(graph_nodes).index(matches[0]) if len(matches) == 1 else 0,
-                                       format_func=graph_nodes.get, key=view + "_graph_target_" + _key(graph_nodes)[:12])
-            st.caption(tr("Граф добавляет предварительные связи выбранной системы; полные основания сохраняются."))
-    active_graph = graph if graph_focus is not None else None
-    graph_key = _key(active_graph["nodes"], active_graph["edges"], active_graph["signature"], graph_focus) if active_graph else None
-    reference_pack, reference_ready = render_reference_context(
-        cfg, prepared, context["target"], [functions[f]["name"] for f in selected], names, view)
-    run_sig = _key(view, selected, sections, general, graph_key, reference_pack)
+    mode = "legacy"
+    neo4j_pack, neo4j_ready = None, True
+    active_graph, graph_focus, graph_key = None, None, None
+    reference_pack, reference_ready = None, True
+    if neo4j_catalog_ui_enabled():
+        modes = {"base": tr("A — только полные основания"),
+                 "text": tr("B — основания + текстовый RAG"),
+                 "hybrid": tr("C — основания + RAG + GraphRAG"),
+                 "legacy": tr("Прежние настройки справочного контекста")}
+        mode = st.radio(tr("Режим подготовки контекста документа"), list(modes),
+                        format_func=modes.get, key=view+"_reference_mode")
+        if mode in ("text", "hybrid"):
+            neo4j_pack, neo4j_ready = render_draft_graph_context(
+                cfg, prepared, context["target"], [functions[f]["name"] for f in selected],
+                names, view, mode)
+    if mode == "legacy":
+        graph = st.session_state.get("project_graph_result")
+        graph_focus = None
+        if graph and graph["signature"] == graph_signature(prepared, roles) and graph["nodes"]:
+            if st.checkbox(tr("Дополнить черновик контекстом карты"), key=view + "_use_graph"):
+                graph_nodes = {n["id"]: n["name"] for n in graph["nodes"]}
+                matches = [i for i, name in graph_nodes.items() if name.casefold() == context["target"].strip().casefold()]
+                graph_focus = st.selectbox(tr("Целевая система для графового контекста"), list(graph_nodes),
+                                           index=list(graph_nodes).index(matches[0]) if len(matches) == 1 else 0,
+                                           format_func=graph_nodes.get, key=view + "_graph_target_" + _key(graph_nodes)[:12])
+                st.caption(tr("Граф добавляет предварительные связи выбранной системы; полные основания сохраняются."))
+        active_graph = graph if graph_focus is not None else None
+        graph_key = _key(active_graph["nodes"], active_graph["edges"], active_graph["signature"], graph_focus) if active_graph else None
+        reference_pack, reference_ready = render_reference_context(
+            cfg, prepared, context["target"], [functions[f]["name"] for f in selected], names, view)
+    run_sig = _key(view, selected, sections, general, graph_key, reference_pack, mode, neo4j_pack)
     if st.button(tr("Сформировать черновик по полному контексту"), key=view + "_generate",
-                 disabled=not sections or not (selected or general) or not reference_ready):
+                 disabled=not sections or not (selected or general) or not reference_ready or not neo4j_ready):
         st.session_state.pop("full_draft", None)
         st.session_state.pop("full_edit_session", None)
         st.session_state.pop("full_word_result", None)
@@ -149,7 +168,7 @@ def render_full_context(cfg):
             with st.spinner(tr("Формирование черновика")):
                 result = generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections,
                                                general=general, project_graph=active_graph, graph_focus=graph_focus,
-                                               reference_context=reference_pack)
+                                               reference_context=reference_pack, neo4j_context=neo4j_pack)
             st.session_state["full_draft"] = run_sig, result
         except DraftError as exc:
             st.error(str(exc))
@@ -175,6 +194,8 @@ def _render_working_draft(cfg, template, prepared, roles, original, view, *, imp
                        file_name="mint_full_context_private.json", mime="application/json", key=view + "_json")
     render_word_export(cfg, template, prepared, roles, result, view)
     if st.checkbox(tr("Открыть экспериментальную независимую сверку"), key=view + "_show_review"):
-        if result.get("reference_context"):
+        if result.get("neo4j_context"):
+            st.warning(tr("Независимая сверка оценивает только проектные основания, не справочные опоры G/W."))
+        elif result.get("reference_context"):
             st.warning(tr("Независимая сверка проверяет проектные основания, но ещё не оценивает справочные сведения Вики."))
         render_review(cfg, prepared, roles, result, view, imported=imported)

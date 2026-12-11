@@ -10,6 +10,7 @@ import re
 from .draft_full_context import _call, _digest, _payload
 from .draft_full_review import validate_draft
 from .draft_working_rows import working_rows
+from .draft_graph_context import draft_wiki_rows
 
 MAX_CHANGE_ROWS = 20
 CHANGE_VERDICTS = ("implemented", "configuration", "development", "clarify", "not_requirement", "outside_scope")
@@ -21,14 +22,15 @@ def _change_signature(prepared, roles, snapshot):
                               "functions": snapshot["functions"], "general": snapshot["general"],
                               "sections": snapshot["selected_sections"],
                               "documents": _payload(prepared, roles)["documents"],
-                              "reference_context": snapshot.get("reference_context")},
+                              "reference_context": snapshot.get("reference_context"),
+                              **({"neo4j_context": snapshot["neo4j_context"]} if "neo4j_context" in snapshot else {})},
                              sort_keys=True, ensure_ascii=False))
 
 
 def _change_sources(prepared, roles, snapshot):
     docs = _payload(prepared, roles)["documents"]
     return ({d["id"]: d["markdown"] for d in docs},
-            {r["id"]: r["indexed_excerpt"] for r in snapshot.get("reference_context", {}).get("rows", [])})
+            {r["id"]: r["indexed_excerpt"] for r in draft_wiki_rows(snapshot)})
 
 
 def _change_proofs(value, allowed):
@@ -151,7 +153,8 @@ def assess_draft_changes(cfg, prepared, roles, draft, row_ids):
     payload.update(context=snapshot["context"], functions=snapshot["functions"],
                    selected_sections=snapshot["selected_sections"], general=snapshot["general"],
                    draft=snapshot["markdown"],
-                   reference_context=snapshot.get("reference_context", {"rows": []}),
+                   reference_context=(snapshot.get("reference_context", {"rows": []})
+                                      if "neo4j_context" not in snapshot else {"rows": draft_wiki_rows(snapshot)}),
                    items=[{"id": rid, "section": rows[rid]["section"], "text": rows[rid]["text"]}
                           for rid in row_ids])
     answer, diagnostics = _call(cfg, "draft_change_assessment", payload, int(cfg.max_tokens))
