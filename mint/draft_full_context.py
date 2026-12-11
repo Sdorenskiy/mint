@@ -175,6 +175,8 @@ def generate_full_context(cfg, prepared, roles, catalogue, context, selected, se
                            text_rows=len(neo4j["text_rows"]), reference_seconds=neo4j["diagnostics"]["seconds"],
                            reference_context_sha256=_digest(json.dumps(payload["neo4j_context"],
                                                                        ensure_ascii=False, sort_keys=True)))
+    if neo4j is None:
+        diagnostics["reference_mode"] = "legacy" if references is not None or graph_meta is not None else "base"
     if references is not None:
         validate_reference_context(cfg, prepared, references)
     _verify_originals(cfg, prepared)
