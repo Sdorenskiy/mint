@@ -13,6 +13,7 @@ from .draft_atomic_ui import _signature
 from .draft_v3_flow_ui import _role_labels
 from .graph_catalog_ui import neo4j_catalog_ui_enabled, render_neo4j_catalog
 from .project_graph_ui import render_project_graph
+from .graph_experiments_ui import render_graph_lab
 
 
 def render_graph_operator(cfg):
@@ -49,6 +50,8 @@ def render_graph_operator(cfg):
         prepared = saved[1]
         render_project_graph(cfg, prepared, roles, prefix,
                              result_key="graph_operator_result", allow_db=enabled)
+        st.divider()
+        render_graph_lab(cfg, prepared, roles, prefix)
     if enabled:
         st.divider()
         render_neo4j_catalog(cfg)
