@@ -11,7 +11,7 @@ except ImportError:
     print("Streamlit not installed: graph UI smoke skipped")
     sys.exit(0)
 
-from mint import neo4j_graph_store as db, graph_catalog as catalog, graph_view as view
+from mint import neo4j_graph_store as db, graph_catalog as catalog, graph_view as view, graph_retrieval as retrieval
 from mint.ui.graph_catalog_ui import _catalog_ui_fingerprint, neo4j_catalog_ui_enabled
 
 a, b, s, claim, selection = (letter*64 for letter in "abcde")
@@ -45,7 +45,7 @@ def preview(config, ids, *, aliases=()):
 def run_smoke():
     script = """
 from mint.ui.graph_catalog_ui import render_neo4j_catalog
-render_neo4j_catalog()
+render_neo4j_catalog(object())
 """
     with patch.dict(os.environ, {"MINT_NEO4J_ENABLE": "1", "MINT_NEO4J_UI": "1"}), \
             patch.object(db, "settings", return_value=cfg), \
@@ -55,6 +55,17 @@ render_neo4j_catalog()
             patch.object(catalog, "activate_graph_catalog", return_value=current) as activate, \
             patch.object(view, "read_active_graph", side_effect=read_view) as load_view, \
             patch.object(view, "read_active_claim", return_value=detail) as read_claim, \
+            patch.object(retrieval, "retrieve_graph_search", return_value={"generation": 1,
+                "graph": {"seeds":["alpha"],"rows":[{"id":"G1","claim_id":claim,"claim_type":"connection",
+                    "source":"alpha","target":"beta","kind":"data","object":"events","condition":"",
+                    "phase":"current","review":"pending","proofs":detail["proofs"]}],
+                    "unverified_sources":[],"diagnostics":{"matched_claims":1,"rejected_claims":0,
+                        "stale_claims":0,"invalid_claims":0,"candidate_omitted":0,"budget_omitted":0,
+                        "seeds_limited":False}},
+                "text":{"rows":[{"id":"W1","source":"demo.md","section":"Architecture","channel":"baseline",
+                    "source_sha256":a,"parent_id":"P1","indexed_excerpt":"Alpha sends to Beta."}],
+                    "queries":["alpha"],"failed_queries":0,"low_confidence_queries":0,
+                    "omitted_fragments":0,"unverified_sources":[]}}) as search, \
             patch.object(view, "review_active_claim", return_value={"status": "confirmed", "comment": "ok", "version": 1}) as save:
         assert neo4j_catalog_ui_enabled()
         with patch.dict(os.environ, {"MINT_NEO4J_UI": "0"}):
@@ -67,6 +78,19 @@ render_neo4j_catalog()
         assert not at.exception and read.call_count == 1 and load_view.call_count == 1
         at.run()
         assert not at.exception and read.call_count == 1
+        assert search.call_count == 0 and at.button(key=prefix+"_search_run").disabled
+        at.text_input(key=prefix+"_search_question").set_value("alpha").run()
+        assert search.call_count == 0
+        at.button(key=prefix+"_search_run").click().run()
+        assert not at.exception and search.call_count == 1
+        assert search.call_args.kwargs == {"mode":"hybrid","expected_generation":1,"focus":None,"phase":"all"}
+        assert at.selectbox(key=prefix+"_graph_result").value == "G1"
+        assert at.selectbox(key=prefix+"_text_result").value == "W1"
+        at.radio(key=prefix+"_search_mode").set_value("text").run()
+        assert not at.exception and "search_result" not in at.session_state["neo4j_catalog_state"]["data"]
+        at.button(key=prefix+"_search_run").click().run()
+        assert not at.exception and search.call_count == 2
+        assert search.call_args.kwargs["mode"] == "text"
         at.button(key=prefix+"_focus").click().run()
         assert not at.exception and load_view.call_count == 2
         at.button(key=prefix+"_claim").click().run()
