@@ -30,7 +30,7 @@ def _key(*values):
 
 def render_full_context(cfg):
     st.subheader(tr("Полный контекст — эксперимент"))
-    st.caption(tr("Все прочитанные основания передаются целиком. Без RAG и реестра применимости."))
+    st.caption(tr("Все прочитанные основания передаются целиком. Справочные опоры подключаются отдельно."))
     st.caption(tr("Черновик требует экспертной проверки."))
     names, _ = list_kb_documents(cfg)
     sources = st.multiselect(tr("Документы-основания из вики"), names, key="full_sources")
@@ -194,6 +194,8 @@ def _render_working_draft(cfg, template, prepared, roles, original, view, *, imp
                        file_name="mint_full_context_private.json", mime="application/json", key=view + "_json")
     render_word_export(cfg, template, prepared, roles, result, view)
     if st.checkbox(tr("Открыть экспериментальную независимую сверку"), key=view + "_show_review"):
-        if result.get("reference_context") or result.get("neo4j_context"):
+        if result.get("neo4j_context"):
+            st.warning(tr("Независимая сверка оценивает только проектные основания, не справочные опоры G/W."))
+        elif result.get("reference_context"):
             st.warning(tr("Независимая сверка проверяет проектные основания, но ещё не оценивает справочные сведения Вики."))
         render_review(cfg, prepared, roles, result, view, imported=imported)
