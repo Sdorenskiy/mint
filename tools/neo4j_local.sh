@@ -21,6 +21,10 @@ export MINT_LOCAL_NEO4J_HOME="$BASE"
 export NEO4J_HOME="$NEO" NEO4J_CONF="$NEO/conf"
 "$PY" tools/neo4j_local_config.py check
 if [[ $ACTION == start ]] && ! "$PY" tools/neo4j_local_config.py enabled; then exit 0; fi
+if [[ $ACTION == install ]]; then
+    [[ $# == 3 && -d "$2" && -d "$3" ]] || fail "Wheels and archives required."
+    "$PY" tools/fetch_neo4j_bundle.py "$3" --verify-only
+fi
 java_ok() {
     local version
     version=$("$1" -version 2>&1) || return 1
@@ -49,15 +53,12 @@ fi
 export PATH="$JAVA_HOME/bin:$PATH"
 if [[ $ACTION == install ]]; then
     [[ $# == 3 && -d "$2" && -d "$3" ]] || fail "Wheels and archives required."
-    "$PY" tools/fetch_neo4j_bundle.py "$3" --verify-only
     "$PY" -m pip install --disable-pip-version-check --no-index --find-links "$2" -r requirements-neo4j.txt
     if [[ ! -d "$NEO" ]]; then
-        shopt -s nullglob
-        archives=("$3"/neo4j-community-5.26.*-unix.tar.gz)
-        [[ ${#archives[@]} == 1 ]] || fail "Exactly one Neo4j Community 5.26 archive required."
+        archive="$3/neo4j-community-5.26.35-unix.tar.gz"
         TMP=$(mktemp -d "$BASE/neo.XXXXXX")
         trap 'rm -rf -- "$TMP"' EXIT
-        tar -xzf "${archives[0]}" --strip-components=1 --no-same-owner --no-same-permissions -C "$TMP"
+        tar -xzf "$archive" --strip-components=1 --no-same-owner --no-same-permissions -C "$TMP"
         [[ -x "$TMP/bin/neo4j" && -x "$TMP/bin/neo4j-admin" && -f "$TMP/conf/neo4j.conf" ]] || fail "Invalid Neo4j archive."
         "$PY" tools/neo4j_local_config.py configure "$TMP/conf/neo4j.conf"
         mv "$TMP" "$NEO"
