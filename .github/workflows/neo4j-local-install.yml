@@ -1,0 +1,71 @@
+name: neo4j-local-install
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [offline, online]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Shell and Python syntax
+        run: |
+          bash -n prepare_neo4j_offline.sh
+          bash -n tools/neo4j_local.sh
+          sh -n install.sh
+          sh -n run_mint.sh
+          python -m py_compile tools/fetch_neo4j_bundle.py tools/neo4j_local_config.py
+      - name: Prepare offline bundle
+        if: matrix.mode == 'offline'
+        run: bash prepare_neo4j_offline.sh
+      - name: Install from local packages and archives
+        if: matrix.mode == 'offline'
+        env:
+          PIP_NO_INDEX: "1"
+        run: |
+          printf 'LLM_MODEL=synthetic-test\n' > .env
+          bash install.sh wheels --neo4j
+          grep -qx 'LLM_MODEL=synthetic-test' .env
+          grep -qx 'MINT_NEO4J_UI=1' .env
+          test "$(stat -c %a .env)" = 600
+      - name: Install from internet
+        if: matrix.mode == 'online'
+        run: |
+          printf 'LLM_MODEL=synthetic-test\n' > .env
+          bash install.sh --neo4j
+          grep -qx 'LLM_MODEL=synthetic-test' .env
+          grep -qx 'MINT_NEO4J_UI=1' .env
+      - name: Stop, restart and repeat installation
+        env:
+          PIP_NO_INDEX: "1"
+        run: |
+          bash tools/neo4j_local.sh stop
+          bash tools/neo4j_local.sh start
+          cp .env "$RUNNER_TEMP/local-env-test"
+          if [ -d wheels ]; then
+            bash tools/neo4j_local.sh install wheels neo4j-offline
+          else
+            bash tools/neo4j_local.sh install neo4j-offline/wheels neo4j-offline
+          fi
+          .venv/bin/python - <<'PY'
+          from pathlib import Path
+          import os
+          from mint.config import _load_env_files
+          from mint.neo4j_graph_store import check, settings
+          _load_env_files()
+          check(settings())
+          old = (Path(os.environ["RUNNER_TEMP"]) / "local-env-test").read_text()
+          new = Path(".env").read_text()
+          for key in ("MINT_NEO4J_PASSWORD", "MINT_NEO4J_URI", "LLM_MODEL"):
+              assert next(line for line in old.splitlines() if line.startswith(key+"=")) == next(line for line in new.splitlines() if line.startswith(key+"="))
+          PY
+      - name: Stop local database
+        if: always()
+        run: bash tools/neo4j_local.sh stop

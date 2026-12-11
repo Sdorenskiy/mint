@@ -14,9 +14,11 @@ cd "$(dirname "$0")" || exit 1
 PY=${PYTHON:-python3}
 WHEELS=""
 CLEAN=""
+NEO4J=""
 for arg in "$@"; do
     case "$arg" in
         --clean) CLEAN=1 ;;
+        --neo4j) NEO4J=1 ;;
         *) WHEELS=$arg ;;
     esac
 done
@@ -119,6 +121,16 @@ if [ ! -f .env ]; then
     echo "Создан .env из образца — впишите адреса и ключ (docs/ru/INSTALL.md)."
 fi
 echo
+if [ -n "$NEO4J" ]; then
+    if [ -n "$WHEELS" ]; then
+        bash tools/neo4j_local.sh install "$WHEELS" neo4j-offline || exit 1
+    else
+        mkdir -p neo4j-offline/wheels || exit 1
+        .venv/bin/python -m pip download --only-binary=:all: -r requirements-neo4j.txt -d neo4j-offline/wheels || exit 1
+        .venv/bin/python tools/fetch_neo4j_bundle.py neo4j-offline || exit 1
+        bash tools/neo4j_local.sh install neo4j-offline/wheels neo4j-offline || exit 1
+    fi
+fi
 echo "Installed / установлено: $(.venv/bin/python -m pip list --disable-pip-version-check 2>/dev/null | tail -n +3 | wc -l | tr -d ' ') packages, .venv $(du -sh .venv 2>/dev/null | cut -f1)"
 echo
 .venv/bin/python check_install.py --no-llm

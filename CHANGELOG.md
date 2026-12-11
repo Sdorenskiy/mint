@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Optional automated local Neo4j installation on Linux: online and offline bundle preparation, checksum verification, configuration and restart.
+
 - Optional full-context A/B/C experiment: unchanged project bases with no references, text RAG, or graph-expanded text RAG plus G evidence. Explicit active reference scope, bounded packet, current catalog/claim/review/index validation before and after model calls, diagnostics and preservation through draft edits/export. No automatic requirements exclusion or default workflow changes.
 
 - Opt-in graph/text/hybrid retrieval experiment on identical active source sets: exact name/alias or explicit focus, bounded one-hop claims, expert rejection and current-source revision checks, separate exact graph proofs and indexed text evidence, baseline text query plus bounded graph neighbor expansion. No default RAG or generation changes.
