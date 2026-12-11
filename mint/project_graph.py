@@ -10,7 +10,8 @@ from hashlib import sha256
 from html import escape
 from math import cos, sin, pi
 
-from .draft_full_context import _call, _digest, _payload
+from .draft_full_context import ContextBudgetError, _call, _digest, _payload, full_context_budget
+from .template_draft import DraftError
 from .draft_target_analysis import _verify_originals
 
 _PHASES = {"current", "planned", "unknown"}
@@ -111,15 +112,57 @@ def graph_signature(prepared, roles):
                               sort_keys=True, ensure_ascii=False))
 
 
-def build_project_graph(cfg, prepared, roles):
-    _verify_originals(cfg, prepared)
+class GraphBuildError(ValueError):
+    """Only safe stage codes and numeric diagnostics; no raw response or filenames."""
+    def __init__(self, code, diagnostics):
+        super().__init__(code)
+        self.code = code
+        self.diagnostics = dict(diagnostics)
+
+
+def graph_extraction_payload(prepared, roles):
     payload = _payload(prepared, roles)
-    # The template is neither architectural evidence nor needed by the model.
     payload["template"] = ""
     payload.pop("sections", None)
-    answer, diagnostics = _call(cfg, "project_graph_extract", payload, int(cfg.max_tokens))
-    graph = parse_project_graph(answer, payload["documents"])
-    _verify_originals(cfg, prepared)
+    return payload
+
+
+def graph_extraction_budget(cfg, prepared, roles, output_tokens):
+    return full_context_budget(cfg, "project_graph_extract",
+                               graph_extraction_payload(prepared, roles), output_tokens)
+
+
+def build_project_graph(cfg, prepared, roles, *, output_tokens=None):
+    diagnostics = {"application_calls": 0, "request_sent": False, "response_chars": 0}
+    try:
+        _verify_originals(cfg, prepared)
+    except (DraftError, OSError, ValueError):
+        raise GraphBuildError("source_changed", diagnostics) from None
+    tokens = int(cfg.max_tokens if output_tokens is None else output_tokens)
+    try:
+        payload = graph_extraction_payload(prepared, roles)
+        diagnostics.update(graph_extraction_budget(cfg, prepared, roles, tokens))
+    except (ValueError, TypeError, KeyError):
+        raise GraphBuildError("invalid_input", diagnostics) from None
+    try:
+        answer, meta = _call(cfg, "project_graph_extract", payload, tokens, diagnostic=diagnostics)
+    except ContextBudgetError:
+        raise GraphBuildError("context_unknown" if not diagnostics.get("context_known") else "context_budget",
+                              diagnostics) from None
+    except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
+        raise GraphBuildError("response_truncated" if diagnostics.get("response_truncated") else "model_error",
+                              diagnostics) from None
+    diagnostics.update(meta)
+    try:
+        graph = parse_project_graph(answer, payload["documents"])
+    except (ValueError, TypeError, KeyError, RecursionError) as exc:
+        # Do not salvage arbitrary fragments or silently rewrite citations.
+        code = "invalid_json" if isinstance(exc, json.JSONDecodeError) else "invalid_schema"
+        raise GraphBuildError(code, diagnostics) from None
+    try:
+        _verify_originals(cfg, prepared)
+    except (DraftError, OSError, ValueError):
+        raise GraphBuildError("source_changed", diagnostics) from None
     return {"format": "mint-project-graph/1", "signature": graph_signature(prepared, roles),
             "source_hashes": dict(prepared["hashes"]), "roles": dict(roles),
             **graph, "diagnostics": diagnostics}
