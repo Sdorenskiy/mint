@@ -69,7 +69,12 @@ if [[ $ACTION == install ]]; then
     fi
     "$PY" tools/neo4j_local_config.py password
     if [[ ! -f "$BASE/password-initialized" ]]; then
-        [[ ! -d "$NEO/data/databases" ]] || fail "Existing database requires manual recovery; no password reset."
+        # The official tarball already contains empty data directories.
+        # Only initialize a pristine installation; never reset an existing store.
+        if [[ -d "$NEO/data" ]]; then
+            existing=$(find "$NEO/data" -mindepth 1 ! -type d -print -quit)
+            [[ -z "$existing" ]] || fail "Existing database requires manual recovery; no password reset."
+        fi
         "$NEO/bin/neo4j-admin" dbms set-initial-password "$(cat "$BASE/password")"
         touch "$BASE/password-initialized"
     fi
