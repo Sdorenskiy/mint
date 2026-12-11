@@ -13,7 +13,6 @@ from . import graph_retrieval as g
 from . import graph_catalog as catalog
 from . import graph_view as view
 from . import neo4j_graph_store as db
-from .draft_reference_context import _verified_sources, _excerpt
 
 DRAFT_GRAPH_MODES = ("text", "hybrid")
 MAX_DRAFT_GRAPH_QUERIES = 4
@@ -227,9 +226,14 @@ def validate_draft_graph_context(cfg,prepared,pack,*,target=None,functions=None,
     if not (pack["graph_rows"] or pack["text_rows"]):
         raise ValueError("No revision-matching graph or text evidence")
     snapshot=g._graph_load_snapshot(cfg) if pack["text_rows"] else None
-    verified=_verified_sources(cfg,snapshot,list(sources)) if snapshot is not None else {}
+    verified={}
+    if snapshot is not None:
+        from .draft_reference_context import _verified_sources
+        verified=_verified_sources(cfg,snapshot,list(sources))
     selected_hashes={d["name"]:d["hash"] for d in documents}
     verified={n:h for n,h in verified.items() if selected_hashes.get(n)==h}
+    if pack["text_rows"]:
+        from .draft_reference_context import _excerpt
     for row in pack["text_rows"]:
         canonical=_excerpt(snapshot,row["parent_id"],verified) if snapshot is not None else None
         if (canonical is None or row.get("channel") not in ("baseline","expansion")
