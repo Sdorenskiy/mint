@@ -84,7 +84,7 @@ occurs at save time. CLI output contains source names; keep it private.
 MintGraphCatalog points to an immutable MintGraphSelection (selected snapshot IDs and
 explicit alias mapping). A transaction and generation check prevent stale overwrites.
 Exact-name candidates share the existing identity key within a scope; claims and citations
-remain independent. No automatic corpus ingestion, fuzzy matching, homonym splitting,
+remain independent. No automatic corpus ingestion, fuzzy matching,
 homonym splitting or GraphRAG retrieval yet.
 No real documents in CI: the optional-neo4j workflow uses a disposable database
 and synthetic records; the normal unit suite needs neither driver nor server.
