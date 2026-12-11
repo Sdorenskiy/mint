@@ -262,6 +262,12 @@ def render_neo4j_catalog(cfg=None):
     if not st.checkbox(tr("Подтверждаю доверие к настроенной БД графа"), key=prefix+"_trust"):
         wrapper["data"] = {}
         return
+    if st.button(tr("Проверить подключение Neo4j"), key=prefix+"_check"):
+        try:
+            db.check(config)
+            st.success(tr("Подключение Neo4j доступно."))
+        except db.GraphStoreError:
+            st.error(tr("Neo4j недоступен. Проверьте настройки и драйвер."))
     if st.button(tr("Загрузить или обновить граф Neo4j"), key=prefix+"_load"):
         wrapper["data"] = {}
         try:
