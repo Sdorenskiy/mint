@@ -7,7 +7,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mint import graph_records as g, neo4j_graph_store as db, graph_catalog as catalog
+from mint import graph_records as g, neo4j_graph_store as db, graph_catalog as catalog, graph_view as view
 
 
 def fixture():
@@ -43,6 +43,11 @@ def rejects(fn):
 
 
 def unit():
+    assert view._view_nodes([{"id": "a", "resolved_id": "a", "name_key": "a", "claims": 2},
+                             {"id": "b", "resolved_id": "a", "name_key": "b", "claims": 1}]) == [
+        {"id": "a", "name": "a", "aliases": ["b"], "claims": 3}]
+    rejects(lambda: view.review_active_claim(None, "a", status="invalid", comment="",
+                                             expected_generation=1, expected_version=0, confirm=True))
     graph = fixture()
     a = g.graph_records("test", graph)
     assert a == g.graph_records("test", graph)
@@ -140,6 +145,32 @@ def catalog_live(cfg, a, b):
     assert selected["generation"] == 1
     assert catalog.read_graph_catalog(cfg) == selected
     assert next(c for c in selected["candidates"] if c["id"] == alias[0])["resolved_id"] == alias[1]
+    overview = view.read_active_graph(cfg, expected_generation=1)
+    assert len(overview["nodes"]) == 2 and len(overview["edges"]) == 2
+    assert {e["target"] for e in overview["edges"]} == {alias[1]}
+    assert {e["original_target"] for e in overview["edges"]} == set(alias)
+    assert next(n for n in overview["nodes"] if n["id"] == alias[1])["aliases"] == ["transit alias"]
+    focus = view.read_active_graph(cfg, focus=alias[1], expected_generation=1)
+    assert len(focus["claims"]) == 2 and len(focus["edges"]) == 2
+    with patch.object(view, "GRAPH_VIEW_LIMIT", 1):
+        limited = view.read_active_graph(cfg, focus=alias[1], expected_generation=1)
+        assert len(limited["edges"]) == 1 and limited["edges_limited"]
+    claim_id = a["assertions"][2]["id"]
+    detail = view.read_active_claim(cfg, claim_id, expected_generation=1)
+    assert detail["proofs"][0]["quote"] == fixture()["edges"][0]["evidence"][0]["quote"]
+    assert detail["proofs"][0]["source_sha256"] == "a"*64
+    assert detail["review"] == {"status": "pending", "comment": "", "version": 0}
+    rejects(lambda: view.review_active_claim(cfg, claim_id, status="confirmed", comment="",
+                                             expected_generation=1, expected_version=0))
+    review = view.review_active_claim(cfg, claim_id, status="confirmed", comment="checked",
+                                      expected_generation=1, expected_version=0, confirm=True)
+    assert review == {"status": "confirmed", "comment": "checked", "version": 1}
+    rejects(lambda: view.review_active_claim(cfg, claim_id, status="rejected", comment="stale",
+                                             expected_generation=1, expected_version=0, confirm=True))
+    saved = view.read_active_claim(cfg, claim_id, expected_generation=1)
+    assert saved["review"] == review and saved["claim"] == detail["claim"] and saved["proofs"] == detail["proofs"]
+    rejects(lambda: view.read_active_claim(cfg, b["assertions"][2]["id"], expected_generation=1))
+    rejects(lambda: view.read_active_graph(cfg, focus=alias[0], expected_generation=1))
     repeated = catalog.activate_graph_catalog(cfg, [extra, first], aliases=[alias],
                                               expected_generation=1, confirm=True)
     assert repeated == selected
@@ -153,6 +184,15 @@ def catalog_live(cfg, a, b):
     assert updated["generation"] == 2
     assert next(d for d in updated["documents"] if d["name"] == "design.md")["hash"] == "e"*64
     assert first not in updated["snapshot_ids"]
+    rejects(lambda: view.read_active_graph(cfg, expected_generation=1))
+    rejects(lambda: view.read_active_claim(cfg, claim_id, expected_generation=2))
+    rejects(lambda: view.review_active_claim(cfg, claim_id, status="rejected", comment="stale",
+                                             expected_generation=1, expected_version=1, confirm=True))
+    updated_view = view.read_active_graph(cfg, expected_generation=2)
+    assert claim_id not in {e["id"] for e in updated_view["edges"]}
+    revised_detail = view.read_active_claim(cfg, b["assertions"][2]["id"], expected_generation=2)
+    assert revised_detail["review"]["version"] == 0
+    assert revised_detail["proofs"][0]["source_sha256"] == "e"*64
     assert {s["id"] for s in catalog.list_graph_snapshots(cfg)["snapshots"]} == {first, revised, extra}
     with db._driver(cfg) as driver, driver.session(database=cfg.database) as session:
         assert session.run("""MATCH (:MintGraphCatalog {scope:$scope})-[:HAS_SELECTION]->(v:MintGraphSelection)
@@ -167,6 +207,7 @@ RETURN count(s) AS n""", id=updated["selection"]).single()["n"] == 2
     cleared = catalog.activate_graph_catalog(cfg, [], expected_generation=2, confirm=True)
     assert cleared["generation"] == 3 and cleared["snapshot_ids"] == []
     assert catalog.read_graph_catalog(cfg) == cleared
+    assert view.read_active_graph(cfg, expected_generation=3)["nodes"] == []
 
 
 def live():
