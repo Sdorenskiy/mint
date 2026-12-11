@@ -114,7 +114,7 @@ Expert review records (`MintGraphClaimReview`) store a pending/confirmed/rejecte
 decision and up to 500 characters of comment, scoped to the immutable selection
 and assertion. Explicit save uses both catalog generation and review version checks.
 Original claims, citations and topology are not rewritten or removed by a decision.
-Reviews are not proof of deployment. Rejected claims are excluded in the explicit graph search; reviews are not yet used by generation.
+Reviews are not proof of deployment. Rejected claims are excluded in explicit graph search and in the optional draft reference packet.
 Changing selection invalidates the old view; reselecting an identical immutable set
 can restore its existing reviews. Homonym splitting and correction of claim text are
 not provided; record a rejection/comment or save a revised extraction instead.
@@ -152,5 +152,54 @@ evidence to the LLM. Text query/expansion uses the configured embedding/reranker
 services as before. Search fails if catalog generation changes during retrieval;
 original hashes are rechecked. Results reflect search-time expert decisions;
 rerun after external reviews or source changes. No claims of retrieval quality
-until measured against a real-document benchmark. The ordinary chat, consultant
-and document generator are unchanged.
+until measured against a real-document benchmark. Ordinary chat and consultant are unchanged. The separate full-context drafting experiment can explicitly prepare a reference packet as described below.
+
+
+## Full-context drafting experiment A/B/C
+
+With both Neo4j enable flags set, use Document drafting → Full context experiment.
+Read complete project bases and template, confirm the target and selected functions
+and sections, then choose A (bases only), B (bases + text RAG), or C (bases + text
+RAG + graph evidence). The previous local graph and independent wiki reference
+settings remain available as a separate legacy mode; they cannot be mixed with B/C.
+
+B and C require the same explicit reference source selection (up to 30 active
+catalog documents outside the project bases). Trust and load the catalog, select
+the documents, prepare and inspect the evidence, then generate. C can optionally
+select a graph system explicitly. Neither B nor C automatically searches all
+of Wiki. A does not need an active Neo4j catalog or any retrieval.
+Without Neo4j UI enabled the previous full-context controls remain.
+
+B and C use the same target and up to three additional bounded target/function
+queries. All complete bases and template are unchanged. The graph can add G-ID
+claims and expand text retrieval by up to two neighbor queries per base query.
+Only graph claims whose entire proof set belongs to the approved reference
+sources are eligible. Global candidate name/alias identity is operator-managed;
+no extra source quotes may enter. Each channel has a 48 KiB budget: up to 16 graph
+claims and 18 indexed text excerpts. Original-query text is merged before
+graph-expanded text, with round-robin per query and parent-ID deduplication.
+If no valid evidence is found, generation with B/C is blocked; choose A or revise
+the reference selection. A C packet may contain only one successful channel;
+inspect diagnostics, do not treat an empty graph as a successful quality gain.
+
+The local packet retains exact G-ID proofs, W-ID indexed excerpts, selected
+document revisions, catalog generation, selection identity, review versions,
+query limits, counts and preparation time. Before and after generation or
+model edits, the original hashes, selected catalog, current claims/proofs and
+expert versions, and indexed text are validated without repeating retrieval.
+Imported drafts, applied edits and Word export use the same validation.
+A changed selected claim/review or generation blocks reuse; explicitly prepare
+a new packet and regenerate. This is a snapshot, not live synchronization;
+downloaded artifacts remain historical. No graph credentials are sent to the LLM;
+only the validated evidence and mode are included. Input/output budget still
+applies without silent truncation. The generation diagnostics include reference
+mode and counts, input estimate, model calls and elapsed time. Save each draft
+report separately for comparison.
+
+The generator/edit prompts distinguish full D-ID project bases from G/W
+reference evidence. A graph claim or an expert decision is not proof of
+deployment or grounds for new mandatory requirements. The independent
+bidirectional review still evaluates project bases only; the AS IS/TO BE
+assessment uses only D and W text evidence, not graph assertions as proof.
+No automatic requirement exclusion or change of the default V2/V3 workflows.
+Quality and latency on the target model and actual corpus are unmeasured.
