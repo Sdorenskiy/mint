@@ -43,6 +43,7 @@ try:
     res["titles"] = [str(m.value) for m in at.markdown if "mint-wordmark" in str(m.value)]
     res["theme"] = any("mint-theme-anchor" in str(m.value) for m in at.markdown)
     res["tabs"] = len(at.tabs)
+    res["tabs_ru"] = [str(t.label) for t in at.tabs]
     res["new_chat_empty"] = has_button(at, "chat_clear_btn")
     res["draft_default_v2"] = at.radio(key="draft_engine").value == "v2"
     res["draft_v2_disabled"] = (at.checkbox(key="draft_registry_only").value and at.button(key="wizard_materials_next").disabled
@@ -436,7 +437,8 @@ print(f"  Streamlit {ver}")
 # ошибки — одной строкой: на GitHub в аннотацию попадают только строки с «✗», и трассировка видна целиком
 check(not res["errors"], "страница и действия без исключений", " ⏎ ".join(res["errors"]).replace("\n", " ⏎ ")[-3000:])
 check(any("MINT" in t for t in res.get("titles", [])) and res.get("theme"), f"шапка MINT и стили на странице: {str(res.get('titles'))[:200]}")
-check(res.get("tabs") == 5, f"пять вкладок: {res.get('tabs')}")
+check(res.get("tabs") == 6 and "🕸 Граф систем" in res.get("tabs_ru", []),
+      f"шесть вкладок, включая граф без Neo4j: {res.get('tabs_ru')}")
 check(all(res.get(k) for k in ("draft_default_v2", "draft_v2_disabled", "draft_legacy_available", "draft_v3_available", "draft_v2_restored")),
       "V2 по умолчанию, запуск без данных запрещён, прежний режим доступен, переключение обратимо")
 check(all(res.get(k) for k in ("semantic_default", "semantic_topics", "v3_function_view", "atomic_full_scope", "atomic_category_view", "atomic_assertion_mode", "atomic_full_search", "atomic_table_search", "atomic_section_filter",
@@ -464,7 +466,8 @@ rows = [json.loads(x) for x in fb.read_text(encoding="utf-8").splitlines()] if f
 check([x.get("rating") for x in rows] == ["up", "comment"], f"оценка и комментарий записаны: {[x.get('rating') for x in rows]}")
 check(res.get("messages_after_clear") == 0, "«Новый чат» очищает историю")
 check(any("An intelligent RAG system" in t for t in res.get("titles_en", [])) and "📋 Document review" in res.get("tabs_en", [])
-      and "🧠 Consultant" in res.get("tabs_en", []) and "📝 Document drafting" in res.get("tabs_en", []),
+      and "🧠 Consultant" in res.get("tabs_en", []) and "📝 Document drafting" in res.get("tabs_en", [])
+      and "🕸 System graph" in res.get("tabs_en", []),
       "переключатель языка: интерфейс на английском", f"{str(res.get('titles_en'))[-200:]}, {res.get('tabs_en')}")
 check(str(res.get("answer_en", "")).startswith("Answer from the context"), f"чат на английском: {res.get('answer_en')!r}")
 k0, k1 = res.get("keys") or ("", "")
