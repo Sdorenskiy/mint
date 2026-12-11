@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from mint.config import _load_env_files
 from mint.neo4j_graph_store import check, initialize, settings, GraphStoreError
 
-BASE = Path(os.environ["MINT_LOCAL_NEO4J_HOME"])
+BASE = Path(os.environ.get("MINT_LOCAL_NEO4J_HOME", "."))
 ENV = ROOT / ".env"
 URI = "bolt://127.0.0.1:7687"
 KEYS = {"MINT_NEO4J_ENABLE": "1", "MINT_NEO4J_UI": "1",
@@ -43,6 +43,8 @@ def password():
 
 def ensure_compatible():
     _load_env_files()
+    if ENV.exists():
+        ENV.read_text(encoding="utf-8-sig")
     for key in ("MINT_NEO4J_URI", "MINT_NEO4J_USER", "MINT_NEO4J_DATABASE"):
         if os.environ.get(key) not in (None, "", KEYS[key]):
             raise ValueError("Existing external Neo4j configuration; refusing to overwrite")
