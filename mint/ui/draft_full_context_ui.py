@@ -96,37 +96,80 @@ def _choose_functions(catalogue, view, prepared):
     return functions, selected, valid
 
 
+def _step(number):
+    st.session_state["full_step"] = number
+
+
+def _navigate(step):
+    labels = (tr("1. Документы и шаблон"), tr("2. Что описать в задании"), tr("3. Черновик и экспорт в Word"))
+    for n, (column, label) in enumerate(zip(st.columns(3), labels), 1):
+        column.button(label, key=f"full_nav_{n}", type="primary" if n == step else "secondary",
+                      disabled=n > step, on_click=_step, args=(n,), use_container_width=True)
+
+
 def render_full_context(cfg):
     names, _ = list_kb_documents(cfg)
     state = st.session_state
-    with st.expander(tr("1. Документы и шаблон"), expanded=not state.get("full_prepared")):
+    saved = state.get("full_prepared")
+    step = state.get("full_step", 1) if saved else 1
+    if saved:
+        sig, prepared, sources, roles, filename, template = saved
+        if not set(sources).issubset(names) or sig != _key(_signature(cfg, sources), sha256(template).hexdigest()):
+            state.pop("full_prepared", None)
+            _step(1)
+            st.warning(tr("Откройте шаг 1 и прочитайте выбранные документы."))
+            step, saved = 1, None
+    _navigate(step)
+    # Keep input widgets across pages. Never copy buttons, uploads or consent flags.
+    if step != 2:
+        for key in list(state):
+            if key.startswith("full_") and key.endswith(("_target", "_scope", "_objective", "_participants",
+                    "_name", "_desc", "_include", "_sections", "_general", "_advanced",
+                    "_wiki", "_wiki_sources", "_reference_mode", "_use_graph")):
+                state[key] = state[key]
+    if step == 1:
+        if saved and "full_sources" not in state:
+            state["full_sources"] = sources
         st.caption(tr("Выберите утверждённые основания из базы знаний и загрузите файл Word."))
         sources = st.multiselect(tr("Документы-основания из вики"), names, key="full_sources")
         roles = _document_roles(cfg, sources)
         uploaded = st.file_uploader(tr("Шаблон Word (.docx)"), type=["docx"], key="full_template")
-        template = uploaded.getvalue() if uploaded is not None else b""
+        if uploaded is not None:
+            filename, template = uploaded.name, uploaded.getvalue()
+        elif saved:
+            st.text(tr("Шаблон: {name}", name=filename))
+        else:
+            filename, template = "", b""
         sig = _key(_signature(cfg, sources), sha256(template).hexdigest())
         prefix = "full_" + sig[:16]
-        if st.button(tr("Прочитать полные основания"), key=prefix + "_prepare", disabled=not sources or not template):
+        if st.button(tr("Далее — выбрать функции"), type="primary", key=prefix + "_prepare", disabled=not sources or not template):
             try:
                 with st.spinner(tr("Чтение оригиналов оснований")):
-                    prepared = prepare_full_context(cfg, sources, template)
-                state["full_prepared"] = sig, prepared
+                    if not saved or saved[0] != sig:
+                        prepared = prepare_full_context(cfg, sources, template)
+                state["full_prepared"] = sig, prepared, sources, roles, filename, template
+                _step(2)
                 st.rerun()
             except DraftError as exc:
                 st.error(str(exc))
             except (OSError, ValueError, RuntimeError):
                 st.error(tr("Не удалось обработать выборку."))
-    saved = state.get("full_prepared")
-    if not saved or saved[0] != sig:
-        if saved:
-            st.info(tr("Откройте шаг 1 и прочитайте выбранные документы."))
         return
-    prepared = saved[1]
-    st.text(tr("Шаблон: {name}", name=uploaded.name))
-    for name, role in roles.items():
-        st.text(name + " · " + _role_labels()[role])
-    prefix += "_" + _key(roles, prepared["revisions"])[:12]
+    if step == 3:
+        st.button(tr("Назад к выбору функций"), key="full_back_scope", on_click=_step, args=(2,))
+        st.caption(tr("Черновик требует экспертной проверки."))
+        if state.get("full_imported") is not None:
+            imported, key = state["full_imported"]
+            _render_working_draft(cfg, template, prepared, roles, imported, key, imported=True)
+        else:
+            run_sig, result = state["full_draft"]
+            _render_working_draft(cfg, template, prepared, roles, result, "full_result_" + run_sig)
+        return
+    with st.expander(tr("Проверить выбранные документы")):
+        st.text(tr("Шаблон: {name}", name=filename))
+        for name, role in roles.items():
+            st.text(name + " · " + _role_labels()[role])
+    prefix = "full_" + sig[:16] + "_" + _key(roles, prepared["revisions"])[:12]
     if st.checkbox(tr("Проверить ранее сохранённый черновик"), key=prefix + "_import_mode"):
         upload = st.file_uploader(tr("Локальный черновик mint_full_context_private.json"), type=["json"],
                                   key=prefix + "_draft_import")
@@ -145,63 +188,63 @@ def render_full_context(cfg):
             st.error(tr("Черновик не соответствует выбранным оригиналам, ролям или шаблону."))
             return
         st.caption(tr("Восстановлен локальный черновик. Генерация не выполнялась."))
-        _render_working_draft(cfg, template, prepared, roles, imported, prefix + "_imported", imported=True)
+        state["full_imported"] = imported, prefix + "_imported"
+        _step(3)
+        st.rerun()
         return
 
     model_sig = _key(sig, prepared["revisions"], roles, cfg.llm_model, cfg.llm_context_tokens, cfg.llm_context_known,
                      cfg.max_tokens, cfg.chars_per_token)
-    with st.expander(tr("2. Что описать в задании"), expanded=state.get("full_finished") != model_sig):
-        fields = {"target": tr("Для какой системы готовим задание?"), "objective": tr("Цель изменения"),
-                  "scope": tr("Границы работ"), "participants": tr("Участники взаимодействия")}
-        saved = state.get("full_catalogue")
-        known = saved and saved[0] == model_sig
-        if not known:
-            st.caption(tr("Укажите систему или оставьте поле пустым, чтобы MINT предложил её по основаниям."))
-        placeholder = st.empty()
-        if st.button(tr("Определить систему и функции по основаниям") if not known else tr("Заново определить функции"),
-                     key=prefix + "_discover"):
-            try:
-                current = {k: state.get(prefix + "_" + k, "") for k in fields}
-                previous = saved[1]["context"] if known else {}
-                if current["target"].strip() != previous.get("target", ""):
-                    for k in ("scope", "objective", "participants"):
-                        if current[k] == previous.get(k):
-                            current[k] = ""
-                with st.spinner(tr("Определение контекста")):
-                    result = propose_full_context(cfg, prepared, roles, current)
-                for k, value in result["context"].items():
-                    state[prefix + "_" + k] = value
-                state["full_catalogue"] = model_sig, result
-                state["full_finished"] = None
-            except DraftError as exc:
-                st.error(str(exc))
-            except (OSError, ValueError, RuntimeError):
-                st.error(tr("Не удалось обработать выборку."))
-        context = {"target": placeholder.text_input(fields["target"], key=prefix + "_target")}
-        saved = state.get("full_catalogue")
-        if not saved or saved[0] != model_sig:
-            return
-        catalogue = saved[1]
-        with st.popover(tr("Цель, границы работ и участники")):
-            for k in ("objective", "scope", "participants"):
-                context[k] = st.text_area(fields[k], key=prefix + "_" + k)
-        context = normalize_context(context)
-        if not context["target"] or context != catalogue["context"]:
-            st.warning(tr("Контекст или основания изменились. Повторите определение функций."))
-            return
-        view = prefix + "_" + _key(model_sig, context, catalogue["functions"])[:12]
-        st.subheader(tr("Какие функции описать для системы {target}?", target=context["target"]))
-        functions, selected, valid = _choose_functions(catalogue, view, prepared)
-        catalogue = {**catalogue, "functions": functions}
-        general = st.checkbox(tr("Включить общесистемные требования"), value=True, key=view + "_general")
-        options = {row["index"]: row["title"] for row in prepared["sections"]}
-        sections = st.multiselect(tr("Какие разделы шаблона заполнить?"), list(options),
-                                  format_func=options.get, key=view + "_sections")
-        blocked = [row["title"] for row in prepared["sections"]
-                   if row["index"] in sections and row["status"] not in {"empty", "instruction"}]
-        if blocked:
-            st.warning(tr("Защищённые разделы не заполняются: {titles}", titles="; ".join(blocked)))
-        advanced = st.checkbox(tr("Дополнительно: Вики, карта систем и лимит ответа"), key=view + "_advanced")
+    fields = {"target": tr("Для какой системы готовим задание?"), "objective": tr("Цель изменения"),
+              "scope": tr("Границы работ"), "participants": tr("Участники взаимодействия")}
+    saved = state.get("full_catalogue")
+    known = saved and saved[0] == model_sig
+    if not known:
+        st.caption(tr("Укажите систему или оставьте поле пустым, чтобы MINT предложил её по основаниям."))
+    placeholder = st.empty()
+    if st.button(tr("Определить систему и функции по основаниям") if not known else tr("Заново определить функции"),
+                 key=prefix + "_discover"):
+        try:
+            current = {k: state.get(prefix + "_" + k, "") for k in fields}
+            previous = saved[1]["context"] if known else {}
+            if current["target"].strip() != previous.get("target", ""):
+                for k in ("scope", "objective", "participants"):
+                    if current[k] == previous.get(k):
+                        current[k] = ""
+            with st.spinner(tr("Определение контекста")):
+                result = propose_full_context(cfg, prepared, roles, current)
+            for k, value in result["context"].items():
+                state[prefix + "_" + k] = value
+            state["full_catalogue"] = model_sig, result
+        except DraftError as exc:
+            st.error(str(exc))
+        except (OSError, ValueError, RuntimeError):
+            st.error(tr("Не удалось обработать выборку."))
+    context = {"target": placeholder.text_input(fields["target"], key=prefix + "_target")}
+    saved = state.get("full_catalogue")
+    if not saved or saved[0] != model_sig:
+        return
+    catalogue = saved[1]
+    with st.popover(tr("Цель, границы работ и участники")):
+        for k in ("objective", "scope", "participants"):
+            context[k] = st.text_area(fields[k], key=prefix + "_" + k)
+    context = normalize_context(context)
+    if not context["target"] or context != catalogue["context"]:
+        st.warning(tr("Контекст или основания изменились. Повторите определение функций."))
+        return
+    view = prefix + "_" + _key(model_sig, context, catalogue["functions"])[:12]
+    st.subheader(tr("Какие функции описать для системы {target}?", target=context["target"]))
+    functions, selected, valid = _choose_functions(catalogue, view, prepared)
+    catalogue = {**catalogue, "functions": functions}
+    general = st.checkbox(tr("Включить общесистемные требования"), value=True, key=view + "_general")
+    options = {row["index"]: row["title"] for row in prepared["sections"]}
+    sections = st.multiselect(tr("Какие разделы шаблона заполнить?"), list(options),
+                              format_func=options.get, key=view + "_sections")
+    blocked = [row["title"] for row in prepared["sections"]
+               if row["index"] in sections and row["status"] not in {"empty", "instruction"}]
+    if blocked:
+        st.warning(tr("Защищённые разделы не заполняются: {titles}", titles="; ".join(blocked)))
+    advanced = st.checkbox(tr("Дополнительно: Вики, карта систем и лимит ответа"), key=view + "_advanced")
 
     mode = "base"
     neo4j_pack, neo4j_ready = None, True
@@ -244,13 +287,14 @@ def render_full_context(cfg):
     ready = valid and sections and (selected or general) and reference_ready and neo4j_ready
     saved = state.get("full_draft")
     matches = saved and saved[0] == run_sig
-    if state.get("full_finished") == model_sig and not matches:
-        state["full_finished"] = None
-        st.rerun()
     if not ready:
         st.info(tr("Проверьте выбор функций, разделов и дополнительных источников на шаге 2."))
         return
     if matches:
+        if st.button(tr("Открыть готовый черновик"), key=view + "_resume", type="primary"):
+            state["full_imported"] = None
+            _step(3)
+            st.rerun()
         st.caption(tr("Повторная генерация заменит черновик и принятые правки после успешного ответа."))
     if st.button(tr("Сформировать черновик"), key=view + "_generate", type="secondary" if matches else "primary"):
         try:
@@ -261,19 +305,13 @@ def render_full_context(cfg):
             state["full_draft"] = run_sig, result
             state.pop("full_edit_session", None)
             state.pop("full_word_result", None)
-            state["full_finished"] = model_sig
+            state["full_imported"] = None
+            _step(3)
             st.rerun()
         except DraftError as exc:
             st.error(str(exc))
         except (OSError, ValueError, RuntimeError):
             st.error(tr("Не удалось обработать выборку."))
-    saved = st.session_state.get("full_draft")
-    if not saved or saved[0] != run_sig:
-        return
-    st.subheader(tr("3. Черновик и экспорт в Word"))
-    st.caption(tr("Черновик требует экспертной проверки."))
-    result = saved[1]
-    _render_working_draft(cfg, template, prepared, roles, result, view + "_" + run_sig[:12])
 
 
 def _render_working_draft(cfg, template, prepared, roles, original, view, *, imported=False):

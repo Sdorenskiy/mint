@@ -4,6 +4,10 @@ Generated from the tr() / N_() calls in the code and edited by hand. tests/test_
 string has a translation with the same {placeholders}."""
 
 EN = {
+    "Далее — выбрать функции": "Next — select functions",
+    "Проверить выбранные документы": "Review selected documents",
+    "Назад к выбору функций": "Back to function selection",
+    "Открыть готовый черновик": "Open existing draft",
     "Изменить": "Edit",
     "По документам-основаниям MINT предложил функций: {n}. Отметьте нужные для задания. Список не показывает, что уже реализовано.": "MINT suggested {n} functions from the source documents. Select those to describe. This does not indicate what is already implemented.",
     "Шаблон: {name}": "Template: {name}",
@@ -3733,7 +3737,6 @@ EN = {
     "Контекст или основания изменились. Повторите определение функций.": "Context or bases changed. Discover functions again.",
     "Полный контекст — эксперимент": "Full context — experiment",
     "Черновик требует экспертной проверки.": "The draft requires expert review.",
-    "Прочитать полные основания": "Read full bases",
     "Резерв ответа: {n} токенов. При обрыве увеличьте лимит в настройках модели.": "Output reserve: {n} tokens. If truncated, increase the output limit in model settings.",
     "Черновик полного контекста": "Full-context draft",
     "Скачать черновик полного контекста": "Download full-context draft",

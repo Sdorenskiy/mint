@@ -67,6 +67,10 @@ sources(["AR", "FT"])
 roles = {"FT": "need", "AR": "architecture"}
 assert [w.value for w in at.selectbox] == ["architecture", "need"]
 widget(at.button, "_prepare").click().run()
+assert len(at.get("file_uploader")) == 0 and at.session_state.full_step == 2
+at.button(key="full_nav_1").click().run()
+assert [w.value for w in at.selectbox] == ["architecture", "need"]
+widget(at.button, "_prepare").click().run()
 widget(at.button, "_discover").click().run()
 assert at.session_state.discovered == roles
 widget(at.multiselect, "_sections").set_value([3]).run()
@@ -85,15 +89,22 @@ result = at.session_state.full_draft[1]
 assert result["roles"] == roles and result["selected"] == ["C1", "U1"]
 assert result["functions"]["C1"]["refs"] == []
 assert result["functions"]["U1"]["origin"] == "user"
+assert at.session_state.full_step == 3 and not any(w.key.endswith("_sections") and "_word_" not in w.key for w in at.multiselect)
+at.button(key="full_back_scope").click().run()
+assert widget(at.text_input, "_C1_name").value == "Receive packages"
+assert widget(at.multiselect, "_sections").value == [2]
 at.session_state.fail = True
 widget(at.button, "_generate").click().run()
 assert at.error and at.session_state.full_edit_session["draft"]["roles"] == roles
+widget(at.button, "_resume").click().run()
 assert any("Saved output" in w.value for w in at.text_area)
+at.button(key="full_nav_2").click().run()
 at.session_state.project_graph_result = {"signature": "same", "nodes": [{"id": "x", "name": "Other"}]}
 widget(at.checkbox, "_advanced").check().run()
 widget(at.checkbox, "_use_graph").check().run()
 assert at.selectbox[-1].value is None
 assert not any((w.key or "").endswith("_generate") for w in at.button)
+at.button(key="full_nav_1").click().run()
 at.selectbox[0].set_value("mixed").run()
 assert not at.exception and not any("Saved output" in w.value for w in at.text_area)
 print("Document steps passed")
