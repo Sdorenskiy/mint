@@ -93,7 +93,7 @@ def full_context_budget(cfg, stage, payload, output_tokens):
             "user_chars": len(content)}
 
 
-def _call(cfg, stage, payload, output_tokens, *, diagnostic=None):
+def _call(cfg, stage, payload, output_tokens, *, diagnostic=None, trace=None):
     system = render(stage)
     content = json.dumps(payload, ensure_ascii=False)
     budget = full_context_budget(cfg, stage, payload, output_tokens)
@@ -104,6 +104,9 @@ def _call(cfg, stage, payload, output_tokens, *, diagnostic=None):
         raise ContextBudgetError(tr("Для полного контекста укажите известный размер окна модели."))
     if output_tokens <= 0 or estimated + output_tokens > context_limit:
         raise ContextBudgetError(tr("Полный контекст с резервом ответа не помещается в окно модели. Запрос не отправлен."))
+    if trace is not None:
+        trace.append({"stage": stage, "model": str(cfg.llm_model), "temperature": 0,
+                      "max_tokens": output_tokens, "system": system, "user": content})
     started = time.perf_counter()
     if diagnostic is not None:
         diagnostic.update(request_sent=True, application_calls=1)
@@ -140,14 +143,14 @@ def _signature(prepared, roles):
                               sort_keys=True, ensure_ascii=False))
 
 
-def propose_full_context(cfg, prepared, roles, current=None):
+def propose_full_context(cfg, prepared, roles, current=None, *, trace=None):
     """Propose context and a single function catalogue from unfiltered documents."""
     _verify_originals(cfg, prepared)
     payload = _payload(prepared, roles)
     current = normalize_context(current or {})
     payload["current"] = current
     answer, diagnostics = _call(cfg, "draft_full_context_discover", payload,
-                                int(cfg.max_tokens))
+                                int(cfg.max_tokens), **({"trace": trace} if trace is not None else {}))
     try:
         raw = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", answer.strip(), flags=re.I))
         proposed = normalize_context(raw["context"])
@@ -164,7 +167,7 @@ def propose_full_context(cfg, prepared, roles, current=None):
 
 
 def generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections, *, general=False,
-                          project_graph=None, graph_focus=None, reference_context=None, neo4j_context=None):
+                          project_graph=None, graph_focus=None, reference_context=None, neo4j_context=None, trace=None):
     """Generate a Markdown draft for explicitly selected sections, not a Word edit."""
     _verify_originals(cfg, prepared)
     context = confirm_context(context)
@@ -206,7 +209,8 @@ def generate_full_context(cfg, prepared, roles, catalogue, context, selected, se
         neo4j = validate_draft_graph_context(cfg, prepared, neo4j_context, target=context["target"],
                                             functions=[functions[f]["name"] for f in selected])
         payload["neo4j_context"] = draft_graph_wire(neo4j)
-    answer, diagnostics = _call(cfg, "draft_full_context_generate", payload, int(cfg.max_tokens))
+    answer, diagnostics = _call(cfg, "draft_full_context_generate", payload, int(cfg.max_tokens),
+                                **({"trace": trace} if trace is not None else {}))
     if neo4j is not None:
         validate_draft_graph_context(cfg, prepared, neo4j)
         diagnostics.update(reference_mode=neo4j["mode"], graph_rows=len(neo4j["graph_rows"]),
