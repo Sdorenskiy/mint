@@ -8,6 +8,7 @@ import streamlit as st
 from ..config import extra_body
 from ..draft_full_context import prepare_full_context, propose_full_context, generate_full_context
 from ..document_context import normalize_context
+from ..draft_direct_experiment import direct_draft, review_direct_draft
 from ..draft_full_review import validate_draft
 from ..draft_working_rows import pack_review, unpack_review
 from ..draft_change_analysis import validate_change_analysis
@@ -145,6 +146,44 @@ def _document_settings(cfg, server_window):
     return tuple(replace(base, max_tokens=n) for n in (discovery, generation, chat))
 
 
+def _render_direct(cfg, prepared, roles, prefix, method, capture):
+    state = st.session_state
+    st.caption(tr("Полные основания без поиска и предварительного определения функций. Укажите целевую систему вручную."))
+    target = st.text_input(tr("Для какой системы готовим задание?"), key=prefix+"_direct_target", max_chars=180)
+    options = {r["index"]: r["title"] for r in prepared["sections"] if r["status"] in {"empty", "instruction"}}
+    sections = st.multiselect(tr("Какие разделы шаблона заполнить?"), list(options), format_func=options.get,
+                              key=prefix+"_direct_sections")
+    st.caption(tr("Окно документа: {window} · Лимит черновика: {output} токенов",
+                  window=cfg.llm_context_tokens, output=cfg.max_tokens))
+    identity = _key(prefix, cfg.llm_base, cfg.llm_model, cfg.max_tokens, cfg.llm_context_tokens,
+                    cfg.llm_extra_body, cfg.llm_no_reasoning, target, sections, method)
+    if st.button(tr("Сформировать черновик"), key=prefix+"_direct_generate", type="primary",
+                 disabled=not (target.strip() and sections and cfg.llm_context_known)):
+        trace = [] if capture else None
+        try:
+            with st.spinner(tr("Формирование черновика")):
+                initial = direct_draft(cfg, prepared, roles, target, sections, trace=trace)
+        except (DraftError, OSError, ValueError, RuntimeError):
+            st.error(tr("Не удалось обработать выборку."))
+            return
+        result = initial
+        if method == "A3":
+            try:
+                with st.spinner(tr("Повторная сверка черновика с полными основаниями")):
+                    result = review_direct_draft(cfg, prepared, roles, initial, trace=trace)
+            except (DraftError, OSError, ValueError, RuntimeError):
+                # Never relabel an uncorrected draft as A3.
+                result = {**initial, "diagnostics": {**initial["diagnostics"], "repair_failed": True}}
+        state["full_draft"] = identity, result
+        state["full_input_trace"] = (identity, trace) if trace is not None else None
+        state["full_direct_initial"] = (identity, initial) if method == "A3" else None
+        state.pop("full_edit_session", None)
+        state.pop("full_word_result", None)
+        state["full_imported"] = None
+        _step(3)
+        st.rerun()
+
+
 def render_full_context(cfg, *, server_window=None):
     names, _ = list_kb_documents(cfg)
     state = st.session_state
@@ -164,7 +203,8 @@ def render_full_context(cfg, *, server_window=None):
         for key in list(state):
             if saved and key.startswith("full_" + sig[:16] + "_") and key.endswith(("_target", "_scope", "_objective", "_participants",
                     "_name", "_desc", "_include", "_sections", "_general", "_advanced",
-                    "_wiki", "_wiki_sources", "_reference_mode", "_use_graph")):
+                    "_wiki", "_wiki_sources", "_reference_mode", "_use_graph", "_direct_mode",
+                    "_direct_target", "_direct_sections", "_capture_input")):
                 state[key] = state[key]
     if step == 1:
         if saved and "full_sources" not in state:
@@ -232,6 +272,22 @@ def render_full_context(cfg, *, server_window=None):
         st.rerun()
         return
 
+    methods = {"A1": tr("A1 — текущая генерация с выбором функций"),
+               "A2": tr("A2 — прямой запрос без перечня функций"),
+               "A3": tr("A3 — прямой запрос и повторная сверка")}
+    method = st.radio(tr("Способ генерации полного контекста"), list(methods), format_func=methods.get,
+                      key=prefix+"_direct_mode")
+    capture = st.checkbox(tr("Сохранить точные входные сообщения LLM для приватной выгрузки"),
+                          key=prefix+"_capture_input")
+    if capture:
+        st.caption(tr("Трасса содержит полные тексты оснований, хранится только в сеансе и не входит в обычный отчёт."))
+    else:
+        state.pop("full_discovery_trace", None)
+        state.pop("full_input_trace", None)
+    if method != "A1":
+        _render_direct(generation_cfg, prepared, roles, prefix, method, capture)
+        return
+
     model_sig = _key(sig, prepared["revisions"], roles, cfg.llm_base, cfg.llm_model)
     fields = {"target": tr("Для какой системы готовим задание?"), "objective": tr("Цель изменения"),
               "scope": tr("Границы работ"), "participants": tr("Участники взаимодействия")}
@@ -250,7 +306,10 @@ def render_full_context(cfg, *, server_window=None):
                     if current[k] == previous.get(k):
                         current[k] = ""
             with st.spinner(tr("Определение контекста")):
-                result = propose_full_context(discovery_cfg, prepared, roles, current)
+                trace = [] if capture else None
+                result = propose_full_context(discovery_cfg, prepared, roles, current,
+                                              **({"trace": trace} if capture else {}))
+            state["full_discovery_trace"] = (model_sig, trace) if capture else None
             for k, value in result["context"].items():
                 state[prefix + "_" + k] = value
             state["full_catalogue"] = model_sig, result
@@ -338,10 +397,15 @@ def render_full_context(cfg, *, server_window=None):
     if st.button(tr("Сформировать черновик"), key=view + "_generate", type="secondary" if matches else "primary",
                  disabled=not generation_cfg.llm_context_known):
         try:
+            saved_trace = state.get("full_discovery_trace")
+            trace = (list(saved_trace[1]) if saved_trace and saved_trace[0] == model_sig else []) if capture else None
             with st.spinner(tr("Формирование черновика")):
                 result = generate_full_context(generation_cfg, prepared, roles, catalogue, context, selected, sections,
                                                general=general, project_graph=active_graph, graph_focus=graph_focus,
-                                               reference_context=reference_pack, neo4j_context=neo4j_pack)
+                                               reference_context=reference_pack, neo4j_context=neo4j_pack,
+                                               **({"trace": trace} if capture else {}))
+            state["full_input_trace"] = (run_sig, trace) if capture else None
+            state.pop("full_direct_initial", None)
             state["full_draft"] = run_sig, result
             state.pop("full_edit_session", None)
             state.pop("full_word_result", None)
@@ -355,6 +419,11 @@ def render_full_context(cfg, *, server_window=None):
 
 
 def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, view, *, imported=False):
+    diag = original.get("diagnostics", {})
+    if diag.get("experiment"):
+        st.caption(tr("Эксперимент: {method}", method=diag["experiment"]))
+    if diag.get("repair_failed"):
+        st.warning(tr("Повторная сверка не завершилась. Показан исходный A2, а не A3."))
     result = render_editor(cfg, prepared, roles, original, view, chat_cfg=chat_cfg)
     render_word_export(cfg, template, prepared, roles, result, view)
     with st.expander(tr("Выгрузки и диагностика")):
@@ -367,6 +436,21 @@ def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, vi
                 st.warning(tr("Использовано не менее 90% лимита ответа. Проверьте полноту черновика."))
             st.json(diag, expanded=False)
         st.caption(tr("Локальная выгрузка содержит исходные тексты. Не передавайте её за пределы контура."))
+        if not imported:
+            trace = st.session_state.get("full_input_trace")
+            if trace and view == "full_result_" + trace[0]:
+                st.caption(tr("Вход на уровне MINT, без HTTP-заголовков и ключей. Не включает внутренние преобразования шлюза или последующий чат."))
+                st.download_button(tr("Скачать точные сообщения LLM (приватно)"),
+                                   json.dumps({"format": "mint-draft-input/1", "requests": trace[1]},
+                                              ensure_ascii=False, indent=2),
+                                   file_name="mint_draft_input_private.json", mime="application/json",
+                                   key=view+"_input")
+            initial = st.session_state.get("full_direct_initial")
+            if initial and view == "full_result_" + initial[0]:
+                st.download_button(tr("Скачать исходный A2 для сравнения с A3"),
+                                   json.dumps(initial[1], ensure_ascii=False, indent=2),
+                                   file_name="mint_a2_before_review_private.json", mime="application/json",
+                                   key=view+"_a2")
         st.download_button(tr("Скачать черновик полного контекста"), result["markdown"],
                            file_name="mint_full_context_draft.md", mime="text/markdown", key=view + "_md")
         st.download_button(tr("Скачать отчёт полного контекста"),
