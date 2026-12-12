@@ -174,6 +174,11 @@ def _render_direct(cfg, prepared, roles, prefix, method, capture):
             except (DraftError, OSError, ValueError, RuntimeError):
                 # Never relabel an uncorrected draft as A3.
                 result = {**initial, "diagnostics": {**initial["diagnostics"], "repair_failed": True}}
+        try:
+            validate_draft(cfg, prepared, roles, result)
+        except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
+            st.error(tr("Черновик не соответствует выбранным оригиналам, ролям или шаблону."))
+            return
         state["full_draft"] = identity, result
         state["full_input_trace"] = (identity, trace) if trace is not None else None
         state["full_direct_initial"] = (identity, initial) if method == "A3" else None
