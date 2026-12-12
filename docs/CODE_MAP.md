@@ -2,6 +2,8 @@
 
 > Назначение: быстро найти место изменения и соответствующие тесты. Это краткая карта, а не полный call graph и не спецификация реализации.
 >
+> Подготовка документа по полному контексту (проверенная база `0942bdb268ce`): `ui/draft_full_context_ui.py` — документы и роли по редакции источника в сеансе, выбор и правка функций, черновик. Правки функций передаются с `origin=user` и пустым `refs` как границы задания. Вики и граф включаются отдельно. `ui/draft_full_edit_ui.py` — сворачиваемая рабочая таблица. `tests/test_document_steps.py` проверяет роли, смену шаблона, состав, отказ генерации и выбор узла графа через Streamlit AppTest.
+>
 > Лаборатория графов (проверенная база `3d6707167022`): `mint/graph_experiments.py` — отдельное сравнение A (штатный), B (полный текст с номерами строк), C (`LLMEntityRelationExtractor`, Neo4j GraphRAG Python), D (LangExtract, точные spans), общий шлюз и лимит вызовов, структурная проверка, отдельные кандидаты и приватная выгрузка; `ui/graph_experiments_ui.py` — запуск и сравнение на одном документе. Экспериментальные пакеты только онлайн, `requirements-graph-lab.txt`, без записи в Neo4j и штатные карты. Тест `test_graph_experiments.py`; CI `optional-graph-lab` с реальными библиотеками и заглушкой LLM.
 >
 > Самостоятельный граф (проверенная база `d64828fea038`): `ui/graph_operator_ui.py` — отдельная вкладка, `draft_full_context.prepare_graph_sources` — чтение без Word, `project_graph.GraphBuildError` и `full_context_budget` — безопасные коды/счётчики, `ui/project_graph_ui` — отдельный бюджет ответа и диагностика. `update.sh --neo4j` передаёт опцию установки и путь к архивам. Тесты `test_project_graph.py`, `test_graph_catalog_ui.py`, CI `neo4j-local-install`.
