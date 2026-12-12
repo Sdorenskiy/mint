@@ -10,7 +10,6 @@ def render_working_rows(markdown, decisions, prefix, *, cfg=None, prepared=None,
     rows = working_rows(markdown)
     if not rows:
         return decisions, None, draft
-    st.subheader(tr("Рабочая таблица требований"))
     st.caption(tr("Строки — фрагменты текущего черновика, а не повторно извлечённые требования. Решения сохраняются для неизменённых фрагментов; таблицы показаны целиком. Статус не заменяет экспертную проверку."))
     labels = {"pending": tr("Не рассмотрено"), "accepted": tr("Согласовано в черновике"),
               "clarify": tr("Нужно уточнение")}

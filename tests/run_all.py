@@ -12,6 +12,7 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 SUITES = [
+    ("MINT: шаги подготовки документа", ["test_document_steps.py"]),
     ("MINT: лаборатория графов A/B/C/D", ["test_graph_experiments.py"]),
     ("MINT: модель графа Neo4j и настройки", ["test_neo4j_graph_store.py"]),
     ("MINT: интерфейс каталога Neo4j", ["test_graph_catalog_ui.py"]),
