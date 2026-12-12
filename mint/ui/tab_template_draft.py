@@ -21,7 +21,7 @@ from .draft_full_context_ui import render_full_context
 from .draft_progress_ui import render_progress
 
 
-def render_template_draft_tab(cfg, glossary):
+def render_template_draft_tab(cfg, glossary, *, server_window=None):
     with st.expander(tr("Расширенные настройки")):
         engines = {"v2": tr("V2 — экспериментальный"), "legacy": tr("Прежний генератор (временно)"),
                    "v3_sample": tr("V3 — эксперимент извлечения фактов"),
@@ -42,7 +42,7 @@ def render_template_draft_tab(cfg, glossary):
         render_atomic_sample(cfg)
         return
     if engine == "full_context":
-        render_full_context(cfg)
+        render_full_context(cfg, server_window=server_window)
         return
     if registry_only:
         render_draft_wizard(cfg, expert=expert, reset_cache=reset_extract_cache)

@@ -172,6 +172,32 @@ def scenario():
             rejected(lambda: full.prepare_full_context(cfg, ["needs.md", "missing.md"], template))
 
 
+def gateway_usage():
+    from mint.config import Settings
+    cfg = Settings(llm_model="mock", llm_url="https://test.invalid/v1", llm_context_tokens=200000,
+                   llm_context_known=True, max_tokens=16000, llm_timeout=300)
+    payload = {"documents": [{"markdown": "Example"}], "template": "Test"}
+    answer = {"choices": [{"message": {"content": "Done"}, "finish_reason": "stop"}],
+              "usage": {"prompt_tokens": 1500, "completion_tokens": 42,
+                        "completion_tokens_details": {"reasoning_tokens": 10}, "private": "ignore"}}
+    def call():
+        return full._call(cfg, "draft_full_context_generate", payload, cfg.max_tokens)
+    with patch("mint.services.requests.post") as post:
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = answer
+        _, diag = call()
+        assert post.call_args.kwargs["timeout"] == 300
+        assert json.loads(post.call_args.kwargs["data"])["max_tokens"] == 16000
+        assert diag["finish_reason"] == "stop" and diag["prompt_tokens"] == 1500
+        assert diag["completion_tokens"] == 42 and diag["reasoning_tokens"] == 10
+        assert "private" not in diag
+        del answer["usage"]
+        assert "completion_tokens" not in call()[1]
+        answer["choices"][0]["finish_reason"] = "length"
+        rejected(call)
+
+
 if __name__ == "__main__":
+    gateway_usage()
     scenario()
     print("Full-context baseline checks passed")
