@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Optional full-context A2/A3 experiments: direct drafting without function discovery, then one review/revision against the same full sources. Preserve the initial A2; opt-in private application-level input message export for A1/A2/A3. Existing A1 and retrieval paths unchanged.
+
 - Optional A/B/C/D graph extraction lab on one document: direct LLM, Neo4j GraphRAG and LangExtract through the same gateway; candidate-only results, comparison and private export. Experimental dependencies are online-only and optional.
 
 - Standalone graph workspace without Word, independent output budget and redacted diagnostics; optional Neo4j via update.sh.
