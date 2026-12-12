@@ -240,6 +240,12 @@ no internet access); the layout is automatic — refine the diagram in draw.io o
 
 ## Document drafting
 
+Full context opens by default. Select the sources and template, confirm functions and sections, then review the draft and export Word. Discovery and generation send the complete parsed sources to the selected gateway. Verify that the gateway is appropriate for these documents.
+
+Document settings apply to the current model and session. The proposed window is 200,000 tokens, capped at the server limit when reported. If prompted, check the window with the gateway administrator before confirming. Discovery, draft and document chat reserve 4,000, 16,000 and 8,000 output tokens respectively. Each attempt has a 300-second timeout. Step three shows gateway counters under Downloads and diagnostics when available.
+
+**Other modes** are available in advanced settings.
+
 Select source documents from the wiki and upload a DOCX. **Template with instructions** fills identified locations in a copy while keeping its structure and fixed text. **Completed example** creates a new Word document using the example’s headings and simple table structure. The selected source documents supply the content.
 
 MINT fills existing cells and can add rows to a simple table with a fillable row. Complex cases may need manual insertion. The Word draft marks missing details, conflicts and issues found against retrieved norms. The tab lists extracted requirements, their evidence and transfer status. The result does not certify exhaustive extraction or compliance with the entire wiki.

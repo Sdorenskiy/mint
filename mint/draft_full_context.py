@@ -19,7 +19,7 @@ from .draft_v3_functions import _parse_functions
 from .i18n import tr
 from .parsing import document_to_markdown
 from .prompts import render
-from .services import TRUNCATED_MARKERS, ask_llm
+from .services import TRUNCATED_MARKERS, ask_llm, capture_usage
 from .template_draft import DraftError
 from .version import MINT_VERSION
 
@@ -108,18 +108,22 @@ def _call(cfg, stage, payload, output_tokens, *, diagnostic=None):
     if diagnostic is not None:
         diagnostic.update(request_sent=True, application_calls=1)
     try:
-        answer = ask_llm(system, content, cfg, temperature=0, max_tokens=output_tokens)
+        with capture_usage() as usage:
+            answer = ask_llm(system, content, cfg, temperature=0, max_tokens=output_tokens)
     finally:
         elapsed = round(time.perf_counter() - started, 3)
         if diagnostic is not None:
             diagnostic["seconds"] = elapsed
+            diagnostic.update(usage)
     if diagnostic is not None:
         diagnostic.update(response_chars=len(answer) if isinstance(answer, str) else 0,
                           response_truncated=isinstance(answer, str) and any(m in answer for m in TRUNCATED_MARKERS))
+    if usage.get("finish_reason") == "length":
+        raise DraftError(tr("Шлюз сообщил об обрыве по лимиту ответа ({n} токенов запрошено). Увеличьте лимит этапа или сократите объём задания.", n=output_tokens))
     if (not isinstance(answer, str) or not answer.strip() or answer.lstrip().startswith("❌")
             or any(marker in answer for marker in TRUNCATED_MARKERS)):
         raise DraftError(tr("Модель не вернула полный ответ. Проверьте шлюз и лимит ответа."))
-    return answer, {"application_calls": 1, "seconds": elapsed,
+    return answer, {**usage, "application_calls": 1, "seconds": elapsed,
                     "source_count": len(payload["documents"]),
                     "source_chars": sum(len(d["markdown"]) for d in payload["documents"]),
                     "template_chars": len(payload["template"]),
@@ -143,7 +147,7 @@ def propose_full_context(cfg, prepared, roles, current=None):
     current = normalize_context(current or {})
     payload["current"] = current
     answer, diagnostics = _call(cfg, "draft_full_context_discover", payload,
-                                min(3800, int(cfg.max_tokens)))
+                                int(cfg.max_tokens))
     try:
         raw = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", answer.strip(), flags=re.I))
         proposed = normalize_context(raw["context"])

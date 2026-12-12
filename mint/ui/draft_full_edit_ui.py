@@ -12,7 +12,7 @@ from ..i18n import tr
 from ..template_draft import DraftError
 
 
-def render_editor(cfg, prepared, roles, draft, key):
+def render_editor(cfg, prepared, roles, draft, key, *, chat_cfg):
     signature = key + _digest(json.dumps(draft, sort_keys=True, ensure_ascii=False))
     saved = st.session_state.get("full_edit_session")
     if not saved or saved["signature"] != signature:
@@ -34,14 +34,14 @@ def render_editor(cfg, prepared, roles, draft, key):
     instruction = st.text_area(tr("Вопрос или команда на изменение"), key=prefix + "_instruction")
     scoped = row is not None and st.checkbox(tr("Ограничить правки выбранным фрагментом"),
                                              value=True, key=prefix + "_row_scope_" + row["id"])
-    if st.button(tr("Отправить запрос"), key=prefix + "_ask", disabled=not instruction.strip()):
+    if st.button(tr("Отправить запрос"), key=prefix + "_ask", disabled=not instruction.strip() or not chat_cfg.llm_context_known):
         saved["proposal"] = None
         try:
             with st.spinner(tr("Подготовка правок")):
                 request = instruction
                 if scoped:
                     request = (instruction + "\n\n" + tr("Выбранный фрагмент черновика:") + "\n" + row["text"])
-                proposal = propose_edit(cfg, prepared, roles, current, request)
+                proposal = propose_edit(chat_cfg, prepared, roles, current, request)
                 if scoped and proposal["edits"]:
                     # Validate exact global edit anchors and restrict their original offsets.
                     for item in proposal["edits"]:

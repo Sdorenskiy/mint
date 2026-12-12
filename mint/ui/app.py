@@ -104,7 +104,7 @@ def main():
         render_review_tab(cfg, gl)
 
     with tab_draft:
-        render_template_draft_tab(cfg, gl)
+        render_template_draft_tab(cfg, gl, server_window=(server.get("llm_context") or {}).get(cfg.llm_model))
 
     if mcp_tab_enabled:
         with extra_tabs[0]:

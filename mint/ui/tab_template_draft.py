@@ -21,27 +21,28 @@ from .draft_full_context_ui import render_full_context
 from .draft_progress_ui import render_progress
 
 
-def render_template_draft_tab(cfg, glossary):
+def render_template_draft_tab(cfg, glossary, *, server_window=None):
     with st.expander(tr("Расширенные настройки")):
         engines = {"v2": tr("V2 — экспериментальный"), "legacy": tr("Прежний генератор (временно)"),
                    "v3_sample": tr("V3 — эксперимент извлечения фактов"),
                    "full_context": tr("Полный контекст — эксперимент")}
         engine = st.radio(tr("Режим формирования"), list(engines), horizontal=True,
-                          key="draft_engine", format_func=engines.__getitem__)
+                          index=list(engines).index("full_context"), key="draft_engine", format_func=engines.__getitem__)
         pilot = engine == "v2"
         registry_only = pilot and st.checkbox(tr("Сначала проверить реестр требований (без Word)"),
                                               value=True, key="draft_registry_only")
-        reset_extract_cache = st.checkbox(tr("Повторно разобрать основания (не использовать сохранённые результаты)"),
-                                         value=False, key="draft_reset_extract")
-        if "target_expert_review" not in st.session_state:
-            st.session_state["target_expert_review"] = True
-        expert = st.checkbox(tr("Согласование требований перед декомпозицией"),
-                             key="target_expert_review", disabled=not registry_only)
+        if engine != "full_context":
+            reset_extract_cache = st.checkbox(tr("Повторно разобрать основания (не использовать сохранённые результаты)"),
+                                             value=False, key="draft_reset_extract")
+            if "target_expert_review" not in st.session_state:
+                st.session_state["target_expert_review"] = True
+            expert = st.checkbox(tr("Согласование требований перед декомпозицией"),
+                                 key="target_expert_review", disabled=not registry_only)
     if engine == "v3_sample":
         render_atomic_sample(cfg)
         return
     if engine == "full_context":
-        render_full_context(cfg)
+        render_full_context(cfg, server_window=server_window)
         return
     if registry_only:
         render_draft_wizard(cfg, expert=expert, reset_cache=reset_extract_cache)

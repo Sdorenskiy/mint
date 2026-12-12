@@ -554,6 +554,36 @@ def rate_limit_stats():
 # Что спросили и что модель ответила, слово в слово, — для разбора спорных мест: видно, что написала модель, до того
 # как MINT разобрал ответ на замечания. Пишется только внутри record_answers (аудит, перепроверка, сверка с
 # эталоном); контекст копируется в потоки parallel_map, так что параллельные запросы попадают в тот же список.
+_USAGE = contextvars.ContextVar("mint_call_usage", default=None)
+
+
+@contextmanager
+def capture_usage():
+    """Request-local counters only, without gateway content or arbitrary metadata."""
+    values = {}
+    token = _USAGE.set(values)
+    try:
+        yield values
+    finally:
+        _USAGE.reset(token)
+
+
+def _collect_usage(usage, finish):
+    values = _USAGE.get()
+    if values is None:
+        return
+    if isinstance(finish, str) and finish in ("stop", "length", "content_filter", "tool_calls", "function_call"):
+        values["finish_reason"] = finish
+    if not isinstance(usage, dict):
+        return
+    details = usage.get("completion_tokens_details")
+    for key, value in (("prompt_tokens", usage.get("prompt_tokens")),
+                       ("completion_tokens", usage.get("completion_tokens")),
+                       ("reasoning_tokens", details.get("reasoning_tokens") if isinstance(details, dict) else None)):
+        if type(value) is int and value >= 0:
+            values[key] = value
+
+
 _RAW = contextvars.ContextVar("mint_raw_answers", default=None)
 _RAW_LABEL = contextvars.ContextVar("mint_raw_label", default="")
 
@@ -717,6 +747,7 @@ def _ask_llm(system_prompt, user_content, cfg, model=None, temperature=None, max
                 finally:
                     response.close()
                 content = strip_reasoning(raw_content)
+                _collect_usage(usage, finish)
                 _note_reasoning(cfg, chosen_model, {"reasoning_content": "1" if reasoning else ""}, usage,
                                 raw_content, content)
                 if cut == "time" and len(content) < 200:
@@ -744,6 +775,7 @@ def _ask_llm(system_prompt, user_content, cfg, model=None, temperature=None, max
                     message = choice.get("message") or {}
                     raw_content = message.get("content") or ""
                     content = strip_reasoning(raw_content)
+                    _collect_usage(res_json.get("usage"), choice.get("finish_reason"))
                     _note_reasoning(cfg, chosen_model, message, res_json.get("usage"), raw_content, content)
                     if choice.get("finish_reason") == "length":
                         logger.warning(f"Ответ модели обрезан лимитом max_tokens={chosen_tokens}")
