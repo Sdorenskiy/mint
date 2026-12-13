@@ -120,5 +120,78 @@ def test():
     print("Direct drafting A2/A3 checks passed")
 
 
+def test_prompt_ui():
+    """Real Streamlit controls reach the real draft pipeline (gateway mocked)."""
+    from streamlit.testing.v1 import AppTest
+    from mint.config import Settings
+    from mint.ui import draft_full_context_ui as ui
+
+    script = '''
+import streamlit as st
+from mint.config import Settings
+from mint.i18n import set_lang
+from mint.ui.draft_full_context_ui import render_full_context
+set_lang("ru")
+cfg = Settings(llm_model="fixture", llm_url="https://test.invalid/v1")
+render_full_context(cfg, server_window=200000)
+'''
+    roles = {"demo.md": "need"}
+    content = "Original source text."
+    template = b"fixture"
+    prepared = {"markdown": {"demo.md": content}, "hashes": {"demo.md": "a"*64},
+                "revisions": {"demo.md": full._digest(content)}, "template": "# Functions",
+                "template_hash": full.sha256(template).hexdigest(),
+                "sections": [{"index": 0, "title": "Functions", "status": "empty"}]}
+    sig = ui._key("fixture", prepared["template_hash"])
+    prefix = "full_" + sig[:16] + "_" + ui._key(roles, prepared["revisions"])[:12]
+    genkey = "full_prompt_editor_ru_draft_direct_generate"
+    reviewkey = "full_prompt_editor_ru_draft_direct_review"
+    with patch.object(ui, "list_kb_documents", return_value=(list(roles), 1)), \
+            patch.object(ui, "_signature", return_value="fixture"), \
+            patch.object(direct, "_verify_originals"), \
+            patch("mint.draft_full_review._verify_originals"), \
+            patch.object(ui, "render_editor", side_effect=lambda cfg, p, r, original, view, **kw: original), \
+            patch.object(ui, "render_word_export"), \
+            patch.object(full, "ask_llm", side_effect=["## Functions\nDraft.", "## Functions\nRevised."]) as ask:
+        at = AppTest.from_string(script, default_timeout=30)
+        at.session_state["full_prepared"] = (sig, prepared, list(roles), roles, "template.docx", template)
+        at.session_state["full_step"] = 2
+        at.run()
+        assert not at.exception and ask.call_count == 0
+        assert at.text_area(key="full_prompt_editor_ru_draft_full_context_discover")
+        assert at.text_area(key="full_prompt_editor_ru_draft_full_context_generate")
+        at.radio(key=prefix+"_direct_mode").set_value("A2").run()
+        assert not at.exception
+        original = at.text_area(key=genkey).value
+        at.text_area(key=genkey).set_value("Test generation").run()
+        at.radio(key=prefix+"_direct_mode").set_value("A1").run()
+        at.radio(key=prefix+"_direct_mode").set_value("A3").run()
+        assert not at.exception and at.text_area(key=genkey).value == "Test generation"
+        at.button(key=genkey+"_reset").click().run()
+        assert at.text_area(key=genkey).value == original
+        at.text_area(key=genkey).set_value("Test generation").run()
+        at.text_area(key=reviewkey).set_value("Test review").run()
+        at.text_input(key=prefix+"_direct_target").set_value("Target").run()
+        at.multiselect(key=prefix+"_direct_sections").set_value([0]).run()
+        at.checkbox(key=prefix+"_capture_input").set_value(True).run()
+        at.text_area(key=reviewkey).set_value(" ").run()
+        assert at.button(key=prefix+"_direct_generate").disabled and ask.call_count == 0
+        at.text_area(key=reviewkey).set_value("Test review").run()
+        at.button(key=prefix+"_direct_generate").click().run()
+        assert not at.exception and ask.call_count == 2
+        assert [c.args[0] for c in ask.call_args_list] == ["Test generation", "Test review"]
+        identity, result = at.session_state["full_draft"]
+        assert result["diagnostics"]["experiment"] == "A3"
+        assert result["markdown"] == "## Functions\nRevised."
+        assert at.session_state["full_direct_initial"][1]["markdown"] == "## Functions\nDraft."
+        trace = at.session_state["full_input_trace"]
+        assert trace[0] == identity and [t["system"] for t in trace[1]] == ["Test generation", "Test review"]
+        assert at.selectbox(key="full_result_"+identity+"_input_stage")
+        at.button(key="full_back_scope").click().run()
+        assert not at.exception and at.text_area(key=genkey).value == "Test generation"
+        assert at.text_area(key=reviewkey).value == "Test review" and ask.call_count == 2
+
+
 if __name__ == "__main__":
     test()
+    test_prompt_ui()
