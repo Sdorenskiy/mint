@@ -20,10 +20,12 @@ cfg = Settings(kb_dir=".", llm_model="test", llm_context_tokens=32768,
                       llm_context_known=False, max_tokens=1500, chars_per_token=2)
 def prepare(cfg, sources, template):
     return {"markdown": dict.fromkeys(sources, "data"), "revisions": dict.fromkeys(sources, "rev"),
+            "template": "# Scope\n",
             "sections": [{"index": 2, "title": "Scope", "status": "instruction"},
                          {"index": 3, "title": "Locked", "status": "fixed_content"}]}
 
-def discover(cfg, prepared, roles, current):
+def discover(cfg, prepared, roles, current, *, system_prompt=None, trace=None):
+    assert system_prompt == "Test A1 discovery prompt"
     assert cfg.max_tokens == 4000 and cfg.llm_context_tokens == 200000 and cfg.llm_context_known
     st.session_state.discovered = roles
     return {"context": dict(current, target="Example"),
@@ -31,6 +33,7 @@ def discover(cfg, prepared, roles, current):
 
 def generate(cfg, prepared, roles, catalogue, context, selected, sections, **kwargs):
     assert cfg.max_tokens == 16000 and cfg.llm_timeout == 300
+    assert kwargs["system_prompt"] == "Test A1 generation prompt"
     if st.session_state.get("fail"):
         raise ui.DraftError("timeout")
     return {"roles": roles, "functions": catalogue["functions"], "selected": selected,
@@ -80,6 +83,8 @@ assert [w.value for w in at.selectbox] == ["architecture", "need"]
 widget(at.button, "_prepare").click().run()
 assert widget(at.button, "_discover").disabled
 widget(at.checkbox, "_confirm_200000").check().run()
+widget(at.text_area, "_draft_full_context_discover").set_value("Test A1 discovery prompt").run()
+widget(at.text_area, "_draft_full_context_generate").set_value("Test A1 generation prompt").run()
 widget(at.button, "_discover").click().run()
 assert at.session_state.discovered == roles
 widget(at.multiselect, "_sections").set_value([3]).run()

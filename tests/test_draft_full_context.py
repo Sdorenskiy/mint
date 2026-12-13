@@ -165,6 +165,21 @@ def scenario():
                          catalogue["context"], ["C1"], [9999]))
             rejected(lambda: full.generate_full_context(cfg, prepared, roles, catalogue,
                          {"target": "Y"}, ["C1"], indices))
+            # A1 overrides are also exact, independently scoped, and do not affect defaults.
+            with patch.object(full, "ask_llm", side_effect=[
+                    json.dumps({"context": {"target": "X"}, "functions": [
+                        {"name": "Receive", "description": "Receive data", "refs": ["D1"]}]}),
+                    "## Functions\nReceive data.\n## Metrics\nNo confirmed metric."]) as override:
+                trace = []
+                custom = full.propose_full_context(cfg, prepared, roles, trace=trace,
+                                                   system_prompt="CUSTOM discover JSON")
+                full.generate_full_context(cfg, prepared, roles, custom, custom["context"],
+                                           ["C1"], indices, trace=trace, system_prompt="CUSTOM draft")
+                assert [c.args[0] for c in override.call_args_list] == ["CUSTOM discover JSON", "CUSTOM draft"]
+                assert [t["system"] for t in trace] == ["CUSTOM discover JSON", "CUSTOM draft"]
+                assert full.resolve_system_prompt("draft_full_context_generate") != "CUSTOM draft"
+                rejected(lambda: full.propose_full_context(cfg, prepared, roles, system_prompt=" "))
+                assert override.call_count == 2
             source_path(cfg, "needs.md").write_text("Changed", encoding="utf-8")
             rejected(run)
             assert len(calls) == 2
@@ -191,6 +206,13 @@ def gateway_usage():
         assert diag["finish_reason"] == "stop" and diag["prompt_tokens"] == 1500
         assert diag["completion_tokens"] == 42 and diag["reasoning_tokens"] == 10
         assert "private" not in diag
+        trace = []
+        _, custom = full._call(cfg, "draft_full_context_generate", payload, cfg.max_tokens,
+                              system_prompt="  CUSTOM {{literal}}\n", trace=trace)
+        sent = json.loads(post.call_args.kwargs["data"])
+        assert sent["messages"][0] == {"role": "system", "content": "  CUSTOM {{literal}}\n"}
+        assert sent["messages"][1]["content"] == trace[0]["user"]
+        assert custom["system_sha256"] == full._digest(sent["messages"][0]["content"])
         del answer["usage"]
         assert "completion_tokens" not in call()[1]
         answer["choices"][0]["finish_reason"] = "length"

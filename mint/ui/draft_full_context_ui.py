@@ -6,8 +6,10 @@ import json
 import streamlit as st
 
 from ..config import extra_body
-from ..draft_full_context import prepare_full_context, propose_full_context, generate_full_context
+from ..draft_full_context import (prepare_full_context, propose_full_context, generate_full_context,
+                                  resolve_system_prompt, MAX_SYSTEM_PROMPT_CHARS)
 from ..document_context import normalize_context
+from ..draft_direct_experiment import direct_draft, review_direct_draft
 from ..draft_full_review import validate_draft
 from ..draft_working_rows import pack_review, unpack_review
 from ..draft_change_analysis import validate_change_analysis
@@ -19,7 +21,7 @@ from ..project_graph import graph_signature
 from .draft_reference_context_ui import render_reference_context
 from .draft_graph_context_ui import render_draft_graph_context
 from .graph_catalog_ui import neo4j_catalog_ui_enabled
-from ..i18n import tr
+from ..i18n import tr, get_lang
 from ..kb import list_kb_documents
 from ..template_draft import DraftError
 from .draft_atomic_ui import _signature
@@ -145,6 +147,95 @@ def _document_settings(cfg, server_window):
     return tuple(replace(base, max_tokens=n) for n in (discovery, generation, chat))
 
 
+def _remember_prompt(identity, key):
+    st.session_state.setdefault("full_prompt_overrides", {})[identity] = st.session_state[key]
+
+
+def _reset_prompt(identity, key, default):
+    st.session_state.setdefault("full_prompt_overrides", {}).pop(identity, None)
+    st.session_state[key] = default
+
+
+def _prompt_editor(stage, label):
+    """Explicit session-local prompt replacement, isolated by stage and language."""
+    identity = get_lang() + "_" + stage
+    key = "full_prompt_editor_" + identity
+    default = resolve_system_prompt(stage)
+    remembered = st.session_state.setdefault("full_prompt_overrides", {})
+    if key not in st.session_state:
+        st.session_state[key] = remembered.get(identity, default)
+    value = st.text_area(label, key=key, height=250, max_chars=MAX_SYSTEM_PROMPT_CHARS,
+                         on_change=_remember_prompt, args=(identity, key))
+    st.button(tr("Восстановить исходный промпт"), key=key+"_reset",
+              on_click=_reset_prompt, args=(identity, key, default))
+    if not value.strip():
+        st.warning(tr("Промпт пуст. Введите текст или восстановите исходный."))
+    else:
+        st.caption("SHA-256: " + sha256(value.encode("utf-8")).hexdigest())
+    return value
+
+
+def _generation_prompts(method):
+    with st.expander(tr("Промпты генерации"), expanded=False):
+        st.caption(tr("Изменения действуют в этом сеансе для выбранного этапа и языка. Текст полностью заменяет системный промпт; исходные данные передаются отдельно."))
+        prompts = {}
+        if method == "A1":
+            st.caption(tr("Для определения функций A1 необходимо сохранить формат JSON: context и functions с refs."))
+            prompts["discover"] = _prompt_editor("draft_full_context_discover", tr("Промпт определения функций A1"))
+            prompts["generate"] = _prompt_editor("draft_full_context_generate", tr("Промпт генерации A1"))
+        else:
+            prompts["generate"] = _prompt_editor("draft_direct_generate", tr("Промпт прямой генерации A2/A3"))
+            if method == "A3":
+                prompts["review"] = _prompt_editor("draft_direct_review", tr("Промпт повторной сверки A3"))
+        return prompts
+
+
+def _render_direct(cfg, prepared, roles, prefix, method, capture, prompts):
+    state = st.session_state
+    st.caption(tr("Полные основания без поиска и предварительного определения функций. Укажите целевую систему вручную."))
+    target = st.text_input(tr("Для какой системы готовим задание?"), key=prefix+"_direct_target", max_chars=180)
+    options = {r["index"]: r["title"] for r in prepared["sections"] if r["status"] in {"empty", "instruction"}}
+    sections = st.multiselect(tr("Какие разделы шаблона заполнить?"), list(options), format_func=options.get,
+                              key=prefix+"_direct_sections")
+    st.caption(tr("Окно документа: {window} · Лимит черновика: {output} токенов",
+                  window=cfg.llm_context_tokens, output=cfg.max_tokens))
+    identity = _key(prefix, cfg.llm_base, cfg.llm_model, cfg.max_tokens, cfg.llm_context_tokens,
+                    cfg.llm_extra_body, cfg.llm_no_reasoning, target, sections, method, prompts)
+    if st.button(tr("Сформировать черновик"), key=prefix+"_direct_generate", type="primary",
+                 disabled=not (target.strip() and sections and cfg.llm_context_known
+                               and all(v.strip() for v in prompts.values()))):
+        trace = [] if capture else None
+        try:
+            with st.spinner(tr("Формирование черновика")):
+                initial = direct_draft(cfg, prepared, roles, target, sections, trace=trace,
+                                       system_prompt=prompts["generate"])
+        except (DraftError, OSError, ValueError, RuntimeError):
+            st.error(tr("Не удалось обработать выборку."))
+            return
+        result = initial
+        if method == "A3":
+            try:
+                with st.spinner(tr("Повторная сверка черновика с полными основаниями")):
+                    result = review_direct_draft(cfg, prepared, roles, initial, trace=trace,
+                                                 system_prompt=prompts["review"])
+            except (DraftError, OSError, ValueError, RuntimeError):
+                # Never relabel an uncorrected draft as A3.
+                result = {**initial, "diagnostics": {**initial["diagnostics"], "repair_failed": True}}
+        try:
+            validate_draft(cfg, prepared, roles, result)
+        except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
+            st.error(tr("Черновик не соответствует выбранным оригиналам, ролям или шаблону."))
+            return
+        state["full_draft"] = identity, result
+        state["full_input_trace"] = (identity, trace) if trace is not None else None
+        state["full_direct_initial"] = (identity, initial) if method == "A3" else None
+        state.pop("full_edit_session", None)
+        state.pop("full_word_result", None)
+        state["full_imported"] = None
+        _step(3)
+        st.rerun()
+
+
 def render_full_context(cfg, *, server_window=None):
     names, _ = list_kb_documents(cfg)
     state = st.session_state
@@ -164,7 +255,8 @@ def render_full_context(cfg, *, server_window=None):
         for key in list(state):
             if saved and key.startswith("full_" + sig[:16] + "_") and key.endswith(("_target", "_scope", "_objective", "_participants",
                     "_name", "_desc", "_include", "_sections", "_general", "_advanced",
-                    "_wiki", "_wiki_sources", "_reference_mode", "_use_graph")):
+                    "_wiki", "_wiki_sources", "_reference_mode", "_use_graph", "_direct_mode",
+                    "_direct_target", "_direct_sections", "_capture_input")):
                 state[key] = state[key]
     if step == 1:
         if saved and "full_sources" not in state:
@@ -209,6 +301,15 @@ def render_full_context(cfg, *, server_window=None):
         for name, role in roles.items():
             st.text(name + " · " + _role_labels()[role])
     prefix = "full_" + sig[:16] + "_" + _key(roles, prepared["revisions"])[:12]
+    with st.expander(tr("Что прочитал MINT: полные тексты оснований и шаблона")):
+        st.caption(tr("Точный преобразованный текст до передачи модели. Не передавайте рабочие данные за пределы контура."))
+        parsed = list(prepared["markdown"])
+        chosen = st.selectbox(tr("Исходный текст для просмотра"), list(range(len(parsed)+1)),
+                              format_func=lambda i: parsed[i] if i < len(parsed) else tr("Шаблон Word (.docx)"),
+                              key=prefix+"_parsed_source")
+        content = prepared["markdown"][parsed[chosen]] if chosen < len(parsed) else prepared["template"]
+        st.caption(tr("Символов: {n}", n=len(content)) + " · SHA-256: " + sha256(content.encode("utf-8")).hexdigest())
+        st.code(content, language=None)
     if st.checkbox(tr("Проверить ранее сохранённый черновик"), key=prefix + "_import_mode"):
         upload = st.file_uploader(tr("Локальный черновик mint_full_context_private.json"), type=["json"],
                                   key=prefix + "_draft_import")
@@ -232,7 +333,26 @@ def render_full_context(cfg, *, server_window=None):
         st.rerun()
         return
 
-    model_sig = _key(sig, prepared["revisions"], roles, cfg.llm_base, cfg.llm_model)
+    methods = {"A1": tr("A1 — текущая генерация с выбором функций"),
+               "A2": tr("A2 — прямой запрос без перечня функций"),
+               "A3": tr("A3 — прямой запрос и повторная сверка")}
+    method = st.radio(tr("Способ генерации полного контекста"), list(methods), format_func=methods.get,
+                      key=prefix+"_direct_mode")
+    capture = st.checkbox(tr("Сохранить точные входные сообщения LLM для приватной выгрузки"),
+                          key=prefix+"_capture_input")
+    if capture:
+        st.caption(tr("Трасса содержит полные тексты оснований, хранится только в сеансе и не входит в обычный отчёт."))
+    else:
+        state.pop("full_discovery_trace", None)
+        state.pop("full_input_trace", None)
+    prompts = _generation_prompts(method)
+    if method != "A1":
+        _render_direct(generation_cfg, prepared, roles, prefix, method, capture, prompts)
+        return
+
+    model_sig = _key(sig, prepared["revisions"], roles, cfg.llm_base, cfg.llm_model,
+                     discovery_cfg.max_tokens, discovery_cfg.llm_context_tokens, discovery_cfg.llm_extra_body,
+                     discovery_cfg.llm_no_reasoning, prompts["discover"])
     fields = {"target": tr("Для какой системы готовим задание?"), "objective": tr("Цель изменения"),
               "scope": tr("Границы работ"), "participants": tr("Участники взаимодействия")}
     saved = state.get("full_catalogue")
@@ -241,7 +361,7 @@ def render_full_context(cfg, *, server_window=None):
         st.caption(tr("Укажите систему или оставьте поле пустым, чтобы MINT предложил её по основаниям."))
     placeholder = st.empty()
     if st.button(tr("Определить систему и функции по основаниям") if not known else tr("Заново определить функции"),
-                 key=prefix + "_discover", disabled=not discovery_cfg.llm_context_known):
+                 key=prefix + "_discover", disabled=not (discovery_cfg.llm_context_known and prompts["discover"].strip())):
         try:
             current = {k: state.get(prefix + "_" + k, "") for k in fields}
             previous = saved[1]["context"] if known else {}
@@ -250,7 +370,11 @@ def render_full_context(cfg, *, server_window=None):
                     if current[k] == previous.get(k):
                         current[k] = ""
             with st.spinner(tr("Определение контекста")):
-                result = propose_full_context(discovery_cfg, prepared, roles, current)
+                trace = [] if capture else None
+                result = propose_full_context(discovery_cfg, prepared, roles, current,
+                                              system_prompt=prompts["discover"],
+                                              **({"trace": trace} if capture else {}))
+            state["full_discovery_trace"] = (model_sig, trace) if capture else None
             for k, value in result["context"].items():
                 state[prefix + "_" + k] = value
             state["full_catalogue"] = model_sig, result
@@ -320,7 +444,9 @@ def render_full_context(cfg, *, server_window=None):
             graph_key = _key(active_graph["nodes"], active_graph["edges"], active_graph["signature"], graph_focus) if active_graph else None
             reference_pack, reference_ready = render_reference_context(
                 cfg, prepared, context["target"], [functions[f]["name"] for f in selected], names, view)
-    run_sig = _key(view, functions, selected, sections, general, graph_key, reference_pack, mode, neo4j_pack)
+    run_sig = _key(view, functions, selected, sections, general, graph_key, reference_pack, mode, neo4j_pack,
+                   prompts["generate"], generation_cfg.max_tokens, generation_cfg.llm_context_tokens,
+                   generation_cfg.llm_extra_body, generation_cfg.llm_no_reasoning)
     ready = valid and sections and (selected or general) and reference_ready and neo4j_ready
     saved = state.get("full_draft")
     matches = saved and saved[0] == run_sig
@@ -336,12 +462,18 @@ def render_full_context(cfg, *, server_window=None):
     st.caption(tr("Окно документа: {window} · Лимит черновика: {output} токенов",
                   window=generation_cfg.llm_context_tokens, output=generation_cfg.max_tokens))
     if st.button(tr("Сформировать черновик"), key=view + "_generate", type="secondary" if matches else "primary",
-                 disabled=not generation_cfg.llm_context_known):
+                 disabled=not (generation_cfg.llm_context_known and prompts["generate"].strip())):
         try:
+            saved_trace = state.get("full_discovery_trace")
+            trace = (list(saved_trace[1]) if saved_trace and saved_trace[0] == model_sig else []) if capture else None
             with st.spinner(tr("Формирование черновика")):
                 result = generate_full_context(generation_cfg, prepared, roles, catalogue, context, selected, sections,
                                                general=general, project_graph=active_graph, graph_focus=graph_focus,
-                                               reference_context=reference_pack, neo4j_context=neo4j_pack)
+                                               reference_context=reference_pack, neo4j_context=neo4j_pack,
+                                               system_prompt=prompts["generate"],
+                                               **({"trace": trace} if capture else {}))
+            state["full_input_trace"] = (run_sig, trace) if capture else None
+            state.pop("full_direct_initial", None)
             state["full_draft"] = run_sig, result
             state.pop("full_edit_session", None)
             state.pop("full_word_result", None)
@@ -355,6 +487,11 @@ def render_full_context(cfg, *, server_window=None):
 
 
 def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, view, *, imported=False):
+    diag = original.get("diagnostics", {})
+    if diag.get("experiment"):
+        st.caption(tr("Эксперимент: {method}", method=diag["experiment"]))
+    if diag.get("repair_failed"):
+        st.warning(tr("Повторная сверка не завершилась. Показан исходный A2, а не A3."))
     result = render_editor(cfg, prepared, roles, original, view, chat_cfg=chat_cfg)
     render_word_export(cfg, template, prepared, roles, result, view)
     with st.expander(tr("Выгрузки и диагностика")):
@@ -367,6 +504,29 @@ def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, vi
                 st.warning(tr("Использовано не менее 90% лимита ответа. Проверьте полноту черновика."))
             st.json(diag, expanded=False)
         st.caption(tr("Локальная выгрузка содержит исходные тексты. Не передавайте её за пределы контура."))
+        if not imported:
+            trace = st.session_state.get("full_input_trace")
+            if trace and view == "full_result_" + trace[0]:
+                st.caption(tr("Вход на уровне MINT, без HTTP-заголовков и ключей. Не включает внутренние преобразования шлюза или последующий чат."))
+                stage_index = st.selectbox(tr("Запрос LLM для просмотра"), list(range(len(trace[1]))),
+                                           format_func=lambda i: str(i+1) + " · " + trace[1][i]["stage"],
+                                           key=view+"_input_stage")
+                request = trace[1][stage_index]
+                st.caption(tr("Системное сообщение"))
+                st.code(request["system"], language=None)
+                st.caption(tr("Пользовательское сообщение"))
+                st.code(request["user"], language="json")
+                st.download_button(tr("Скачать точные сообщения LLM (приватно)"),
+                                   json.dumps({"format": "mint-draft-input/1", "requests": trace[1]},
+                                              ensure_ascii=False, indent=2),
+                                   file_name="mint_draft_input_private.json", mime="application/json",
+                                   key=view+"_input")
+            initial = st.session_state.get("full_direct_initial")
+            if initial and view == "full_result_" + initial[0]:
+                st.download_button(tr("Скачать исходный A2 для сравнения с A3"),
+                                   json.dumps(initial[1], ensure_ascii=False, indent=2),
+                                   file_name="mint_a2_before_review_private.json", mime="application/json",
+                                   key=view+"_a2")
         st.download_button(tr("Скачать черновик полного контекста"), result["markdown"],
                            file_name="mint_full_context_draft.md", mime="text/markdown", key=view + "_md")
         st.download_button(tr("Скачать отчёт полного контекста"),
