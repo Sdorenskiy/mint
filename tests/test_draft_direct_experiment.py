@@ -49,6 +49,8 @@ def test():
         section = next(r["index"] for r in prepared["sections"] if r["title"] == "Functions")
         protected = next(r["index"] for r in prepared["sections"] if r["title"] == "Protected")
         trace, calls = [], []
+        generation_prompt = "  CUSTOM {{literal}} generation\n"
+        review_prompt = "CUSTOM independent review"
         answers = ["## Functions\nReceive data.", "## Functions\nReceive JSON data only in working hours."]
 
         def model(system, content, cfg, **kwargs):
@@ -60,21 +62,26 @@ def test():
                          "project_graph_context", "current"} & set(payload))
             assert kwargs == {"temperature": 0, "max_tokens": 16000}
             if not calls:
-                assert "draft" not in payload
+                assert "draft" not in payload and system == generation_prompt
             else:
-                assert payload["draft"] == answers[0]
+                assert payload["draft"] == answers[0] and system == review_prompt
             calls.append((system, content))
             return answers[len(calls)-1]
 
         with patch.object(full, "ask_llm", side_effect=model):
-            a2 = direct.direct_draft(cfg, prepared, roles, "Target", [section], trace=trace)
-            a3 = direct.review_direct_draft(cfg, prepared, roles, a2, trace=trace)
+            a2 = direct.direct_draft(cfg, prepared, roles, "Target", [section], trace=trace,
+                                     system_prompt=generation_prompt)
+            a3 = direct.review_direct_draft(cfg, prepared, roles, a2, trace=trace,
+                                           system_prompt=review_prompt)
         assert len(calls) == len(trace) == 2
         assert [(t["system"], t["user"]) for t in trace] == calls
         assert a2["markdown"] == answers[0] and a3["markdown"] == answers[1]
         assert a2["diagnostics"]["experiment"] == "A2" and a3["diagnostics"]["experiment"] == "A3"
         assert a3["diagnostics"]["initial_draft_sha256"] == full._digest(a2["markdown"])
         assert a3["diagnostics"]["total_application_calls"] == 2
+        assert a2["diagnostics"]["system_sha256"] == full._digest(generation_prompt)
+        assert a3["diagnostics"]["system_sha256"] == full._digest(review_prompt)
+        assert a2["diagnostics"]["system_chars"] == len(generation_prompt)
         assert a3["diagnostics"]["system_sha256"] == full._digest(trace[1]["system"])
         assert a3["diagnostics"]["user_sha256"] == full._digest(trace[1]["user"])
         assert "requests" not in a3 and "trace" not in a3 and "system" not in a3["diagnostics"]
@@ -90,7 +97,19 @@ def test():
             assert ask.call_count == 1 and a2["markdown"] == answers[0]
             reject(lambda: direct.direct_draft(cfg, prepared, roles, "Target", [protected]))
             reject(lambda: direct.review_direct_draft(cfg, prepared, roles, a3))
+            reject(lambda: direct.direct_draft(cfg, prepared, roles, "Target", [section], system_prompt="   "))
+            reject(lambda: direct.review_direct_draft(cfg, prepared, roles, a2,
+                                                     system_prompt="x"*(full.MAX_SYSTEM_PROMPT_CHARS+1)))
             assert ask.call_count == 1
+            payload = direct._input(cfg, prepared, roles, "Target", [section])
+            small = full.full_context_budget(cfg, "draft_direct_generate", payload, cfg.max_tokens,
+                                             system_prompt="short")["input_tokens_estimate"]
+            cfg.llm_context_tokens = small + cfg.max_tokens + 100
+            blocked_trace = []
+            reject(lambda: direct.direct_draft(cfg, prepared, roles, "Target", [section],
+                                               trace=blocked_trace, system_prompt="x"*10000))
+            assert not blocked_trace and ask.call_count == 1
+            cfg.llm_context_tokens = 200000
             cfg.llm_context_known = False
             reject(lambda: direct.direct_draft(cfg, prepared, roles, "Target", [section], trace=[]))
             assert ask.call_count == 1
