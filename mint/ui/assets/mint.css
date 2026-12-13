@@ -668,3 +668,59 @@
   [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) { max-width: 100%; }
   .mint-tally { gap: 1.1rem; }
 }
+
+/* Document wizard: progress is informational. Keep the single active action distinct. */
+.stApp ol.mint-progress {
+  display: flex; align-items: center; list-style: none; padding: 0; margin: 0;
+  max-width: 680px; min-height: 42px;
+}
+.stApp ol.mint-progress li {
+  display: flex; align-items: center; gap: .55rem; margin: 0; padding: 0;
+  color: var(--mint-muted); font-size: .93rem; font-weight: 540; white-space: nowrap;
+}
+.stApp ol.mint-progress li + li { flex: 1; }
+.mint-progress li + li::before {
+  content: ""; height: 2px; background: var(--mint-line); flex: 1; margin: 0 .45rem 0 1rem;
+}
+.stApp ol.mint-progress .here { color: var(--mint-ink); font-weight: 700; }
+.mint-progress span {
+  display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%;
+  background: var(--mint-surface); box-shadow: inset 0 0 0 1px var(--mint-line); font-weight: 650;
+}
+.mint-progress .here span { color: white; background: var(--mint-strong); box-shadow: none; }
+.mint-progress .done span { color: var(--mint-strong); background: var(--mint-wash); }
+.mint-progress li.done::before, .mint-progress li.here::before { background: var(--mint); }
+.mint-doc-card {
+  display: flex; align-items: flex-start; gap: .85rem; font-size: .9rem; line-height: 1.42;
+  color: var(--mint-muted); margin-bottom: .25rem;
+}
+.mint-doc-card strong { display: block; color: var(--mint-ink); font-size: 1.1rem; margin-bottom: .15rem; }
+.mint-doc-card svg {
+  flex: none; width: 2.6rem; height: 2.6rem; padding: .55rem; border-radius: 12px;
+  fill: none; stroke: var(--mint-strong); stroke-width: 1.7; stroke-linejoin: round;
+  stroke-linecap: round; background: var(--mint-wash);
+}
+@media (max-width: 780px) {
+  .stApp ol.mint-progress li { font-size: .78rem; gap: .2rem; }
+  .mint-progress span { width: 1.38rem; height: 1.38rem; }
+  .mint-progress li + li::before { margin: 0 .15rem; }
+}
+.mint-paper {
+  background: var(--mint-surface); border-radius: .8rem;
+  padding: clamp(.9rem, 1.7vw, 2rem); overflow-wrap: anywhere;
+  font-family: var(--mint-font); color: var(--mint-text);
+}
+.stApp .mint-paper p, .stApp .mint-paper td, .stApp .mint-paper th {
+  font-size: .96rem; line-height: 1.6; margin: 0 0 .8rem;
+}
+.stApp .mint-paper h4 { font-size: 1.08rem; font-weight: 700; padding: 0; margin: 1.25rem 0 .8rem; }
+.stApp .mint-paper h4:first-child { margin-top: 0; }
+.mint-paper .mint-table { overflow-x: auto; margin-bottom: 1.2rem; }
+.mint-paper table { border-collapse: collapse; width: 100%; }
+.mint-paper th { background: var(--mint-wash); text-align: left; }
+.mint-paper th, .mint-paper td { padding: .45rem; border: 1px solid var(--mint-line); min-width: 7rem; }
+
+[role="tabpanel"]:has(.mint-progress) .stButton > button[kind="primary"]:disabled {
+  color: var(--mint-muted); background: var(--mint-line); border-color: var(--mint-line);
+  box-shadow: none; cursor: not-allowed;
+}

@@ -253,3 +253,56 @@ def sources_html(sources):
         items.append(f'<li style="--i:{i}"><span class="mint-src__n">{i + 1}</span>'
                      f'<span class="mint-src__doc">{doc_html}</span>{meta_html}</li>')
     return f'<ol class="mint-sources">{"".join(items)}</ol>'
+
+
+def document_progress(step):
+    """Read-only progress. Only the active step's controls are mounted."""
+    labels = [tr("Документы"), tr("Задание"), tr("Черновик")]
+    items = []
+    for i, title in enumerate(labels, 1):
+        state = "done" if i < step else "here" if i == step else "next"
+        current = ' aria-current="step"' if i == step else ''
+        badge = '✓' if i < step else str(i)
+        items.append(f'<li class="{state}"{current}><span>{badge}</span>{html.escape(title)}</li>')
+    st.markdown('<ol class="mint-progress">' + ''.join(items) + '</ol>', unsafe_allow_html=True)
+
+
+def document_card(title, description, *, icon="sources"):
+    path = {"template": "M5 3h9l5 5v13H5z M14 3v6h5 M9 13h6 M9 17h4",
+            "sources": "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+            "target": "M20 12a8 8 0 1 1-8-8 M16 12a4 4 0 1 1-4-4 M12 12l8-8 M16 8V4l4-3v3h3l-3 4z",
+            "chat": "M6 4H18Q21 4 21 7V15Q21 18 18 18H10L4 22V17Q3 16 3 15V7Q3 4 6 4Z M7 9H17 M7 13H13"}[icon]
+    st.markdown(f'<div class="mint-doc-card"><svg viewBox="0 0 24 24" aria-hidden="true">'
+                f'<path d="{path}"/></svg><div><strong>{html.escape(title)}</strong>'
+                f'<div>{html.escape(description)}</div></div></div>', unsafe_allow_html=True)
+
+
+def document_preview_html(markdown):
+    """Use the Word block grammar, never render untrusted links, images or HTML."""
+    from ..draft_full_word import _blocks
+
+    def inline(text):
+        escaped = html.escape(text)
+        return re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", escaped).replace("\n", "<br>")
+
+    try:
+        blocks = _blocks(markdown.splitlines())
+    except ValueError:
+        # Unsupported Word syntax must still be readable, including incomplete tables.
+        blocks = [("paragraph", markdown)]
+    out = ['<article class="mint-paper">']
+    for kind, text in blocks:
+        if kind == "table":
+            out.append('<div class="mint-table"><table>')
+            for i, row in enumerate(text):
+                tag = "th" if i == 0 else "td"
+                cells = "".join(f"<{tag}>{inline(value)}</{tag}>" for value in row)
+                out.append(f"<tr>{cells}</tr>")
+            out.append("</table></div>")
+        elif kind == "subheading":
+            out.append(f'<h4>{inline(text)}</h4>')
+        elif kind == "bullet":
+            out.append(f'<p>• {inline(text)}</p>')
+        else:
+            out.append(f'<p>{inline(text)}</p>')
+    return "".join(out) + "</article>"

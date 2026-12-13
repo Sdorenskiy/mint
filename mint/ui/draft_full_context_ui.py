@@ -1,4 +1,4 @@
-"""Independent experimental drafting preview; no V2/V3 session writes."""
+"""Three screens for document drafting. Other engines have independent session state."""
 from dataclasses import replace
 from hashlib import sha256
 import json
@@ -6,6 +6,8 @@ import json
 import streamlit as st
 
 from ..config import extra_body
+from ..document_window import load_window, save_window
+from .theme import document_card, document_progress
 from ..draft_full_context import (prepare_full_context, propose_full_context, generate_full_context,
                                   resolve_system_prompt, MAX_SYSTEM_PROMPT_CHARS)
 from ..document_context import normalize_context
@@ -32,6 +34,11 @@ def _key(*values):
     return sha256(json.dumps(values, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def _plain_label(text):
+    # Streamlit parses Markdown in widget labels, including remote image URLs.
+    return text.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+
+
 def _document_roles(cfg, sources):
     # Keep the choice across widget cleanup, but never share it across KBs or revisions.
     remembered = st.session_state.setdefault("full_role_choices", {})
@@ -42,7 +49,7 @@ def _document_roles(cfg, sources):
         key = "full_role_" + identity
         if key not in st.session_state:
             st.session_state[key] = remembered.get(identity, "unspecified")
-        roles[name] = st.selectbox(name + " · " + tr("Роль основания"), list(labels),
+        roles[name] = st.selectbox(_plain_label(name) + " · " + tr("Роль основания"), list(labels),
                                    format_func=labels.get, key=key)
         remembered[identity] = roles[name]
     return roles
@@ -60,10 +67,13 @@ def _choose_functions(catalogue, view, prepared):
     documents = {f"D{i}": name for i, name in enumerate(prepared["markdown"], 1)}
     for fid, row in {**original, **extra}.items():
         key = view + "_" + fid
+        st.session_state.setdefault(key + "_name", row["name"])
+        st.session_state.setdefault(key + "_desc", row["description"])
+        st.session_state.setdefault(key + "_include", True)
         left, right = st.columns([4, 1])
         with right.popover(tr("Изменить")):
-            name = st.text_input(tr("Название функции"), row["name"], max_chars=180, key=key + "_name").strip()
-            desc = st.text_area(tr("Описание функции"), row["description"], max_chars=700, key=key + "_desc").strip()
+            name = st.text_input(tr("Название функции"), max_chars=180, key=key + "_name").strip()
+            desc = st.text_area(tr("Описание функции"), max_chars=700, key=key + "_desc").strip()
             if fid in original:
                 st.caption(tr("Для исходного предложения модель указала документы"))
                 for ref in row["refs"]:
@@ -77,7 +87,7 @@ def _choose_functions(catalogue, view, prepared):
         label = name or row["name"]
         if changed:
             label += " · " + tr("Ваша правка")
-        if left.checkbox(label, value=True, key=key + "_include"):
+        if left.checkbox(_plain_label(label), key=key + "_include"):
             selected.append(fid)
         normalized = " ".join(name.casefold().split())
         if not normalized or not desc or normalized in names:
@@ -102,13 +112,21 @@ def _choose_functions(catalogue, view, prepared):
 
 def _step(number):
     st.session_state["full_step"] = number
+    if number == 2:
+        # Re-send values to newly mounted browser widgets, including on Back.
+        st.session_state["full_restore_scope"] = True
 
 
-def _navigate(step):
-    labels = (tr("1. Документы и шаблон"), tr("2. Что описать в задании"), tr("3. Черновик и экспорт в Word"))
-    for n, (column, label) in enumerate(zip(st.columns(3), labels), 1):
-        column.button(label, key=f"full_nav_{n}", type="primary" if n == step else "secondary",
-                      disabled=n > step, on_click=_step, args=(n,), use_container_width=True)
+def _toolbar():
+    progress, controls = st.columns([4, 1])
+    return progress, controls.popover(tr("Настройки"), use_container_width=True)
+
+
+def _back(step):
+    if step == 2:
+        st.button(tr("← К документам"), key="full_nav_1", on_click=_step, args=(1,))
+    else:
+        st.button(tr("← К заданию"), key="full_back_scope", on_click=_step, args=(2,))
 
 
 def _document_settings(cfg, server_window):
@@ -116,15 +134,17 @@ def _document_settings(cfg, server_window):
     key = "doc_limits_" + _key(cfg.llm_base, cfg.llm_model)[:16]
     profile = st.session_state.setdefault(key, {})
     ceiling = int(server_window or 0)
-    default_window = min(200000, ceiling) if ceiling > 0 else 200000
+    stored = load_window(cfg)
+    default_window = min(stored or 200000, ceiling) if ceiling > 0 else stored or 200000
 
     def number(label, name, default, low=256, high=32768):
         profile[name] = st.number_input(label, min_value=low, max_value=high,
                                         value=profile.get(name, default), step=1, key=key + "_" + name)
         return profile[name]
 
-    with st.expander(tr("Настройки документа · {model}", model=cfg.llm_model)):
-        st.caption(tr("Для этой модели в текущем сеансе. Лимиты чата и аудита не меняются. Температура — 0."))
+    with st.expander(tr("Лимиты модели")):
+        st.text(cfg.llm_model)
+        st.caption(tr("Лимиты действуют только для документов. Температура — 0."))
         window = number(tr("Окно документа, токенов"), "window", default_window, 1, 4000000)
         if ceiling:
             st.caption(tr("Окно по данным сервера: {n}", n=ceiling))
@@ -132,14 +152,25 @@ def _document_settings(cfg, server_window):
         generation = number(tr("Черновик, токенов"), "draft", 16000)
         chat = number(tr("Чат по документу, токенов"), "chat", 8000)
         timeout = number(tr("Тайм-аут подготовки документа на попытку, секунд"), "timeout", 300, 1, 1800)
-    known = False
-    if ceiling and window > ceiling:
-        st.error(tr("Окно документа превышает лимит сервера. Уменьшите его в настройках документа."))
-    elif ceiling or (cfg.llm_context_known and window <= cfg.llm_context_tokens):
-        known = True
-    else:
-        known = st.checkbox(tr("Подтверждаю, что модель поддерживает окно {n} токенов для документа", n=window),
-                            key=key + "_confirm_" + str(window))
+        # A gateway ceiling always wins, including over a previously confirmed value.
+        known = (window <= ceiling if ceiling else
+                 (cfg.llm_context_known and window <= cfg.llm_context_tokens) or stored == window)
+        if ceiling and not known:
+            st.error(tr("Окно документа превышает лимит сервера. Уменьшите его в настройках документа."))
+        elif not known:
+            known = st.checkbox(tr("Подтверждаю, что модель поддерживает окно {n} токенов для документа", n=window),
+                                key=key + "_confirm_" + str(window))
+        if cfg.llm_base and cfg.llm_model and (not ceiling or stored):
+            st.caption(tr("Сохраняется только размер окна для этой модели и шлюза на компьютере, где запущен MINT."))
+            try:
+                if stored != window and st.button(tr("Запомнить размер окна"), key=key+"_save", disabled=not known):
+                    save_window(cfg, window)
+                    st.rerun()
+                if stored and st.button(tr("Забыть сохранённый размер окна"), key=key+"_forget"):
+                    save_window(cfg, None)
+                    st.rerun()
+            except (OSError, RuntimeError, ValueError):
+                st.warning(tr("Не удалось изменить локальные настройки."))
     extras = {k: v for k, v in extra_body(cfg).items()
               if k not in {"temperature", "max_tokens", "max_completion_tokens"}}
     base = replace(cfg, llm_context_tokens=window, llm_context_known=known, llm_timeout=timeout,
@@ -192,25 +223,65 @@ def _generation_prompts(method):
 
 def _render_direct(cfg, prepared, roles, prefix, method, capture, prompts):
     state = st.session_state
-    st.caption(tr("Полные основания без поиска и предварительного определения функций. Укажите целевую систему вручную."))
-    target = st.text_input(tr("Для какой системы готовим задание?"), key=prefix+"_direct_target", max_chars=180)
-    options = {r["index"]: r["title"] for r in prepared["sections"] if r["status"] in {"empty", "instruction"}}
-    sections = st.multiselect(tr("Какие разделы шаблона заполнить?"), list(options), format_func=options.get,
-                              key=prefix+"_direct_sections")
-    st.caption(tr("Окно документа: {window} · Лимит черновика: {output} токенов",
-                  window=cfg.llm_context_tokens, output=cfg.max_tokens))
+    left, right = st.columns(2)
+    with left.container(border=True):
+        document_card(tr("Целевая система"), tr("MINT опишет изменения для этой системы."), icon="target")
+        target = st.text_input(tr("Для какой системы готовим задание?"), key=prefix+"_direct_target",
+                               placeholder=tr("Название системы"), label_visibility="collapsed", max_chars=180)
+        st.caption(tr("Оснований выбрано — {n}", n=len(roles)))
+        st.text(tr("Шаблон: {name}", name=state["full_prepared"][4]))
+        st.caption(tr("Модель получит полный текст выбранных оснований и шаблона."))
+    with right.container(border=True):
+        document_card(tr("Разделы шаблона"), tr("Выберите, что заполнить в Word."), icon="template")
+        options = {r["index"]: r["title"] for r in prepared["sections"] if r["status"] in {"empty", "instruction"}}
+        if not options:
+            st.warning(tr("Нет доступных разделов. Выберите шаблон с пустыми разделами или инструкциями."))
+        if len(options) <= 8:
+            sections = [i for i, title in options.items()
+                        if st.checkbox(_plain_label(title), key=prefix+f"_direct_{i}_include")]
+        else:
+            sections = st.multiselect(tr("Какие разделы шаблона заполнить?"), list(options), format_func=options.get,
+                                      key=prefix+"_direct_sections", placeholder=tr("Найти раздел"))
+        fixed = [r["title"] for r in prepared["sections"] if r["index"] not in options]
+        if fixed:
+            with st.popover(tr("Какие разделы останутся без изменений?")):
+                st.caption(tr("MINT заполняет только пустые разделы и разделы с подсказками."))
+                for title in fixed:
+                    st.text(title)
+    if method == "A3":
+        st.caption(tr("После генерации модель дополнительно проверит и перепишет черновик."))
     identity = _key(prefix, cfg.llm_base, cfg.llm_model, cfg.max_tokens, cfg.llm_context_tokens,
                     cfg.llm_extra_body, cfg.llm_no_reasoning, target, sections, method, prompts)
-    if st.button(tr("Сформировать черновик"), key=prefix+"_direct_generate", type="primary",
-                 disabled=not (target.strip() and sections and cfg.llm_context_known
-                               and all(v.strip() for v in prompts.values()))):
+    existing = state.get("full_draft")
+    resume = existing and existing[0] == identity
+    if not target.strip() or not sections:
+        st.caption(tr("Укажите систему и выберите хотя бы один раздел."))
+    if existing or state.get("full_imported"):
+        st.caption(tr("Повторная генерация заменит черновик и принятые правки после успешного ответа."))
+    back, middle, action = st.columns([2, 3, 2])
+    with back:
+        _back(2)
+    if resume and middle.button(tr("Открыть готовый черновик"), key=prefix+"_direct_resume",
+                                type="primary", use_container_width=True):
+        state["full_imported"] = None
+        _step(3)
+        st.rerun()
+    if not all(v.strip() for v in prompts.values()):
+        st.warning(tr("В настройках заполните или восстановите промпт генерации."))
+    if action.button(tr("Создать заново") if resume else tr("Сформировать черновик"), key=prefix+"_direct_generate",
+                     type="secondary" if resume else "primary", use_container_width=True,
+                     disabled=not (target.strip() and sections and cfg.llm_context_known
+                                   and all(v.strip() for v in prompts.values()))):
         trace = [] if capture else None
         try:
             with st.spinner(tr("Формирование черновика")):
                 initial = direct_draft(cfg, prepared, roles, target, sections, trace=trace,
                                        system_prompt=prompts["generate"])
-        except (DraftError, OSError, ValueError, RuntimeError):
-            st.error(tr("Не удалось обработать выборку."))
+        except DraftError as exc:
+            st.error(str(exc))
+            return
+        except (OSError, ValueError, RuntimeError):
+            st.error(tr("Не удалось сформировать черновик. Проверьте подключение к модели и повторите попытку."))
             return
         result = initial
         if method == "A3":
@@ -236,7 +307,100 @@ def _render_direct(cfg, prepared, roles, prefix, method, capture, prompts):
         st.rerun()
 
 
-def render_full_context(cfg, *, server_window=None):
+def _documents(cfg, names, saved):
+    state = st.session_state
+    if saved and "full_sources" not in state:
+        state["full_sources"] = saved[2]
+    left, right = st.columns(2)
+    with left.container(border=True):
+        document_card(tr("Документы-основания"), tr("Выберите в Вики документы с требованиями и решениями."))
+        sources = st.multiselect(tr("Документы-основания из вики"), names, key="full_sources",
+                                 placeholder=tr("Поиск по названию"), label_visibility="collapsed")
+        if not names:
+            st.info(tr("Сначала добавьте документы в базу знаний на боковой панели."))
+        roles = _document_roles(cfg, sources)
+    with right.container(border=True):
+        document_card(tr("Шаблон Word"), tr("Загрузите файл DOCX с разделами для заполнения."), icon="template")
+        filename, template = "", b""
+        if saved and not state.get("full_replace_template"):
+            filename, template = saved[4:]
+            st.text(filename)
+            if st.button(tr("Заменить шаблон"), key="full_replace"):
+                state["full_replace_template"] = True
+                st.rerun()
+        else:
+            uploaded = st.file_uploader(tr("Шаблон Word (.docx)"), type=["docx"], key="full_template",
+                                        label_visibility="collapsed")
+            if uploaded is not None:
+                filename, template = uploaded.name, uploaded.getvalue()
+            if saved and st.button(tr("Оставить прежний шаблон"), key="full_cancel_replace"):
+                state.pop("full_replace_template", None)
+                st.rerun()
+    sig = _key(_signature(cfg, sources), sha256(template).hexdigest())
+    prefix = "full_" + sig[:16]
+    note, action = st.columns([5, 2])
+    if not sources or not template:
+        note.caption(tr("Для продолжения нужны хотя бы одно основание и шаблон Word."))
+    else:
+        note.caption(tr("На следующем шаге вы выберете систему и разделы документа."))
+    if action.button(tr("Продолжить →"), type="primary", key=prefix+"_prepare",
+                     use_container_width=True, disabled=not sources or not template):
+        try:
+            with st.spinner(tr("Чтение оригиналов оснований")):
+                prepared = saved[1] if saved and saved[0] == sig else prepare_full_context(cfg, sources, template)
+            state["full_prepared"] = sig, prepared, sources, roles, filename, template
+            state.pop("full_replace_template", None)
+            _step(2)
+            st.rerun()
+        except DraftError as exc:
+            st.error(str(exc))
+        except (OSError, ValueError, RuntimeError):
+            st.error(tr("Не удалось обработать выборку."))
+
+
+def _source_preview(prepared, roles, filename, prefix):
+    with st.expander(tr("Проверить выбранные документы")):
+        st.text(tr("Шаблон: {name}", name=filename))
+        for name, role in roles.items():
+            st.text(name + " · " + _role_labels()[role])
+    with st.expander(tr("Что прочитал MINT: полные тексты оснований и шаблона")):
+        st.caption(tr("Точный преобразованный текст до передачи модели. Не передавайте рабочие данные за пределы контура."))
+        parsed = list(prepared["markdown"])
+        chosen = st.selectbox(tr("Исходный текст для просмотра"), list(range(len(parsed)+1)),
+                              format_func=lambda i: parsed[i] if i < len(parsed) else tr("Шаблон Word (.docx)"),
+                              key=prefix+"_parsed_source")
+        content = prepared["markdown"][parsed[chosen]] if chosen < len(parsed) else prepared["template"]
+        st.caption(tr("Символов: {n}", n=len(content)) + " · SHA-256: " + sha256(content.encode("utf-8")).hexdigest())
+        st.code(content, language=None)
+
+
+def _import_draft(cfg, prepared, roles, prefix):
+    state = st.session_state
+    upload = st.file_uploader(tr("Локальный черновик mint_full_context_private.json"), type=["json"],
+                              key=prefix + "_draft_import")
+    if upload is None:
+        return
+    try:
+        if upload.size > 64 * 1024 * 1024:
+            raise ValueError("Draft too large")
+        snapshot = json.loads(upload.getvalue())
+        imported = validate_draft(cfg, prepared, roles, snapshot)
+        imported["working_review"] = pack_review(imported["markdown"],
+            unpack_review(imported["markdown"], snapshot.get("working_review")))
+        if "change_analysis" in snapshot:
+            imported["change_analysis"] = validate_change_analysis(cfg, prepared, roles, imported, snapshot["change_analysis"])
+    except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
+        st.error(tr("Черновик не соответствует выбранным оригиналам, ролям или шаблону."))
+        return
+    state.pop("full_edit_session", None)
+    state.pop("full_word_result", None)
+    state["full_imported"] = imported, prefix + "_imported"
+    _step(3)
+    st.rerun()
+
+
+
+def render_full_context(cfg, *, server_window=None, toolbar=None):
     names, _ = list_kb_documents(cfg)
     state = st.session_state
     saved = state.get("full_prepared")
@@ -248,10 +412,13 @@ def render_full_context(cfg, *, server_window=None):
             _step(1)
             st.warning(tr("Откройте шаг 1 и прочитайте выбранные документы."))
             step, saved = 1, None
-    _navigate(step)
-    discovery_cfg, generation_cfg, chat_cfg = _document_settings(cfg, server_window)
+    progress, menu = toolbar or _toolbar()
+    with progress:
+        document_progress(step)
+    with menu:
+        discovery_cfg, generation_cfg, chat_cfg = _document_settings(cfg, server_window)
     # Keep input widgets across pages. Never copy buttons, uploads or consent flags.
-    if step != 2:
+    if step != 2 or state.pop("full_restore_scope", False):
         for key in list(state):
             if saved and key.startswith("full_" + sig[:16] + "_") and key.endswith(("_target", "_scope", "_objective", "_participants",
                     "_name", "_desc", "_include", "_sections", "_general", "_advanced",
@@ -259,97 +426,48 @@ def render_full_context(cfg, *, server_window=None):
                     "_direct_target", "_direct_sections", "_capture_input")):
                 state[key] = state[key]
     if step == 1:
-        if saved and "full_sources" not in state:
-            state["full_sources"] = sources
-        st.caption(tr("Выберите утверждённые основания из базы знаний и загрузите файл Word."))
-        sources = st.multiselect(tr("Документы-основания из вики"), names, key="full_sources")
-        roles = _document_roles(cfg, sources)
-        uploaded = st.file_uploader(tr("Шаблон Word (.docx)"), type=["docx"], key="full_template")
-        if uploaded is not None:
-            filename, template = uploaded.name, uploaded.getvalue()
-        elif saved:
-            st.text(tr("Шаблон: {name}", name=filename))
-        else:
-            filename, template = "", b""
-        sig = _key(_signature(cfg, sources), sha256(template).hexdigest())
-        prefix = "full_" + sig[:16]
-        if st.button(tr("Далее — выбрать функции"), type="primary", key=prefix + "_prepare", disabled=not sources or not template):
-            try:
-                with st.spinner(tr("Чтение оригиналов оснований")):
-                    if not saved or saved[0] != sig:
-                        prepared = prepare_full_context(cfg, sources, template)
-                state["full_prepared"] = sig, prepared, sources, roles, filename, template
-                _step(2)
-                st.rerun()
-            except DraftError as exc:
-                st.error(str(exc))
-            except (OSError, ValueError, RuntimeError):
-                st.error(tr("Не удалось обработать выборку."))
+        _documents(cfg, names, saved)
         return
+    if not generation_cfg.llm_context_known:
+        st.info(tr("Откройте «Настройки» → «Лимиты модели» и укажите или подтвердите размер окна для документа."))
     if step == 3:
-        st.button(tr("Назад к выбору функций"), key="full_back_scope", on_click=_step, args=(2,))
-        st.caption(tr("Черновик требует экспертной проверки."))
         if state.get("full_imported") is not None:
+            st.caption(tr("Восстановлен локальный черновик. Генерация не выполнялась."))
             imported, key = state["full_imported"]
-            _render_working_draft(cfg, chat_cfg, template, prepared, roles, imported, key, imported=True)
+            _render_working_draft(cfg, chat_cfg, template, prepared, roles, imported, key, menu, imported=True)
         else:
             run_sig, result = state["full_draft"]
-            _render_working_draft(cfg, chat_cfg, template, prepared, roles, result, "full_result_" + run_sig)
+            _render_working_draft(cfg, chat_cfg, template, prepared, roles, result, "full_result_" + run_sig, menu)
         return
-    with st.expander(tr("Проверить выбранные документы")):
-        st.text(tr("Шаблон: {name}", name=filename))
-        for name, role in roles.items():
-            st.text(name + " · " + _role_labels()[role])
     prefix = "full_" + sig[:16] + "_" + _key(roles, prepared["revisions"])[:12]
-    with st.expander(tr("Что прочитал MINT: полные тексты оснований и шаблона")):
-        st.caption(tr("Точный преобразованный текст до передачи модели. Не передавайте рабочие данные за пределы контура."))
-        parsed = list(prepared["markdown"])
-        chosen = st.selectbox(tr("Исходный текст для просмотра"), list(range(len(parsed)+1)),
-                              format_func=lambda i: parsed[i] if i < len(parsed) else tr("Шаблон Word (.docx)"),
-                              key=prefix+"_parsed_source")
-        content = prepared["markdown"][parsed[chosen]] if chosen < len(parsed) else prepared["template"]
-        st.caption(tr("Символов: {n}", n=len(content)) + " · SHA-256: " + sha256(content.encode("utf-8")).hexdigest())
-        st.code(content, language=None)
-    if st.checkbox(tr("Проверить ранее сохранённый черновик"), key=prefix + "_import_mode"):
-        upload = st.file_uploader(tr("Локальный черновик mint_full_context_private.json"), type=["json"],
-                                  key=prefix + "_draft_import")
-        if upload is None:
-            return
-        try:
-            if upload.size > 64 * 1024 * 1024:
-                raise ValueError("Draft too large")
-            snapshot = json.loads(upload.getvalue())
-            imported = validate_draft(cfg, prepared, roles, snapshot)
-            imported["working_review"] = pack_review(imported["markdown"],
-                unpack_review(imported["markdown"], snapshot.get("working_review")))
-            if "change_analysis" in snapshot:
-                imported["change_analysis"] = validate_change_analysis(cfg, prepared, roles, imported, snapshot["change_analysis"])
-        except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
-            st.error(tr("Черновик не соответствует выбранным оригиналам, ролям или шаблону."))
-            return
-        st.caption(tr("Восстановлен локальный черновик. Генерация не выполнялась."))
-        state["full_imported"] = imported, prefix + "_imported"
-        _step(3)
-        st.rerun()
-        return
-
-    methods = {"A1": tr("A1 — текущая генерация с выбором функций"),
-               "A2": tr("A2 — прямой запрос без перечня функций"),
-               "A3": tr("A3 — прямой запрос и повторная сверка")}
-    method = st.radio(tr("Способ генерации полного контекста"), list(methods), format_func=methods.get,
-                      key=prefix+"_direct_mode")
-    capture = st.checkbox(tr("Сохранить точные входные сообщения LLM для приватной выгрузки"),
-                          key=prefix+"_capture_input")
-    if capture:
-        st.caption(tr("Трасса содержит полные тексты оснований, хранится только в сеансе и не входит в обычный отчёт."))
-    else:
-        state.pop("full_discovery_trace", None)
-        state.pop("full_input_trace", None)
-    prompts = _generation_prompts(method)
+    with menu:
+        with st.expander(tr("Способ генерации")):
+            methods = {"A2": tr("A2 — прямой запрос без перечня функций"),
+                       "A1": tr("A1 — выбор функций и возможность поиска по Вики"),
+                       "A3": tr("A3 — прямой запрос и повторная сверка")}
+            method = st.radio(tr("Способ генерации полного контекста"), list(methods), format_func=methods.get,
+                              key=prefix+"_direct_mode")
+            capture = st.checkbox(tr("Сохранить точные входные сообщения LLM для приватной выгрузки"),
+                                  key=prefix+"_capture_input")
+            if capture:
+                st.caption(tr("Трасса содержит полные тексты оснований, хранится только в сеансе и не входит в обычный отчёт."))
+            else:
+                state.pop("full_discovery_trace", None)
+                state.pop("full_input_trace", None)
+        prompts = _generation_prompts(method)
+        _source_preview(prepared, roles, filename, prefix)
+        with st.expander(tr("Открыть сохранённый черновик")):
+            _import_draft(cfg, prepared, roles, prefix)
+    imported = state.get("full_imported")
+    if imported and imported[1] == prefix + "_imported":
+        if st.button(tr("Вернуться к загруженному черновику"), key=prefix + "_reopen"):
+            _step(3)
+            st.rerun()
     if method != "A1":
         _render_direct(generation_cfg, prepared, roles, prefix, method, capture, prompts)
         return
 
+    _back(2)
     model_sig = _key(sig, prepared["revisions"], roles, cfg.llm_base, cfg.llm_model,
                      discovery_cfg.max_tokens, discovery_cfg.llm_context_tokens, discovery_cfg.llm_extra_body,
                      discovery_cfg.llm_no_reasoning, prompts["discover"])
@@ -398,7 +516,8 @@ def render_full_context(cfg, *, server_window=None):
     st.subheader(tr("Какие функции описать для системы {target}?", target=context["target"]))
     functions, selected, valid = _choose_functions(catalogue, view, prepared)
     catalogue = {**catalogue, "functions": functions}
-    general = st.checkbox(tr("Включить общесистемные требования"), value=True, key=view + "_general")
+    state.setdefault(view + "_general", True)
+    general = st.checkbox(tr("Включить общесистемные требования"), key=view + "_general")
     options = {row["index"]: row["title"] for row in prepared["sections"]}
     sections = st.multiselect(tr("Какие разделы шаблона заполнить?"), list(options),
                               format_func=options.get, key=view + "_sections")
@@ -486,15 +605,21 @@ def render_full_context(cfg, *, server_window=None):
             st.error(tr("Не удалось обработать выборку."))
 
 
-def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, view, *, imported=False):
+def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, view, menu, *, imported=False):
     diag = original.get("diagnostics", {})
-    if diag.get("experiment"):
-        st.caption(tr("Эксперимент: {method}", method=diag["experiment"]))
     if diag.get("repair_failed"):
         st.warning(tr("Повторная сверка не завершилась. Показан исходный A2, а не A3."))
-    result = render_editor(cfg, prepared, roles, original, view, chat_cfg=chat_cfg)
-    render_word_export(cfg, template, prepared, roles, result, view)
-    with st.expander(tr("Выгрузки и диагностика")):
+    back, mode, options, download = st.columns([2, 3, 2, 2])
+    with back:
+        _back(3)
+    review = mode.toggle(tr("Согласование по пунктам"), key=view+"_review_rows")
+    result = render_editor(cfg, prepared, roles, original, view, chat_cfg=chat_cfg, review=review)
+    with download:
+        render_word_export(cfg, template, prepared, roles, result, view, options_slot=options)
+    with menu.expander(tr("Выгрузки и диагностика")):
+        show_review = st.checkbox(tr("Открыть экспериментальную независимую сверку"), key=view + "_show_review")
+        if diag.get("experiment"):
+            st.caption(tr("Эксперимент: {method}", method=diag["experiment"]))
         if result.get("diagnostics"):
             diag = result["diagnostics"]
             st.caption(tr("По данным шлюза · Вход: {a} · Ответ: {b} · Рассуждение: {c} · Завершение: {d}",
@@ -532,7 +657,7 @@ def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, vi
         st.download_button(tr("Скачать отчёт полного контекста"),
                            json.dumps(result, ensure_ascii=False, indent=2),
                            file_name="mint_full_context_private.json", mime="application/json", key=view + "_json")
-    if st.checkbox(tr("Открыть экспериментальную независимую сверку"), key=view + "_show_review"):
+    if show_review:
         if result.get("neo4j_context"):
             st.warning(tr("Независимая сверка оценивает только проектные основания, не справочные опоры G/W."))
         elif result.get("reference_context"):

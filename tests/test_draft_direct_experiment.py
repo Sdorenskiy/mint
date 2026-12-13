@@ -158,6 +158,10 @@ render_full_context(cfg, server_window=200000)
         at.session_state["full_step"] = 2
         at.run()
         assert not at.exception and ask.call_count == 0
+        assert at.radio(key=prefix+"_direct_mode").value == "A2"
+        assert full.sha256(at.text_area(key=genkey).value.encode()).hexdigest() == (
+            "00f8f92f3ac6a046841d2c6cfd1952af023d74bb8fc080fe6e4f221459fc4aaa")
+        at.radio(key=prefix+"_direct_mode").set_value("A1").run()
         assert at.text_area(key="full_prompt_editor_ru_draft_full_context_discover")
         assert at.text_area(key="full_prompt_editor_ru_draft_full_context_generate")
         at.radio(key=prefix+"_direct_mode").set_value("A2").run()
@@ -172,7 +176,7 @@ render_full_context(cfg, server_window=200000)
         at.text_area(key=genkey).set_value("Test generation").run()
         at.text_area(key=reviewkey).set_value("Test review").run()
         at.text_input(key=prefix+"_direct_target").set_value("Target").run()
-        at.multiselect(key=prefix+"_direct_sections").set_value([0]).run()
+        at.checkbox(key=prefix+"_direct_0_include").check().run()
         at.checkbox(key=prefix+"_capture_input").set_value(True).run()
         at.text_area(key=reviewkey).set_value(" ").run()
         assert at.button(key=prefix+"_direct_generate").disabled and ask.call_count == 0
