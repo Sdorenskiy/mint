@@ -24,6 +24,10 @@ python tests/run_all.py      # about 10 s, no network or models needed
 The tests simulate the LLM gateway and generate test documents on the fly, so you do not need model access
 to work on MINT. To try the real interface without a gateway, use Ollama ([docs/OLLAMA.md](docs/OLLAMA.md)).
 
+## Prompt-quality experiments
+
+Expose the tested prompt as an explicit stage-local complete replacement in the experiment UI, with reset to the shipped text, exact input inspection and hashes. Do not silently concatenate hidden system instructions or require a PR for every experiment. Pass overrides explicitly without mutating the global prompt catalogue. Test the actual UI-to-gateway path, blank/reset behaviour and invalidation of prior results. Private input exports are opt-in, session-local and exclude credentials; never commit user inputs or traces.
+
 ## Experimental dependencies
 
 Install experiment-only libraries or services explicitly online; do not prepare offline wheels/bundles until promoted to supported functionality. Keep them optional, out of normal requirements and update/install, and make missing dependencies non-fatal. Use the existing trusted gateway and verify dependency compatibility. Core offline support stays unchanged.
