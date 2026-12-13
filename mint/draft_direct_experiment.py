@@ -24,9 +24,10 @@ def _input(cfg, prepared, roles, target, sections):
     return payload
 
 
-def direct_draft(cfg, prepared, roles, target, sections, *, trace=None):
+def direct_draft(cfg, prepared, roles, target, sections, *, trace=None, system_prompt=None):
     payload = _input(cfg, prepared, roles, target, sections)
-    answer, diag = _call(cfg, "draft_direct_generate", payload, int(cfg.max_tokens), trace=trace)
+    answer, diag = _call(cfg, "draft_direct_generate", payload, int(cfg.max_tokens), trace=trace,
+                         system_prompt=system_prompt)
     _verify_originals(cfg, prepared)
     return {"format": "mint-full-context/1", "mint": MINT_VERSION, "model": str(cfg.llm_model),
             "context": payload["context"], "roles": dict(roles),
@@ -37,7 +38,7 @@ def direct_draft(cfg, prepared, roles, target, sections, *, trace=None):
             "requires_expert_review": True}
 
 
-def review_direct_draft(cfg, prepared, roles, initial, *, trace=None):
+def review_direct_draft(cfg, prepared, roles, initial, *, trace=None, system_prompt=None):
     from .draft_full_review import validate_draft
     fixed = validate_draft(cfg, prepared, roles, initial)
     if (initial.get("diagnostics", {}).get("experiment") != "A2"
@@ -46,7 +47,8 @@ def review_direct_draft(cfg, prepared, roles, initial, *, trace=None):
     payload = _input(cfg, prepared, roles, fixed["context"]["target"],
                      [s["index"] for s in fixed["selected_sections"]])
     payload["draft"] = fixed["markdown"]
-    answer, diag = _call(cfg, "draft_direct_review", payload, int(cfg.max_tokens), trace=trace)
+    answer, diag = _call(cfg, "draft_direct_review", payload, int(cfg.max_tokens), trace=trace,
+                         system_prompt=system_prompt)
     _verify_originals(cfg, prepared)
     return {**initial, "markdown": answer,
             "diagnostics": {**diag, "reference_mode": "base", "experiment": "A3",
