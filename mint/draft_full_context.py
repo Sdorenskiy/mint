@@ -72,8 +72,20 @@ def _payload(prepared, roles):
             "sections": prepared["sections"]}
 
 
-def full_context_budget(cfg, stage, payload, output_tokens):
-    system = render(stage)
+MAX_SYSTEM_PROMPT_CHARS = 32768
+
+
+def resolve_system_prompt(stage, override=None):
+    """An explicit override replaces the default verbatim, never appends to it."""
+    if override is None:
+        return render(stage)
+    if not isinstance(override, str) or not override.strip() or len(override) > MAX_SYSTEM_PROMPT_CHARS:
+        raise ValueError("Invalid system prompt")
+    return override
+
+
+def full_context_budget(cfg, stage, payload, output_tokens, *, system_prompt=None):
+    system = resolve_system_prompt(stage, system_prompt)
     content = json.dumps(payload, ensure_ascii=False)
     # One byte per token plus message overhead is deliberately conservative for
     # byte-based tokenizers. The gateway can have its own unknown overhead.
@@ -93,10 +105,10 @@ def full_context_budget(cfg, stage, payload, output_tokens):
             "user_chars": len(content)}
 
 
-def _call(cfg, stage, payload, output_tokens, *, diagnostic=None, trace=None):
-    system = render(stage)
+def _call(cfg, stage, payload, output_tokens, *, diagnostic=None, trace=None, system_prompt=None):
+    system = resolve_system_prompt(stage, system_prompt)
     content = json.dumps(payload, ensure_ascii=False)
-    budget = full_context_budget(cfg, stage, payload, output_tokens)
+    budget = full_context_budget(cfg, stage, payload, output_tokens, system_prompt=system)
     if diagnostic is not None:
         diagnostic.update(budget, request_sent=False, response_chars=0, application_calls=0)
     estimated, context_limit = budget["input_tokens_estimate"], budget["context_limit"]
@@ -143,14 +155,15 @@ def _signature(prepared, roles):
                               sort_keys=True, ensure_ascii=False))
 
 
-def propose_full_context(cfg, prepared, roles, current=None, *, trace=None):
+def propose_full_context(cfg, prepared, roles, current=None, *, trace=None, system_prompt=None):
     """Propose context and a single function catalogue from unfiltered documents."""
     _verify_originals(cfg, prepared)
     payload = _payload(prepared, roles)
     current = normalize_context(current or {})
     payload["current"] = current
     answer, diagnostics = _call(cfg, "draft_full_context_discover", payload,
-                                int(cfg.max_tokens), **({"trace": trace} if trace is not None else {}))
+                                int(cfg.max_tokens), **({"trace": trace} if trace is not None else {}),
+                                **({"system_prompt": system_prompt} if system_prompt is not None else {}))
     try:
         raw = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", answer.strip(), flags=re.I))
         proposed = normalize_context(raw["context"])
@@ -167,7 +180,8 @@ def propose_full_context(cfg, prepared, roles, current=None, *, trace=None):
 
 
 def generate_full_context(cfg, prepared, roles, catalogue, context, selected, sections, *, general=False,
-                          project_graph=None, graph_focus=None, reference_context=None, neo4j_context=None, trace=None):
+                          project_graph=None, graph_focus=None, reference_context=None, neo4j_context=None, trace=None,
+                          system_prompt=None):
     """Generate a Markdown draft for explicitly selected sections, not a Word edit."""
     _verify_originals(cfg, prepared)
     context = confirm_context(context)
@@ -210,7 +224,8 @@ def generate_full_context(cfg, prepared, roles, catalogue, context, selected, se
                                             functions=[functions[f]["name"] for f in selected])
         payload["neo4j_context"] = draft_graph_wire(neo4j)
     answer, diagnostics = _call(cfg, "draft_full_context_generate", payload, int(cfg.max_tokens),
-                                **({"trace": trace} if trace is not None else {}))
+                                **({"trace": trace} if trace is not None else {}),
+                                **({"system_prompt": system_prompt} if system_prompt is not None else {}))
     if neo4j is not None:
         validate_draft_graph_context(cfg, prepared, neo4j)
         diagnostics.update(reference_mode=neo4j["mode"], graph_rows=len(neo4j["graph_rows"]),
