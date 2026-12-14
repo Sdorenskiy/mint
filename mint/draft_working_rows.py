@@ -1,4 +1,5 @@
 """Review rows are exact views of the canonical Markdown, not inferred requirements."""
+from bisect import bisect_right
 from collections import Counter
 from hashlib import sha256
 import json
@@ -13,10 +14,48 @@ def _row_hash(value):
     return sha256(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+_NUMBER = re.compile(r"^([ ]{0,3})(?:\*\*|__)?(?:\d+(?:\.\d+)+(?:[.)])?|\d+[.)])(?:\*\*|__)?[ \t]+")
+_BULLET = re.compile(r"^\s*[-+*][ \t]+")
+_SOURCE = re.compile(r"^(?:\*\*|__)?(?:основани[ея]|источник[и]?|ссылк[аи]|sources?|references?|basis|evidence)(?:\*\*|__)?\s*:", re.I)
+
+
+def _group_items(markdown, rows):
+    """Join only structural dependants. Do not guess boundaries of ordinary prose."""
+    result = []
+    active = None
+    for row in rows:
+        value = row["text"]
+        marker = _NUMBER.match(value)
+        if active and row["kind"] not in ("table", "code"):
+            gap = markdown[active["end"]:row["start"]]
+            indented = len(value) - len(value.lstrip(" ")) >= active["indent"] + (2 if marker else 1)
+            source = _SOURCE.match(value.strip())
+            bullet = _BULLET.match(value)
+            if (not gap.strip() and active["section"] == row["section"]
+                    and (source or (not active["sources"] and
+                         (indented or (bullet and (active["list"] or gap.count("\n") <= 1)))))):
+                active["end"] = row["end"]
+                active["sources"] |= bool(source)
+                active["list"] |= bool(bullet)
+                continue
+        active = None
+        if marker and row["kind"] == "item":
+            active = row
+            row.update(indent=len(marker[1]), sources=False, list=value.rstrip().endswith(":"))
+        result.append(row)
+    for row in result:
+        if "indent" in row:
+            del row["indent"], row["sources"], row["list"]
+            row["kind"] = "requirement"
+            row["text"] = markdown[row["start"]:row["end"]]
+        row["anchor"] = _row_hash([row["section"], row["kind"], row["text"]])
+    return result
+
+
 def working_rows(markdown):
     """All nonblank non-heading blocks, in original order, with exact offsets.
 
-    A table or fenced block is kept whole. Heading paths and exact content
+    Numbered items include dependent lists and sources. Tables and fences stay whole. Heading paths and exact content
     determine identity; duplicate anchors are deliberately not transferable.
     No semantic classification or claim of unique requirement coverage.
     """
@@ -39,7 +78,7 @@ def working_rows(markdown):
             section = tuple(t for _, t in path)
             rows.append({"section": list(section), "kind": kind, "text": text,
                          "start": offsets[start], "end": offsets[start] + len(text),
-                         "line": start + 1, "anchor": _row_hash([section, kind, text])})
+                         "line": start + 1})
         start, kind = None, None
 
     for i, line in enumerate(lines):
@@ -76,13 +115,14 @@ def working_rows(markdown):
         if re.fullmatch(r"(?:-{3,}|\*{3,}|_{3,})", stripped):
             flush(i)
             continue
-        if re.match(r"^\s{0,3}(?:[-+*]|\d+[.)])\s+", line):
+        if _NUMBER.match(line) or _BULLET.match(line):
             flush(i)
             start, kind = i, "item"
         elif kind == "table" or start is None:
             flush(i)
             start, kind = i, "paragraph"
     flush(len(lines))
+    rows = _group_items(markdown, rows)
     counts = Counter(r["anchor"] for r in rows)
     seen = Counter()
     for r in rows:
@@ -91,6 +131,16 @@ def working_rows(markdown):
         r["id"] = a + ":" + str(seen[a])
         r["unique"] = counts[a] == 1
     return rows
+
+
+def word_rows(markdown, ranges):
+    """Project canonical rows into the same bodies and order as Word."""
+    rows = working_rows(markdown)
+    if ranges is None:
+        return rows
+    lines = [r["line"] - 1 for r in rows]
+    return [row for start, end in ranges.values()
+            for row in rows[bisect_right(lines, start):bisect_right(lines, end - 1)]]
 
 
 def review_state(markdown, decisions=None):

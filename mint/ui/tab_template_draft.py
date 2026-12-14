@@ -22,12 +22,14 @@ from .draft_progress_ui import render_progress
 
 
 def render_template_draft_tab(cfg, glossary, *, server_window=None):
-    with st.expander(tr("Расширенные настройки")):
-        engines = {"v2": tr("V2 — экспериментальный"), "legacy": tr("Прежний генератор (временно)"),
-                   "v3_sample": tr("V3 — эксперимент извлечения фактов"),
-                   "full_context": tr("Полный контекст — эксперимент")}
-        engine = st.radio(tr("Режим формирования"), list(engines), horizontal=True,
-                          index=list(engines).index("full_context"), key="draft_engine", format_func=engines.__getitem__)
+    progress, controls = st.columns([4, 1])
+    menu = controls.popover(tr("Настройки"), use_container_width=True)
+    with menu.expander(tr("Генератор документа")):
+        engines = {"full_context": tr("По документам целиком"),
+                   "v2": tr("V2 — экспериментальный"), "v3_sample": tr("V3 — эксперимент извлечения фактов"),
+                   "legacy": tr("Прежний генератор (временно)")}
+        engine = st.radio(tr("Режим формирования"), list(engines),
+                          key="draft_engine", format_func=engines.__getitem__)
         pilot = engine == "v2"
         registry_only = pilot and st.checkbox(tr("Сначала проверить реестр требований (без Word)"),
                                               value=True, key="draft_registry_only")
@@ -38,11 +40,13 @@ def render_template_draft_tab(cfg, glossary, *, server_window=None):
                 st.session_state["target_expert_review"] = True
             expert = st.checkbox(tr("Согласование требований перед декомпозицией"),
                                  key="target_expert_review", disabled=not registry_only)
+    if engine != "full_context":
+        progress.subheader(engines[engine])
     if engine == "v3_sample":
         render_atomic_sample(cfg)
         return
     if engine == "full_context":
-        render_full_context(cfg, server_window=server_window)
+        render_full_context(cfg, server_window=server_window, toolbar=(progress, menu))
         return
     if registry_only:
         render_draft_wizard(cfg, expert=expert, reset_cache=reset_extract_cache)

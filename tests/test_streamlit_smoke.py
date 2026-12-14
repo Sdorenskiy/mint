@@ -46,7 +46,9 @@ try:
     res["tabs_ru"] = [str(t.label) for t in at.tabs]
     res["new_chat_empty"] = has_button(at, "chat_clear_btn")
     res["draft_default_steps"] = (at.radio(key="draft_engine").value == "full_context"
-                                  and all(has_button(at, f"full_nav_{i}") for i in range(1, 4)))
+                                  and any(w.key == "full_sources" for w in at.multiselect)
+                                  and any("mint-progress" in w.value and "aria-current" in w.value for w in at.markdown)
+                                  and not has_button(at, "full_back_scope"))
     at.radio(key="draft_engine").set_value("v2").run()
     res["draft_v2_disabled"] = (at.checkbox(key="draft_registry_only").value and at.button(key="wizard_materials_next").disabled
                                 and not has_button(at, "target_prepare") and at.button(key="wizard_stage_5").disabled)

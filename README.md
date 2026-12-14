@@ -240,11 +240,21 @@ no internet access); the layout is automatic — refine the diagram in draw.io o
 
 ## Document drafting
 
-Full context opens by default. Select the sources and template, confirm functions and sections, then review the draft and export Word. Discovery and generation send the complete parsed sources to the selected gateway. Verify that the gateway is appropriate for these documents.
+MINT uses one full-document drafting request by default (A2). This sends the entire parsed sources and template to the selected gateway without additional Wiki or graph retrieval. Check that the gateway is appropriate for these documents.
 
-Document settings apply to the current model and session. The proposed window is 200,000 tokens, capped at the server limit when reported. If prompted, check the window with the gateway administrator before confirming. Discovery, draft and document chat reserve 4,000, 16,000 and 8,000 output tokens respectively. Each attempt has a 300-second timeout. Step three shows gateway counters under Downloads and diagnostics when available.
+1. **Documents.** Choose Wiki sources, check their roles and upload a DOCX template.
+2. **Scope.** Enter the target system and select sections. Returning to the same settings lets you reopen the draft without another model call. Regeneration replaces the current draft and its edits only after a successful response.
+3. **Draft.** Read the entire text or one section on the left. On the right, ask about the document or request changes to a specific clause. Check each proposal before applying. Switch on **Review by item** for individual decisions. Check **Word sections**, build the file and download it. Rebuild after editing.
 
-**Other modes** are available in advanced settings.
+Use **Refine this proposal** to send the previous suggestion with your clarification. Check that the new version keeps the details you wanted. MINT applies changes only after confirmation.
+
+Once Word sections are mapped, the preview and review table default to those sections. Choose the entire draft to inspect other material. Numbered items include attached lists and source lines. Changing a source or list also reopens the item. Decisions carry over only for unchanged, unambiguous items. Older drafts may need review again. A3 falls back to A2 with a warning if a selected section is missing, duplicated or empty. This check covers structure only.
+
+Open Settings in step two to edit prompts, reopen a saved JSON draft or change how drafting works. A1 includes function selection and optional retrieval. A3 adds a second review and revision. In step three, Downloads and diagnostics in Settings includes Markdown, JSON and available gateway counters.
+
+Under Settings → Model limits, the suggested context is 200,000 tokens, capped by any smaller server limit. If prompted, check the window with the gateway administrator before confirming. **Remember window size** saves only the number for this gateway and model in the home directory of the account running MINT. Sessions sharing this account share the setting. You can remove it there. Discovery, draft and document chat reserve 4,000, 16,000 and 8,000 output tokens respectively. Each attempt has a 300-second timeout.
+
+**Other generators** are available in Settings.
 
 Select source documents from the wiki and upload a DOCX. **Template with instructions** fills identified locations in a copy while keeping its structure and fixed text. **Completed example** creates a new Word document using the example’s headings and simple table structure. The selected source documents supply the content.
 

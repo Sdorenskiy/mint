@@ -165,6 +165,9 @@ def _write_blocks(doc, target, blocks):
                     p.style = doc.styles["List Bullet"]
                 else:
                     p.add_run("• ")
+            if kind == "subheading":
+                p.paragraph_format.keep_with_next = True
+                p.paragraph_format.keep_together = True
             _inline(p, value, bold=kind == "subheading")
             element = p._p
             counts["paragraphs"] += 1
@@ -173,6 +176,26 @@ def _write_blocks(doc, target, blocks):
     for p in target["remove"]:
         p._p.getparent().remove(p._p)
     return counts
+
+
+def word_ranges(markdown, mapping, sections):
+    """Zero-based [heading, end) ranges, in template order. Shared by UI and DOCX."""
+    headings = markdown_headings(markdown)
+    known = {_title(section["title"]) for section in sections}
+    used = set(mapping.values())
+    if len(used) != len(mapping) or not used.issubset(headings):
+        raise ValueError("Invalid heading mapping")
+    ends = [len(markdown.splitlines())] * 7
+    boundaries = {}
+    for i in reversed(headings):
+        level = headings[i]["level"]
+        if i in used:
+            boundaries[i] = ends[level]
+        # Any selected or known template heading terminates every earlier body.
+        first = 1 if i in used or _title(headings[i]["title"]) in known else level
+        for depth in range(first, 7):
+            ends[depth] = i
+    return {idx: (mapping[idx], boundaries[mapping[idx]]) for idx in sorted(mapping)}
 
 
 def export_word(cfg, template, prepared, roles, draft, mapping):
@@ -188,18 +211,14 @@ def export_word(cfg, template, prepared, roles, draft, mapping):
         raise ValueError("Invalid section mapping")
     headings = markdown_headings(snapshot["markdown"])
     lines = snapshot["markdown"].splitlines()
-    known = {_title(t["title"]) for t in targets.values()}
+    ranges = word_ranges(snapshot["markdown"], mapping, targets.values())
     planned = {}
-    used_lines = set(mapping.values())
     for idx, line in mapping.items():
         target = targets.get(idx)
         if (not target or target["title"] != selected[idx]
                 or target["status"] not in {"empty", "instruction"} or line not in headings):
             raise ValueError("Unsafe section mapping")
-        # Never include a mapped or known template heading in another section body.
-        end = next((i for i, h in headings.items() if i > line and
-                    (i in used_lines or h["level"] <= headings[line]["level"]
-                     or _title(h["title"]) in known)), len(lines))
+        _, end = ranges[idx]
         planned[idx] = _blocks(lines[line + 1:end])
     report = {"draft_sha256": sha256(snapshot["markdown"].encode("utf-8")).hexdigest(),
               "sections": [], "omitted_selected": [selected[i] for i in selected if i not in mapping],

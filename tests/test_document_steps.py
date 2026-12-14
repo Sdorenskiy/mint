@@ -1,6 +1,13 @@
 """Exercise the full-context UI with real Streamlit widgets and a fake gateway."""
+import io
+import json
+from dataclasses import replace
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import sys
 from pathlib import Path
+
+from docx import Document
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
@@ -77,10 +84,12 @@ sources(["AR", "FT"])
 roles = {"FT": "need", "AR": "architecture"}
 assert [w.value for w in at.selectbox] == ["architecture", "need"]
 widget(at.button, "_prepare").click().run()
-assert len(at.get("file_uploader")) == 0 and at.session_state.full_step == 2
+assert not any(w.key == "full_template" for w in at.get("file_uploader")) and at.session_state.full_step == 2
 at.button(key="full_nav_1").click().run()
 assert [w.value for w in at.selectbox] == ["architecture", "need"]
 widget(at.button, "_prepare").click().run()
+assert widget(at.radio, "_direct_mode").value == "A2"
+widget(at.radio, "_direct_mode").set_value("A1").run()
 assert widget(at.button, "_discover").disabled
 widget(at.checkbox, "_confirm_200000").check().run()
 widget(at.text_area, "_draft_full_context_discover").set_value("Test A1 discovery prompt").run()
@@ -114,8 +123,8 @@ at.session_state.fail = True
 widget(at.button, "_generate").click().run()
 assert at.error and at.session_state.full_edit_session["draft"]["roles"] == roles
 widget(at.button, "_resume").click().run()
-assert any("Saved output" in w.value for w in at.text_area)
-at.button(key="full_nav_2").click().run()
+assert "Saved output" in at.session_state.full_edit_session["draft"]["markdown"] and at.get("html")
+at.button(key="full_back_scope").click().run()
 at.session_state.project_graph_result = {"signature": "same", "nodes": [{"id": "x", "name": "Other"}]}
 widget(at.checkbox, "_advanced").check().run()
 widget(at.checkbox, "_use_graph").check().run()
@@ -129,4 +138,126 @@ small = AppTest.from_string(APP.replace("ui.render_full_context(cfg)", "ui.rende
 assert widget(small.number_input, "_window").value == 32768
 widget(small.number_input, "_window").set_value(200000).run()
 assert small.error
+# The ordinary path uses real Markdown, validation and Word mapping. No live model.
+from mint.config import Settings
+from mint.document_window import load_window, save_window
+from mint.ui.theme import document_preview_html
+
+preview = document_preview_html("# Title\n\n| A | B |\n| --- | --- |\n| **X** | <img src='tracker'> |")
+assert "<table>" in preview and "<strong>X</strong>" in preview and "<img" not in preview
+assert "&lt;script&gt;" in document_preview_html("| invalid\n<script>alert('x')</script>")
+
+with TemporaryDirectory() as home, patch("mint.document_window.Path.home", return_value=Path(home)):
+    cfg = Settings(llm_url="https://demo.invalid/v1", llm_model="demo", llm_api_key="unused")
+    assert load_window(cfg) is None
+    window_app = APP.replace('llm_model="test"', 'llm_model="demo", llm_url="https://demo.invalid/v1"')
+    profile = AppTest.from_string(window_app, default_timeout=30).run()
+    assert widget(profile.button, "_save").disabled
+    widget(profile.checkbox, "_confirm_200000").check().run()
+    assert load_window(cfg) is None
+    widget(profile.button, "_save").click().run()
+    assert load_window(cfg) == 200000
+    assert load_window(replace(cfg, llm_url="https://other.invalid/v1")) is None
+    assert load_window(replace(cfg, llm_model="other")) is None
+    path, = Path(home).glob(".mint/document-limits/*.json")
+    assert json.loads(path.read_text()) == {"window": 200000} and "demo" not in path.name
+    later = AppTest.from_string(window_app, default_timeout=30).run()
+    assert not any("_confirm_" in str(w.key) for w in later.checkbox)
+    capped = AppTest.from_string(window_app.replace("ui.render_full_context(cfg)",
+                                 "ui.render_full_context(cfg, server_window=32000)"), default_timeout=30).run()
+    assert widget(capped.number_input, "_window").value == 32000
+    widget(capped.number_input, "_window").set_value(200000).run()
+    assert capped.error
+    widget(later.button, "_forget").click().run()
+    assert load_window(cfg) is None and not path.exists()
+    save_window(cfg, 32768)
+    path.write_text('{"window":true}')
+    assert load_window(cfg) is None
+
+WORKSPACE = r"""
+from mint.config import Settings
+from mint.ui.draft_full_context_ui import render_full_context
+render_full_context(Settings(llm_model="test", kb_dir="."), server_window=200000)
+"""
+doc = Document()
+doc.add_heading("Functions", 1)
+doc.add_paragraph("[Describe functions.]")
+doc.add_heading("Protected", 1)
+doc.add_paragraph("Fixed text.")
+stream = io.BytesIO()
+doc.save(stream)
+with TemporaryDirectory() as root:
+    from mint.kb import source_path
+    source = source_path(Settings(kb_dir=root), "source.md")
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("Accept a request only within working hours.", encoding="utf-8")
+    script = WORKSPACE.replace('kb_dir="."', 'kb_dir=' + repr(root))
+    edit = json.dumps({"message": "Clarify.", "edits": [{"old": "Accept a request.",
+                       "new": "Accept a request only within working hours."}]})
+    combined = edit.replace("only within working hours", "only within working hours on weekdays")
+    with patch("mint.ui.draft_full_context_ui.list_kb_documents", return_value=(["source.md"], 1)), \
+            patch("mint.draft_full_context.document_to_markdown", return_value="# Functions"), \
+            patch("mint.draft_full_context.ask_llm", side_effect=["# Functions\nAccept a request.", edit, edit, "bad reply", combined]) as ask:
+        at = AppTest.from_string(script, default_timeout=30).run()
+        assert widget(at.button, "_prepare").disabled
+        sources(["source.md"])
+        at.selectbox[0].set_value("need").run()
+        at.get("file_uploader")[0].upload("test.docx", stream.getvalue()).run()
+        widget(at.button, "_prepare").click().run()
+        assert widget(at.button, "_direct_generate").disabled
+        assert not any((w.key or "").endswith("_discover") for w in at.button)
+        assert len([w for w in at.checkbox if w.key.endswith("_include")]) == 1
+        widget(at.text_input, "_direct_target").set_value("Target").run()
+        widget(at.checkbox, "_include").check().run()
+        widget(at.button, "_direct_generate").click().run()
+        assert at.session_state.full_step == 3 and ask.call_count == 1
+        assert not at.get("file_uploader") and not at.text_input and not at.dataframe
+        assert len(at.text_area) == 1 and at.get("html")
+        widget(at.button, "_build").click().run()
+        old = at.session_state.full_word_result
+        assert "Accept a request." in [p.text for p in Document(io.BytesIO(old[1])).paragraphs]
+        widget(at.text_area, "_instruction").set_value("Clarify").run()
+        widget(at.button, "_ask").click().run()
+        assert widget(at.selectbox, "_read_section").value == 0
+        widget(at.button, "_reject").click().run()
+        assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
+        widget(at.text_area, "_instruction").set_value("Clarify").run()
+        widget(at.button, "_ask").click().run()
+        assert "previous_turn" not in json.loads(ask.call_args.args[1])
+        widget(at.toggle, "_refining").set_value(True).run()
+        assert not any((w.key or "").endswith("_accept") for w in at.button)
+        widget(at.text_area, "_followup").set_value("Include weekdays")
+        next(b for b in at.button if "_refine" in (b.key or "")).click().run()
+        assert at.error and at.session_state.full_edit_session["proposal"]["edits"] == json.loads(edit)["edits"]
+        widget(at.text_area, "_followup").set_value("Include weekdays")
+        next(b for b in at.button if "_refine" in (b.key or "")).click().run()
+        sent = json.loads(ask.call_args.args[1])
+        assert sent["previous_turn"] == dict(json.loads(edit), instruction="Clarify")
+        assert sent["instruction"] == "Include weekdays"
+        assert sent["draft"].endswith("Accept a request.")
+        widget(at.button, "_accept").click().run()
+        assert not any((w.key or "").endswith("_download") for w in at.get("download_button"))
+        at.button(key="full_back_scope").click().run()
+        assert widget(at.text_input, "_direct_target").value == "Target" and widget(at.checkbox, "_include").value
+        at.button(key="full_nav_1").click().run()
+        assert at.selectbox[0].value == "need" and at.multiselect(key="full_sources").value == ["source.md"]
+        widget(at.button, "_prepare").click().run()
+        widget(at.button, "_direct_resume").click().run()
+        widget(at.button, "_build").click().run()
+        exported = Document(io.BytesIO(at.session_state.full_word_result[1]))
+        assert [p.text for p in exported.paragraphs] == [
+            "Functions", "Accept a request only within working hours on weekdays.", "Protected", "Fixed text."]
+        widget(at.button, "_undo").click().run()
+        assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
+        widget(at.toggle, "_review_rows").set_value(True).run()
+        assert at.dataframe and not at.get("html") and not at.exception and ask.call_count == 5
+        from mint.draft_working_rows import working_rows
+        row = working_rows(at.session_state.full_edit_session["draft"]["markdown"])[0]
+        widget(at.selectbox, "_row_choice_None_False").set_value(row["id"]).run()
+        widget(at.selectbox, "_row_status_" + row["id"]).set_value("accepted").run()
+        widget(at.button, "_row_save_" + row["id"]).click().run()
+        assert not at.exception and ask.call_count == 5
+        assert at.session_state.full_edit_session["draft"]["working_review"]["decisions"] == {row["id"]: "accepted"}
+        widget(at.checkbox, "_row_pending").check().run()
+        assert not at.dataframe and not at.exception
 print("Document steps passed")

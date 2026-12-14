@@ -4,7 +4,10 @@
 
 ## Unreleased
 
-- Optional full-context A2/A3 experiments: direct drafting without function discovery, then one review/revision against the same full sources. Preserve the initial A2; opt-in private application-level input message export for A1/A2/A3. Stage-local prompt editors with reset, exact replacement, parsed source and request previews; default A1 and retrieval paths unchanged.
+- Review numbered clauses with their lists and references in the selected Word sections. Refine a pending proposal before applying it. A3 falls back to A2 if a selected heading is missing, ambiguous or has no content. Word subheadings stay with the following paragraph.
+
+- Reworked drafting into Documents, Scope and Draft screens. Direct A2 drafting with the A2.2 instructions is the default. Compare edits beside the text, switch to item review when needed and rebuild Word from the accepted revision. Remember the document context size on this host only by explicit choice.
+- Settings retain A1 with optional retrieval, A3 with one additional review and revision, the original A2 for comparison, prompt replacement and reset, parsed inputs and optional private request export.
 
 - Optional A/B/C/D graph extraction lab on one document: direct LLM, Neo4j GraphRAG and LangExtract through the same gateway; candidate-only results, comparison and private export. Experimental dependencies are online-only and optional.
 

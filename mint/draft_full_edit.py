@@ -4,13 +4,33 @@ import re
 
 from .draft_full_context import _call, _digest, _payload
 from .draft_full_review import validate_draft
+from .draft_full_word import markdown_headings
+from .draft_working_rows import carry_review, pack_review, unpack_review, working_rows
 from .i18n import tr
 from .template_draft import DraftError
 
 
-def _patched(markdown, edits):
+def _target_row(markdown, row_id):
+    if row_id is None:
+        return None
+    row = next((r for r in working_rows(markdown) if r["id"] == row_id), None)
+    if row is None:
+        raise ValueError("Unknown review item")
+    return row
+
+
+def _outside_item(markdown, start, end):
+    """A local replacement must not reparent or absorb neighbouring content."""
+    headings = list(markdown_headings(markdown).values())
+    other = [r["anchor"] for r in working_rows(markdown) if r["start"] < start or r["end"] > end]
+    return headings, other
+
+
+def _patched(markdown, edits, *, row_id=None):
     if not isinstance(edits, list) or len(edits) > 12:
         raise ValueError("Invalid edits")
+    row = _target_row(markdown, row_id)
+    lo, hi = (row["start"], row["end"]) if row else (0, len(markdown))
     spans = []
     for edit in edits:
         if not isinstance(edit, dict) or set(edit) != {"old", "new"}:
@@ -19,8 +39,8 @@ def _patched(markdown, edits):
         if (not isinstance(old, str) or not old.strip() or not isinstance(new, str)
                 or old == new or old == markdown):
             raise ValueError("Invalid replacement")
-        start = markdown.find(old)
-        if start < 0 or markdown.find(old, start + 1) >= 0:
+        start = markdown.find(old, lo, hi)
+        if start < 0 or markdown.find(old, start + 1, hi) >= 0:
             raise ValueError("Missing or ambiguous anchor")
         spans.append((start, start + len(old), new))
     spans.sort()
@@ -31,10 +51,12 @@ def _patched(markdown, edits):
         result = result[:start] + new + result[end:]
     if not result.strip():
         raise ValueError("Empty draft")
+    if row and _outside_item(markdown, lo, hi) != _outside_item(result, lo, hi + len(result) - len(markdown)):
+        raise ValueError("Edit changes structure outside the selected item")
     return result
 
 
-def propose_edit(cfg, prepared, roles, draft, instruction):
+def propose_edit(cfg, prepared, roles, draft, instruction, *, row_id=None, previous=None):
     """One full-context request; no mutation, no RAG, no independent review."""
     snapshot = validate_draft(cfg, prepared, roles, draft)
     if not isinstance(instruction, str) or not instruction.strip():
@@ -43,6 +65,14 @@ def propose_edit(cfg, prepared, roles, draft, instruction):
     payload.update(context=snapshot["context"], functions=snapshot["functions"],
                    general=snapshot["general"], selected_sections=snapshot["selected_sections"],
                    draft=snapshot["markdown"], instruction=instruction.strip())
+    row = _target_row(snapshot["markdown"], row_id)
+    if row:
+        payload["selected_item"] = {k: row[k] for k in ("line", "section", "text")}
+    if previous is not None:
+        if previous.get("base_sha256") != _digest(snapshot["markdown"]) or previous.get("row_id") != row_id:
+            raise ValueError("Stale discussion")
+        # One prior turn, without the rest of its history, diagnostics or hidden inputs.
+        payload["previous_turn"] = {k: previous[k] for k in ("instruction", "message", "edits")}
     if "reference_context" in snapshot:
         payload["reference_context"] = snapshot["reference_context"]
     if "neo4j_context" in snapshot:
@@ -55,11 +85,12 @@ def propose_edit(cfg, prepared, roles, draft, instruction):
         if (not isinstance(raw, dict) or set(raw) != {"message", "edits"}
                 or not isinstance(raw["message"], str) or not raw["message"].strip()):
             raise ValueError("Invalid response")
-        _patched(snapshot["markdown"], raw["edits"])
+        _patched(snapshot["markdown"], raw["edits"], row_id=row_id)
     except (ValueError, TypeError, KeyError) as exc:
         raise DraftError(tr("Не удалось получить однозначные правки. Черновик не изменён.")) from exc
     return {"base_sha256": _digest(snapshot["markdown"]), "message": raw["message"],
-            "edits": raw["edits"], "diagnostics": diagnostics}
+            "edits": raw["edits"], "diagnostics": diagnostics, "row_id": row_id,
+            "instruction": instruction.strip()}
 
 
 def apply_edit(cfg, prepared, roles, draft, proposal):
@@ -67,10 +98,13 @@ def apply_edit(cfg, prepared, roles, draft, proposal):
     snapshot = validate_draft(cfg, prepared, roles, draft)
     if proposal["base_sha256"] != _digest(snapshot["markdown"]) or not proposal["edits"]:
         raise ValueError("Stale or empty proposal")
-    revised = _patched(snapshot["markdown"], proposal["edits"])
+    revised = _patched(snapshot["markdown"], proposal["edits"], row_id=proposal.get("row_id"))
+    original = snapshot["markdown"]
+    decisions = unpack_review(original, draft.get("working_review"))
     # All assessment claims depend on the exact draft and source context.
     return {**{k: v for k, v in draft.items() if k != "change_analysis"},
             "markdown": revised, "requires_expert_review": True,
+            "working_review": pack_review(revised, carry_review(original, revised, decisions)),
             "last_edit": {"base_sha256": proposal["base_sha256"],
                           "result_sha256": _digest(revised),
                           "diagnostics": proposal["diagnostics"]}}

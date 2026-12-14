@@ -92,6 +92,11 @@ def test():
         texts = [p.text for p in Document(io.BytesIO(output)).paragraphs]
         assert "Receive JSON data only in working hours." in texts and "Fixed text." in texts
         assert len(report["sections"]) == 1
+        for invalid in ("# Wrong\nText", "## Functions\n", "## Functions\n### Empty",
+                        "## Functions\nText\n## Functions\nDuplicate"):
+            with patch.object(full, "ask_llm", return_value=invalid):
+                reject(lambda: direct.review_direct_draft(cfg, prepared, roles, a2))
+                assert a2["markdown"] == answers[0]
         with patch.object(full, "ask_llm", return_value="partial " + full.TRUNCATED_MARKERS[0]) as ask:
             reject(lambda: direct.review_direct_draft(cfg, prepared, roles, a2))
             assert ask.call_count == 1 and a2["markdown"] == answers[0]
@@ -158,6 +163,10 @@ render_full_context(cfg, server_window=200000)
         at.session_state["full_step"] = 2
         at.run()
         assert not at.exception and ask.call_count == 0
+        assert at.radio(key=prefix+"_direct_mode").value == "A2"
+        assert full.sha256(at.text_area(key=genkey).value.encode()).hexdigest() == (
+            "00f8f92f3ac6a046841d2c6cfd1952af023d74bb8fc080fe6e4f221459fc4aaa")
+        at.radio(key=prefix+"_direct_mode").set_value("A1").run()
         assert at.text_area(key="full_prompt_editor_ru_draft_full_context_discover")
         assert at.text_area(key="full_prompt_editor_ru_draft_full_context_generate")
         at.radio(key=prefix+"_direct_mode").set_value("A2").run()
@@ -172,7 +181,7 @@ render_full_context(cfg, server_window=200000)
         at.text_area(key=genkey).set_value("Test generation").run()
         at.text_area(key=reviewkey).set_value("Test review").run()
         at.text_input(key=prefix+"_direct_target").set_value("Target").run()
-        at.multiselect(key=prefix+"_direct_sections").set_value([0]).run()
+        at.checkbox(key=prefix+"_direct_0_include").check().run()
         at.checkbox(key=prefix+"_capture_input").set_value(True).run()
         at.text_area(key=reviewkey).set_value(" ").run()
         assert at.button(key=prefix+"_direct_generate").disabled and ask.call_count == 0
@@ -190,6 +199,12 @@ render_full_context(cfg, server_window=200000)
         at.button(key="full_back_scope").click().run()
         assert not at.exception and at.text_area(key=genkey).value == "Test generation"
         assert at.text_area(key=reviewkey).value == "Test review" and ask.call_count == 2
+        ask.side_effect = ["## Functions\nDraft.", "## Functions\n\n## Other\nText."]
+        at.button(key=prefix+"_direct_generate").click().run()
+        result = at.session_state["full_draft"][1]
+        assert not at.exception and at.warning and ask.call_count == 4
+        assert result["diagnostics"]["experiment"] == "A2" and result["diagnostics"]["invalid_sections"]
+        assert result["markdown"] == "## Functions\nDraft."
 
 
 if __name__ == "__main__":
