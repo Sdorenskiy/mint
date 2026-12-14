@@ -58,6 +58,12 @@ def test():
                 draft=full.generate_full_context(cfg,prepared,roles,catalogue,context,["C1"],[1],
                                                 reference_context=pack)
             assert review.validate_draft(cfg,prepared,roles,draft)["reference_context"]==pack
+            from mint.draft_full_edit import propose_edit
+            table = "| Function | Source |\n|---|---|\n| Receive | W1 |"
+            with patch.object(full, "ask_llm", return_value=table) as call:
+                reply = propose_edit(cfg, prepared, roles, draft, "Compare with Wiki")
+                assert reply["message"] == table and not reply["edits"]
+                assert call.call_count == 1 and json.loads(call.call_args.args[1])["reference_context"] == pack
             source_path(cfg,"wiki.md").write_text("changed",encoding="utf-8")
             try:r.validate_reference_context(cfg,prepared,pack)
             except ValueError:pass

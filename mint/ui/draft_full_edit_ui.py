@@ -1,4 +1,5 @@
 """User-confirmed edits to the current Markdown draft."""
+import inspect
 import json
 
 import streamlit as st
@@ -6,7 +7,7 @@ import streamlit as st
 from ..draft_full_context import _digest
 from ..draft_full_word import markdown_headings
 from .theme import document_preview_html, document_card, document_changes_html
-from ..draft_full_edit import apply_edit, propose_edit, discussion_context, _patched
+from ..draft_full_edit import apply_edit, propose_edit, _patched
 from ..draft_working_rows import pack_review, unpack_review
 from .draft_working_rows_ui import render_working_rows
 from ..i18n import tr
@@ -83,6 +84,8 @@ def render_editor(cfg, prepared, roles, draft, key, *, chat_cfg, review=False, r
         decisions, row, current = render_working_rows(current["markdown"], decisions, prefix,
                                                        cfg=cfg, prepared=prepared, roles=roles, draft=current, ranges=ranges)
         panel = st.container(border=True)
+    elif st.toggle(tr("Развернуть чат"), key=key + "_wide_chat"):
+        panel = st.container(border=True)
     else:
         reader, sidebar = st.columns([3, 2])
         with reader:
@@ -114,59 +117,49 @@ def _finish_pending(saved, status):
     saved.update(proposal=None, pending_index=None)
 
 
-def _render_history(saved):
-    history = saved["history"]
-    if not history:
-        return
-    labels = {"answered": tr("Ответ получен"), "pending": tr("Правка предложена"),
-              "superseded": tr("Заменено уточнением"), "applied": tr("Правка применена"),
-              "rejected": tr("Правка отклонена"), "undone": tr("Правка отменена"),
-              "failed": tr("Запрос не выполнен")}
-    with st.expander(tr("История обсуждения ({n})", n=len(history))):
-        st.caption(tr("История хранится в текущем сеансе. В модель передаются последние полные реплики: {n} из {total}.",
-                      n=len(discussion_context(history)), total=len(history)))
-        with st.container(height=320):
-            for entry in history:
-                st.caption(labels[entry["status"]])
-                st.text(entry["instruction"])
-                st.text(entry["message"])
-                st.divider()
-
-
 def _chat(cfg, chat_cfg, prepared, roles, prefix, current, saved, row):
     scoped = row is not None and st.checkbox(tr("Ограничить правки выбранным фрагментом"),
                                              value=True, key=prefix + "_row_scope_" + row["id"])
     scope = row["id"] if scoped else None
-    _render_history(saved)
     proposal = saved["proposal"]
-    latest = saved["history"][-1] if saved["history"] else None
-    if proposal and proposal["edits"]:
-        if scope != proposal.get("row_id"):
-            st.info(tr("Открыто предложение для прежнего выбора. Примените или отклоните его перед новой правкой."))
-        if latest and latest["status"] == "answered":
-            st.text(latest["message"])
-            st.caption(tr("Предыдущее предложение не изменено."))
-        _compare(cfg, chat_cfg, prepared, roles, current, saved, prefix, proposal)
-        return
-    document_card(tr("Обсудить и изменить"),
-                  tr("Укажите номер пункта или задайте вопрос по документу. Вы решаете, какие правки принять."),
-                  icon="chat")
-    if latest and latest["status"] == "answered":
-        st.text(latest["message"])
-        if st.button(tr("Забыть предыдущий ответ"), key=prefix+"_forget_answer"):
-            saved["history"].pop()
-            st.rerun()
-    instruction = st.text_area(tr("Вопрос или команда на изменение"), key=prefix + "_instruction",
-                               label_visibility="collapsed", height=110,
-                               placeholder=tr("Например, уточни пункт 7.1 по основаниям и предложи правку"))
-    if st.button(tr("Отправить запрос"), key=prefix + "_ask", disabled=not chat_cfg.llm_context_known,
-                 use_container_width=True):
-        _ask(chat_cfg, prepared, roles, current, saved, scope, instruction)
+    history = saved["history"]
+    labels = {"applied": tr("Правка применена"), "rejected": tr("Правка отклонена"),
+              "undone": tr("Правка отменена"), "superseded": tr("Предложение обновлено")}
+    # Older supported Streamlit versions do not expose autoscroll.
+    options = {"autoscroll": True} if "autoscroll" in inspect.signature(st.container).parameters else {}
+    with st.container(height=460, border=False, **options):
+        if not history:
+            st.caption(tr("Задайте вопрос по документу или попросите изменить конкретный пункт."))
+        for index, entry in enumerate(history):
+            with st.chat_message("user"):
+                st.text(entry["instruction"])
+            with st.chat_message("assistant"):
+                status = entry["status"]
+                if status == "failed":
+                    st.error(entry["message"])
+                    if (index == len(history) - 1 and entry["base_sha256"] == _digest(current["markdown"])
+                            and scope == entry["row_id"] and entry.get("pending_index") == saved["pending_index"]
+                            and st.button(tr("Повторить"), key=prefix + "_retry", disabled=not chat_cfg.llm_context_known)):
+                        history.pop()
+                        _ask(chat_cfg, prepared, roles, current, saved, scope, entry["instruction"])
+                else:
+                    st.html(document_preview_html(entry["message"]))
+                    if status in labels:
+                        st.caption(labels[status])
+                    if proposal and index == saved["pending_index"]:
+                        _compare(cfg, prepared, roles, current, saved, prefix, proposal)
     if saved["undo_stack"] and st.button(tr("Отменить последнее изменение"), key=prefix + "_undo"):
         previous, index = saved["undo_stack"].pop()
         saved["draft"] = previous
         saved["history"][index]["status"] = "undone"
         st.rerun()
+    if proposal and proposal.get("row_id") != scope:
+        st.info(tr("Открыто предложение для прежнего выбора. Примените или отклоните его перед новой правкой."))
+        return
+    placeholder = tr("Уточните предложение или задайте вопрос") if proposal else tr("Спросите о документе или предложите правку")
+    instruction = st.chat_input(placeholder, key=prefix + "_instruction", disabled=not chat_cfg.llm_context_known)
+    if instruction and instruction.strip():
+        _ask(chat_cfg, prepared, roles, current, saved, scope, instruction)
 
 
 def _ask(chat_cfg, prepared, roles, current, saved, scope, instruction):
@@ -175,7 +168,7 @@ def _ask(chat_cfg, prepared, roles, current, saved, scope, instruction):
         return
     previous = saved["proposal"]
     try:
-        with st.spinner(tr("Подготовка правок")):
+        with st.spinner(tr("Готовлю ответ…")):
             extra = {}
             if scope is not None:
                 extra["row_id"] = scope
@@ -185,11 +178,10 @@ def _ask(chat_cfg, prepared, roles, current, saved, scope, instruction):
                 extra["history"] = saved["history"]
             candidate = propose_edit(chat_cfg, prepared, roles, current, instruction, **extra)
     except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
-        message = tr("Не удалось получить однозначные правки. Черновик не изменён.")
-        _record(saved, current, scope, instruction, message, "failed")
-        st.error(str(exc) if isinstance(exc, DraftError) else message)
-        if previous:
-            st.caption(tr("Предыдущее предложение не изменено."))
+        message = str(exc) if isinstance(exc, DraftError) else tr("Запрос не выполнен. Черновик не изменён.")
+        index = _record(saved, current, scope, instruction, message, "failed")
+        saved["history"][index]["pending_index"] = saved["pending_index"]
+        st.rerun()
         return
     if not candidate["edits"]:
         _record(saved, current, scope, instruction, candidate["message"], "answered")
@@ -203,34 +195,24 @@ def _ask(chat_cfg, prepared, roles, current, saved, scope, instruction):
     st.rerun()
 
 
-def _compare(cfg, chat_cfg, prepared, roles, current, saved, prefix, proposal):
+def _compare(cfg, prepared, roles, current, saved, prefix, proposal):
     document_card(tr("Предложенные правки"), tr("До подтверждения текст и файл Word остаются прежними."), icon="chat")
-    size = len(proposal["message"]) + sum(len(e["old"]) + len(e["new"]) for e in proposal["edits"])
-    with (st.container() if len(proposal["edits"]) == 1 and size <= 640 else st.container(height=360)):
-        st.text(proposal["message"])
-        try:
-            if proposal["base_sha256"] != _digest(current["markdown"]):
-                raise ValueError("Stale proposal")
-            revised = _patched(current["markdown"], proposal["edits"], row_id=proposal.get("row_id"))
-        except (ValueError, TypeError, KeyError):
-            st.warning(tr("Предложение не соответствует текущей редакции."))
-            revised = None
-        if revised is not None:
-            st.caption(tr("Зачёркнуто — удаление, подчёркнуто — добавление."))
-            st.html(document_changes_html(current["markdown"], revised, proposal["edits"]))
-        with st.expander(tr("Точные фрагменты до и после"), expanded=revised is None):
-            for edit in proposal["edits"]:
-                st.caption(tr("Сейчас"))
-                st.text(edit["old"])
-                st.caption(tr("Предложение"))
-                st.text(edit["new"] or tr("Удалить этот фрагмент"))
-    turn = prefix + _digest(json.dumps([proposal["edits"], proposal.get("instruction")]))[:12]
-    if st.toggle(tr("Уточнить предложение"), key=turn + "_refining"):
-        st.caption(tr("Модель получит предыдущее предложение и ваше уточнение. Проверьте итоговый вариант перед применением."))
-        with st.form(turn + "_refine", border=False):
-            request = st.text_area(tr("Что ещё изменить?"), key=turn + "_followup")
-            if st.form_submit_button(tr("Обновить предложение"), disabled=not chat_cfg.llm_context_known):
-                _ask(chat_cfg, prepared, roles, current, saved, proposal.get("row_id"), request)
+    try:
+        if proposal["base_sha256"] != _digest(current["markdown"]):
+            raise ValueError("Stale proposal")
+        revised = _patched(current["markdown"], proposal["edits"], row_id=proposal.get("row_id"))
+    except (ValueError, TypeError, KeyError):
+        st.warning(tr("Предложение не соответствует текущей редакции."))
+        revised = None
+    if revised is not None:
+        st.caption(tr("Зачёркнуто — удаление, подчёркнуто — добавление."))
+        st.html(document_changes_html(current["markdown"], revised, proposal["edits"]))
+    with st.expander(tr("Точные фрагменты до и после"), expanded=revised is None):
+        for edit in proposal["edits"]:
+            st.caption(tr("Сейчас"))
+            st.text(edit["old"])
+            st.caption(tr("Предложение"))
+            st.text(edit["new"] or tr("Удалить этот фрагмент"))
     left, right = st.columns(2)
     if left.button(tr("Применить"), key=prefix + "_accept", type="primary", use_container_width=True,
                    disabled=revised is None):

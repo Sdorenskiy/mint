@@ -113,8 +113,7 @@ assert result["roles"] == roles and result["selected"] == ["C1", "U1"]
 assert result["functions"]["C1"]["refs"] == []
 assert result["functions"]["U1"]["origin"] == "user"
 assert at.session_state.full_step == 3 and not any(w.key.endswith("_sections") and "_word_" not in w.key for w in at.multiselect)
-widget(at.text_area, "_instruction").set_value("Check").run()
-widget(at.button, "_ask").click().run()
+at.chat_input[0].set_value("Check").run()
 assert at.session_state.chat_checked
 at.button(key="full_back_scope").click().run()
 assert widget(at.text_input, "_C1_name").value == "Receive packages"
@@ -226,7 +225,7 @@ with TemporaryDirectory() as root:
          "new": "Accept a request only within working hours on weekdays, as specified."}]})
     with patch("mint.ui.draft_full_context_ui.list_kb_documents", return_value=(["source.md"], 1)), \
             patch("mint.draft_full_context.document_to_markdown", return_value="# Functions"), \
-            patch("mint.draft_full_context.ask_llm", side_effect=["# Functions\nAccept a request.", edit, edit, "bad reply", answer, combined, answer, second]) as ask:
+            patch("mint.draft_full_context.ask_llm", side_effect=["# Functions\nAccept a request.", edit, edit, "❌ [ТАЙМАУТ MINT]: private", "| A | B |\n|---|---|\n| 1 | 2 |", combined, answer, second]) as ask:
         at = AppTest.from_string(script, default_timeout=30).run()
         assert widget(at.button, "_prepare").disabled
         sources(["source.md"])
@@ -241,7 +240,7 @@ with TemporaryDirectory() as root:
         widget(at.button, "_direct_generate").click().run()
         assert at.session_state.full_step == 3 and ask.call_count == 1
         assert not at.get("file_uploader") and not at.text_input and not at.dataframe
-        assert len(at.text_area) == 1 and at.get("html")
+        assert len(at.chat_input) == 1 and at.get("html")
         word_sections = widget(at.multiselect, "_sections")
         chosen = word_sections.value
         word_sections.set_value([]).run()
@@ -253,38 +252,40 @@ with TemporaryDirectory() as root:
         widget(at.button, "_build").click().run()
         old = at.session_state.full_word_result
         assert "Accept a request." in [p.text for p in Document(io.BytesIO(old[1])).paragraphs]
-        widget(at.text_area, "_instruction").set_value("Clarify").run()
-        widget(at.button, "_ask").click().run()
+        at.chat_input[0].set_value("Clarify").run()
         assert widget(at.selectbox, "_read_section").value == 0
         assert any("mint-edit-diff" in str(h.proto) and "<ins>" in str(h.proto) for h in at.get("html"))
         assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
         widget(at.button, "_reject").click().run()
         assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
-        widget(at.text_area, "_instruction").set_value("Clarify").run()
-        widget(at.button, "_ask").click().run()
+        at.chat_input[0].set_value("Clarify").run()
         sent = json.loads(ask.call_args.args[1])
         assert "previous_turn" not in sent
         assert sent["discussion_history"][0]["status"] == "rejected"
-        widget(at.toggle, "_refining").set_value(True).run()
+
         assert widget(at.button, "_accept") and widget(at.button, "_reject")
-        widget(at.text_area, "_followup").set_value("Include weekdays")
-        next(b for b in at.button if "_refine" in (b.key or "")).click().run()
+        at.chat_input[0].set_value("Include weekdays").run()
         assert at.error and at.session_state.full_edit_session["proposal"]["edits"] == json.loads(edit)["edits"]
-        widget(at.text_area, "_followup").set_value("Why?")
-        next(b for b in at.button if "_refine" in (b.key or "")).click().run()
+        assert "private" not in at.error[0].value
+        widget(at.button, "_retry").click().run()
+        assert not at.error and not at.chat_input[0].value
+        assert json.loads(ask.call_args.args[1])["instruction"] == "Include weekdays"
+        assert any("<table>" in str(h.proto) for h in at.get("html"))
+        widget(at.toggle, "_wide_chat").set_value(True).run()
+        assert len(at.chat_message) == 6
+        widget(at.toggle, "_wide_chat").set_value(False).run()
         assert at.session_state.full_edit_session["history"][-1]["status"] == "answered"
         assert at.session_state.full_edit_session["proposal"]["edits"] == json.loads(edit)["edits"]
         assert widget(at.button, "_accept")
-        widget(at.text_area, "_followup").set_value("Include weekdays")
-        next(b for b in at.button if "_refine" in (b.key or "")).click().run()
+        at.chat_input[0].set_value("Include weekdays").run()
         sent = json.loads(ask.call_args.args[1])
         assert sent["previous_turn"] == dict(json.loads(edit), instruction="Clarify")
         assert sent["instruction"] == "Include weekdays"
         assert sent["draft"].endswith("Accept a request.")
-        assert [h["status"] for h in sent["discussion_history"]] == ["rejected", "pending", "failed", "answered"]
+        assert [h["status"] for h in sent["discussion_history"]] == ["rejected", "pending", "answered"]
         widget(at.button, "_accept").click().run()
         assert [h["status"] for h in at.session_state.full_edit_session["history"]] == [
-            "rejected", "superseded", "failed", "answered", "applied"]
+            "rejected", "superseded", "answered", "applied"]
         assert not any((w.key or "").endswith("_download") for w in at.get("download_button"))
         assert not widget(at.button, "_build").disabled
         at.button(key="full_back_scope").click().run()
@@ -297,13 +298,11 @@ with TemporaryDirectory() as root:
         exported = Document(io.BytesIO(at.session_state.full_word_result[1]))
         assert [p.text for p in exported.paragraphs] == [
             "Functions", "Accept a request only within working hours on weekdays.", "Protected", "Fixed text."]
-        widget(at.text_area, "_instruction").set_value("What did we change?").run()
-        widget(at.button, "_ask").click().run()
+        at.chat_input[0].set_value("What did we change?").run()
         sent = json.loads(ask.call_args.args[1])
         assert sent["discussion_history"][-1]["status"] == "applied" and "previous_turn" not in sent
         assert sent["draft"].endswith("on weekdays.")
-        widget(at.text_area, "_instruction").set_value("Add a reference phrase").run()
-        widget(at.button, "_ask").click().run()
+        at.chat_input[0].set_value("Add a reference phrase").run()
         sent = json.loads(ask.call_args.args[1])
         assert sent["discussion_history"][-1]["instruction"] == "What did we change?"
         assert sent["discussion_history"][-1]["status"] == "answered"
@@ -315,7 +314,8 @@ with TemporaryDirectory() as root:
         assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
         assert sum(h["status"] == "undone" for h in at.session_state.full_edit_session["history"]) == 2
         widget(at.toggle, "_review_rows").set_value(True).run()
-        assert at.dataframe and not at.get("html") and not at.exception and ask.call_count == 8
+        assert at.dataframe and not at.exception and ask.call_count == 8
+        assert not any("Accept a request." in str(h.proto) and "mint-paper" in str(h.proto) for h in at.get("html"))
         from mint.draft_working_rows import working_rows
         row = working_rows(at.session_state.full_edit_session["draft"]["markdown"])[0]
         widget(at.selectbox, "_row_choice_None_False").set_value(row["id"]).run()

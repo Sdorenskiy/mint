@@ -246,7 +246,7 @@ MINT uses one full-document drafting request by default (A2). This sends the ent
 2. **Scope.** Enter the target system and select sections. Returning to the same settings lets you reopen the draft without another model call. Regeneration replaces the current draft and its edits only after a successful response.
 3. **Draft.** Read the entire text or one section on the left. On the right, ask about the document or request changes to a specific clause. Check each proposal before applying. Switch on **Review by item** for individual decisions. Check **Word sections**, build the file and download it. Rebuild after editing.
 
-Use **Refine this proposal** to send the previous suggestion with your clarification. Check that the new version keeps the details you wanted. MINT applies changes only after confirmation.
+Continue in the same chat to ask follow-up questions or refine a pending suggestion. Use **Expand chat** for wide tables. **Retry** resends the last failed request for the same selection and revision. Changes require explicit confirmation.
 
 Once Word sections are mapped, the preview and review table default to those sections. Choose the entire draft to inspect other material. Numbered items include attached lists and source lines. Changing a source or list also reopens the item. Decisions carry over only for unchanged, unambiguous items. Older drafts may need review again. A3 falls back to A2 with a warning if a selected section is missing, duplicated or empty. This check covers structure only.
 
