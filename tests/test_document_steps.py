@@ -51,7 +51,7 @@ def edit(cfg, *args, **kwargs):
     st.session_state.chat_checked = True
     return {"message": "OK", "edits": []}
 
-with patch("mint.ui.draft_full_edit_ui.propose_edit", edit), patch.multiple(ui, list_kb_documents=lambda cfg: (["FT", "AR"], None),
+with patch("mint.ui.draft_full_edit_ui.discuss_draft", edit), patch.multiple(ui, list_kb_documents=lambda cfg: (["FT", "AR"], None),
                     prepare_full_context=prepare, propose_full_context=discover,
                     generate_full_context=generate,
                     render_project_graph=lambda *args: None, graph_signature=lambda *args: "same",
@@ -219,7 +219,7 @@ with TemporaryDirectory() as root:
     edit = json.dumps({"message": "Clarify.", "edits": [{"old": "Accept a request.",
                        "new": "Accept a request only within working hours."}]})
     combined = edit.replace("only within working hours", "only within working hours on weekdays")
-    answer = json.dumps({"message": "Answer without edits.", "edits": []})
+    answer = "Answer without edits."
     second = json.dumps({"message": "Second edit.", "edits": [
         {"old": "Accept a request only within working hours on weekdays.",
          "new": "Accept a request only within working hours on weekdays, as specified."}]})
@@ -241,6 +241,8 @@ with TemporaryDirectory() as root:
         assert at.session_state.full_step == 3 and ask.call_count == 1
         assert not at.get("file_uploader") and not at.text_input and not at.dataframe
         assert len(at.chat_input) == 1 and at.get("html")
+        assert widget(at.radio, "_chat_mode").value == "dialog"
+        widget(at.radio, "_chat_mode").set_value("edit").run()
         word_sections = widget(at.multiselect, "_sections")
         chosen = word_sections.value
         word_sections.set_value([]).run()
@@ -259,30 +261,44 @@ with TemporaryDirectory() as root:
         widget(at.button, "_reject").click().run()
         assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
         at.chat_input[0].set_value("Clarify").run()
-        sent = json.loads(ask.call_args.args[1])
-        assert "previous_turn" not in sent
-        assert sent["discussion_history"][0]["status"] == "rejected"
+        sent = json.loads(ask.call_args.kwargs["history"][0]["content"])
+        assert ask.call_args.args[1] == "Clarify" and "previous_turn" not in sent
+        assert sent["history_statuses"][0]["status"] == "rejected"
+        assert ask.call_args.kwargs["history"][1] == {"role": "assistant", "content": "Clarify."}
 
         assert widget(at.button, "_accept") and widget(at.button, "_reject")
+        widget(at.radio, "_chat_mode").set_value("dialog").run()
+        widget(at.checkbox, "_chat_capture").check().run()
+        widget(at.text_area, "_draft_document_dialog").set_value("Test analytical dialogue").run()
         at.chat_input[0].set_value("Include weekdays").run()
         assert at.error and at.session_state.full_edit_session["proposal"]["edits"] == json.loads(edit)["edits"]
         assert "private" not in at.error[0].value
         widget(at.button, "_retry").click().run()
         assert not at.error and not at.chat_input[0].value
-        assert json.loads(ask.call_args.args[1])["instruction"] == "Include weekdays"
+        assert ask.call_args.args[1] == "Include weekdays"
+        assert ask.call_args.args[0] == "Test analytical dialogue"
+        trace = at.session_state.full_edit_session["chat_trace"]
+        assert trace["mode"] == "dialog" and trace["mint"]["proposal_count"] == 0
+        assert trace["logical_requests"][0]["history"] == ask.call_args.kwargs["history"]
+        assert trace["mint"]["shown_answer"].startswith("| A | B |")
         assert any("<table>" in str(h.proto) for h in at.get("html"))
+        widget(at.checkbox, "_chat_capture").uncheck().run()
+        assert at.session_state.full_edit_session["chat_trace"] is None
+        widget(at.button, "_draft_document_dialog_reset").click().run()
         widget(at.toggle, "_wide_chat").set_value(True).run()
         assert len(at.chat_message) == 6
         widget(at.toggle, "_wide_chat").set_value(False).run()
         assert at.session_state.full_edit_session["history"][-1]["status"] == "answered"
         assert at.session_state.full_edit_session["proposal"]["edits"] == json.loads(edit)["edits"]
         assert widget(at.button, "_accept")
+        widget(at.radio, "_chat_mode").set_value("edit").run()
         at.chat_input[0].set_value("Include weekdays").run()
-        sent = json.loads(ask.call_args.args[1])
+        sent = json.loads(ask.call_args.kwargs["history"][0]["content"])
         assert sent["previous_turn"] == dict(json.loads(edit), instruction="Clarify")
-        assert sent["instruction"] == "Include weekdays"
+        assert ask.call_args.args[1] == "Include weekdays"
         assert sent["draft"].endswith("Accept a request.")
-        assert [h["status"] for h in sent["discussion_history"]] == ["rejected", "pending", "answered"]
+        assert [h["status"] for h in sent["history_statuses"]] == ["rejected", "pending", "answered"]
+        assert [m["role"] for m in ask.call_args.kwargs["history"]] == ["user", "assistant"] * 3
         widget(at.button, "_accept").click().run()
         assert [h["status"] for h in at.session_state.full_edit_session["history"]] == [
             "rejected", "superseded", "answered", "applied"]
@@ -298,14 +314,16 @@ with TemporaryDirectory() as root:
         exported = Document(io.BytesIO(at.session_state.full_word_result[1]))
         assert [p.text for p in exported.paragraphs] == [
             "Functions", "Accept a request only within working hours on weekdays.", "Protected", "Fixed text."]
+        widget(at.radio, "_chat_mode").set_value("dialog").run()
         at.chat_input[0].set_value("What did we change?").run()
-        sent = json.loads(ask.call_args.args[1])
-        assert sent["discussion_history"][-1]["status"] == "applied" and "previous_turn" not in sent
+        sent = json.loads(ask.call_args.kwargs["history"][0]["content"])
+        assert sent["history_statuses"][-1]["status"] == "applied" and "previous_turn" not in sent
         assert sent["draft"].endswith("on weekdays.")
+        widget(at.radio, "_chat_mode").set_value("edit").run()
         at.chat_input[0].set_value("Add a reference phrase").run()
-        sent = json.loads(ask.call_args.args[1])
-        assert sent["discussion_history"][-1]["instruction"] == "What did we change?"
-        assert sent["discussion_history"][-1]["status"] == "answered"
+        sent = json.loads(ask.call_args.kwargs["history"][0]["content"])
+        assert ask.call_args.kwargs["history"][-2] == {"role": "user", "content": "What did we change?"}
+        assert sent["history_statuses"][-1]["status"] == "answered"
         widget(at.button, "_accept").click().run()
         assert at.session_state.full_edit_session["draft"]["markdown"].endswith("as specified.")
         widget(at.button, "_undo").click().run()
@@ -325,6 +343,23 @@ with TemporaryDirectory() as root:
         assert at.session_state.full_edit_session["draft"]["working_review"]["decisions"] == {row["id"]: "accepted"}
         widget(at.checkbox, "_row_pending").check().run()
         assert not at.dataframe and not at.exception
+        # Local conversation restore is opt-in, carries history only, and makes no model call.
+        from mint.draft_full_edit import pack_discussion
+        saved = at.session_state.full_edit_session
+        assert "discussion" not in saved["draft"] and "chat_trace" not in saved["draft"]
+        archive = pack_discussion(saved["draft"], saved["history"])
+        report = {**saved["draft"], "discussion": archive}
+        widget(at.checkbox, "_save_discussion").check().run()
+        assert not at.exception and ask.call_count == 8
+        at.button(key="full_back_scope").click().run()
+        assert widget(at.checkbox, "_restore_discussion").value is False
+        widget(at.checkbox, "_restore_discussion").check().run()
+        widget(at.get("file_uploader"), "_draft_import").upload("saved.json", json.dumps(report).encode()).run()
+        assert at.session_state.full_step == 3 and not at.exception
+        restored = at.session_state.full_edit_session
+        assert len(restored["history"]) == len(archive["history"]) and restored["history"][-1]["status"] == "undone"
+        assert restored["proposal"] is None and not restored["undo_stack"] and restored["chat_trace"] is None
+        assert "discussion" not in restored["draft"] and ask.call_count == 8
 # Structural preflight disables export before attempting to write a package.
 preflight_app = r"""
 import streamlit as st
