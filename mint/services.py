@@ -631,6 +631,9 @@ def _chat_response(raw, stripped, message, finish, cut=""):
         "content_before_processing": raw, "content_after_reasoning_filter": stripped,
         "reasoning_content_present": bool(message.get("reasoning_content")),
         "reasoning_present": bool(message.get("reasoning")),
+        "reasoning_content_chars": len(message["reasoning_content"]) if isinstance(message.get("reasoning_content"), str) else None,
+        "reasoning_chars": len(message["reasoning"]) if isinstance(message.get("reasoning"), str) else None,
+        "content_equals_reasoning": bool(raw) and any(raw == message.get(k) for k in ("reasoning_content", "reasoning")),
         "finish_reason": finish if finish in ("stop", "length", "content_filter", "tool_calls", "function_call") else None,
         "cut": cut,
     }
