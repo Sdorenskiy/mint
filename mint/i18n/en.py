@@ -3853,6 +3853,8 @@ EN = {
     "Целевая система для графового контекста": "Target system for graph context",
     "Граф добавляет предварительные связи выбранной системы; полные основания сохраняются.": "The graph adds provisional links of the selected system; complete bases are retained.",
     "Справочные сведения о действующей системе": "Reference information on the existing system",
+    "Время поиска: {n} с": "Search time: {n} s",
+    "Правила использования справочного контекста": "Reference context usage rules",
     "Использовать поиск по Вики": "Use wiki retrieval",
     "Выберите документы о текущей реализации отдельно от оснований проекта. Поиск не доказывает фактическую эксплуатацию.": "Select current implementation documents separately from project bases. Retrieval does not prove deployment.",
     "Справочные документы для поиска": "Reference documents for retrieval",
