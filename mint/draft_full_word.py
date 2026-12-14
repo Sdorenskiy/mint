@@ -8,6 +8,7 @@ import re
 from hashlib import sha256
 
 from docx.oxml import OxmlElement
+from docx.enum.style import WD_STYLE_TYPE
 
 from .draft_full_review import validate_draft
 from .draft_section_pilot import _open, _section_targets
@@ -17,7 +18,7 @@ from .template_draft import DraftError
 
 _HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
 _BULLET = re.compile(r"^\s{0,3}[-+*]\s+(.+)$")
-_NUMBER = re.compile(r"^\s{0,3}\d+[.)]\s+.+$")
+_NUMBER = re.compile(r"^\s{0,3}(?:\d+(?:\.\d+)*[.)]|\d+(?:\.\d+)+)\s+.+$")
 _DIVIDER = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
 _INLINE = re.compile(r"(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|`[^`\n]+`)")
 _SEPARATOR = re.compile(r":?-{3,}:?")
@@ -93,6 +94,8 @@ def _blocks(lines):
             width = len(rows[0])
             i += 2
             while i < len(lines) and "|" in lines[i] and lines[i].strip():
+                if _table_start(lines, i):
+                    break  # Consecutive tables are distinct even without a blank line.
                 cells = _cells(lines[i])
                 if len(cells) != width:
                     raise ValueError("Inconsistent table columns")
@@ -143,14 +146,32 @@ def _inline(paragraph, text, bold=False):
                 run.bold = True
 
 
+def _body_style(doc, target):
+    """Use the template's safe empty body style, never the heading/instruction style."""
+    blank = target.get("anchor")
+    style = blank.style if blank is not None else doc.styles["Normal"]
+    candidate = style
+    seen = set()
+    while candidate is not None and candidate.style_id not in seen:
+        seen.add(candidate.style_id)
+        if candidate.element.xpath("./w:pPr/w:numPr | ./w:pPr/w:outlineLvl"):
+            return doc.styles["Normal"]
+        candidate = candidate.base_style
+    return style
+
+
 def _write_blocks(doc, target, blocks):
     # Existing heading, fixed adjacent content and blank paragraphs stay untouched.
     anchor = target["heading"]._p
+    body_style = _body_style(doc, target)
+    table_style = doc.styles.default(WD_STYLE_TYPE.TABLE)
     counts = {"paragraphs": 0, "tables": 0}
     for kind, value in blocks:
         if kind == "table":
             table = doc.add_table(rows=len(value), cols=len(value[0]))
-            if "Table Grid" in doc.styles:
+            if table_style is not None and table_style.style_id != "TableNormal":
+                table.style = table_style
+            elif "Table Grid" in doc.styles:
                 table.style = doc.styles["Table Grid"]
             table.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
             for r, row in enumerate(value):
@@ -159,7 +180,7 @@ def _write_blocks(doc, target, blocks):
             element = table._tbl
             counts["tables"] += 1
         else:
-            p = doc.add_paragraph(style="Normal")
+            p = doc.add_paragraph(style=body_style)
             if kind == "bullet":
                 if "List Bullet" in doc.styles:
                     p.style = doc.styles["List Bullet"]
@@ -198,6 +219,22 @@ def word_ranges(markdown, mapping, sections):
     return {idx: (mapping[idx], boundaries[mapping[idx]]) for idx in sorted(mapping)}
 
 
+def word_body_blocks(markdown, ranges):
+    """Shared structural preflight and export plan, without writing a document."""
+    lines = markdown.splitlines()
+    planned, invalid = {}, []
+    for idx, (start, end) in ranges.items():
+        try:
+            blocks = _blocks(lines[start + 1:end])
+            if not any(kind != "subheading" for kind, _ in blocks):
+                raise ValueError("Empty section")
+        except ValueError:
+            invalid.append(idx)
+        else:
+            planned[idx] = blocks
+    return planned, invalid
+
+
 def export_word(cfg, template, prepared, roles, draft, mapping):
     snapshot = validate_draft(cfg, prepared, roles, draft)
     if sha256(template).hexdigest() != snapshot["template_hash"]:
@@ -210,16 +247,15 @@ def export_word(cfg, template, prepared, roles, draft, mapping):
             or len(set(mapping.values())) != len(mapping)):
         raise ValueError("Invalid section mapping")
     headings = markdown_headings(snapshot["markdown"])
-    lines = snapshot["markdown"].splitlines()
     ranges = word_ranges(snapshot["markdown"], mapping, targets.values())
-    planned = {}
     for idx, line in mapping.items():
         target = targets.get(idx)
         if (not target or target["title"] != selected[idx]
                 or target["status"] not in {"empty", "instruction"} or line not in headings):
             raise ValueError("Unsafe section mapping")
-        _, end = ranges[idx]
-        planned[idx] = _blocks(lines[line + 1:end])
+    planned, invalid = word_body_blocks(snapshot["markdown"], ranges)
+    if invalid:
+        raise ValueError("Empty section or unsupported Markdown structure")
     report = {"draft_sha256": sha256(snapshot["markdown"].encode("utf-8")).hexdigest(),
               "sections": [], "omitted_selected": [selected[i] for i in selected if i not in mapping],
               "requires_expert_review": True}

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Improve Word export readiness: report invalid or omitted sections before building, preserve explicit multi-level clause numbering and separate consecutive tables, use safe blank body styles and custom default table styles from the template. Retain protection of fixed content.
+
 - Add an opt-in A2.3 candidate for technical specification drafting. Preserve the exact A2.2 control and default, isolate prompt edits by version, and record the selected version and actual prompt hash. A2 remains a single model call; candidate output quality is not yet validated.
 
 - Highlight exact additions and removals in document proposals, compare table cells when row identity is unambiguous, and retain exact before/after text. Preview is read-only and stale proposals cannot be applied.

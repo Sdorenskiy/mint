@@ -242,6 +242,14 @@ with TemporaryDirectory() as root:
         assert at.session_state.full_step == 3 and ask.call_count == 1
         assert not at.get("file_uploader") and not at.text_input and not at.dataframe
         assert len(at.text_area) == 1 and at.get("html")
+        word_sections = widget(at.multiselect, "_sections")
+        chosen = word_sections.value
+        word_sections.set_value([]).run()
+        assert widget(at.button, "_build").disabled
+        assert at.warning
+        word_sections = widget(at.multiselect, "_sections")
+        word_sections.set_value(chosen).run()
+        assert not widget(at.button, "_build").disabled
         widget(at.button, "_build").click().run()
         old = at.session_state.full_word_result
         assert "Accept a request." in [p.text for p in Document(io.BytesIO(old[1])).paragraphs]
@@ -278,6 +286,7 @@ with TemporaryDirectory() as root:
         assert [h["status"] for h in at.session_state.full_edit_session["history"]] == [
             "rejected", "superseded", "failed", "answered", "applied"]
         assert not any((w.key or "").endswith("_download") for w in at.get("download_button"))
+        assert not widget(at.button, "_build").disabled
         at.button(key="full_back_scope").click().run()
         assert widget(at.text_input, "_direct_target").value == "Target" and widget(at.checkbox, "_include").value
         at.button(key="full_nav_1").click().run()
@@ -316,6 +325,26 @@ with TemporaryDirectory() as root:
         assert at.session_state.full_edit_session["draft"]["working_review"]["decisions"] == {row["id"]: "accepted"}
         widget(at.checkbox, "_row_pending").check().run()
         assert not at.dataframe and not at.exception
+# Structural preflight disables export before attempting to write a package.
+preflight_app = r"""
+import streamlit as st
+from mint.i18n import set_lang
+from mint.ui.draft_full_word_ui import render_word_export
+set_lang("ru")
+sections = [{"index": 1, "title": "Functions", "status": "empty"},
+            {"index": 2, "title": "Metrics", "status": "empty"}]
+markdown = "# Functions\n### Empty\n# Metrics\nMetric text."
+render_word_export(None, b"", {"sections": sections}, {},
+                   {"markdown": markdown, "selected_sections": sections},
+                   "preflight", options_slot=st.container())
+"""
+preflight = AppTest.from_string(preflight_app, default_timeout=30).run()
+assert not preflight.exception and widget(preflight.button, "_build").disabled
+assert any("Functions" in w.value and "Markdown" in w.value for w in preflight.warning)
+widget(preflight.multiselect, "_sections").set_value([2]).run()
+assert not preflight.exception and not widget(preflight.button, "_build").disabled
+assert any("Functions" in w.value for w in preflight.warning)
+
 # Bounded model context retains complete recent turns without changing the UI history.
 from mint.draft_full_edit import discussion_context, MAX_DISCUSSION_TURNS, MAX_DISCUSSION_CHARS
 sample = [{"instruction": str(i), "message": "Reply", "status": "answered",

@@ -2,7 +2,7 @@
 import json
 
 from ..draft_full_context import _digest
-from ..draft_full_word import export_word, markdown_headings, suggested_mapping, word_ranges
+from ..draft_full_word import export_word, markdown_headings, suggested_mapping, word_ranges, word_body_blocks
 from ..i18n import tr
 from ..template_draft import DraftError
 
@@ -46,11 +46,22 @@ def render_word_export(cfg, template, prepared, roles, draft, key, *, options_sl
             if value is not None:
                 mapping[idx] = lines[value]
     signature = (prefix, tuple(sorted(mapping.items())), tuple(chosen))
-    ready = bool(chosen) and len(mapping) == len(chosen) and len(set(mapping.values())) == len(mapping)
-    ranges = word_ranges(draft["markdown"], mapping, prepared["sections"]) if ready else {}
-    if not ready:
+    mapped = bool(chosen) and len(mapping) == len(chosen) and len(set(mapping.values())) == len(mapping)
+    ranges = word_ranges(draft["markdown"], mapping, prepared["sections"]) if mapped else {}
+    _, invalid = word_body_blocks(draft["markdown"], ranges)
+    ready = mapped and not invalid
+    if not mapped:
         st.warning(tr("Откройте «Разделы Word» и назначьте каждому разделу отдельный заголовок."))
+    elif invalid:
+        st.warning(tr("Пустой раздел или неподдерживаемая структура Markdown: {titles}",
+                      titles="; ".join(titles[idx] for idx in invalid)))
+    omitted = [s["title"] for s in draft["selected_sections"] if s["index"] not in chosen]
+    if omitted:
+        st.warning(tr("Не записаны выбранные при генерации разделы: {titles}",
+                      titles="; ".join(omitted)))
     saved = st.session_state.get("full_word_result")
+    if saved and saved[0] != signature:
+        st.caption(tr("Черновик или сопоставление изменились. Соберите Word для текущей редакции."))
     if (not saved or saved[0] != signature) and st.button(
             tr("Собрать Word"), key=prefix + "_build", disabled=not ready,
             type="primary", use_container_width=True):
@@ -69,7 +80,4 @@ def render_word_export(cfg, template, prepared, roles, draft, key, *, options_sl
                        help=tr("Заполнено разделов: {n}. Документ требует вычитки.", n=len(report["sections"])),
                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                        key=prefix + "_download", type="primary", use_container_width=True)
-    if report["omitted_selected"]:
-        st.warning(tr("Не записаны выбранные при генерации разделы: {titles}",
-                      titles="; ".join(report["omitted_selected"])))
     return ranges

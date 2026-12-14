@@ -3985,6 +3985,8 @@ EN = {
     "По документам целиком": "Full documents",
     "Разделы Word": "Word sections",
     "Откройте «Разделы Word» и назначьте каждому разделу отдельный заголовок.": "Open “Word sections” and assign a different heading to each section.",
+    "Пустой раздел или неподдерживаемая структура Markdown: {titles}": "Empty section or unsupported Markdown structure: {titles}",
+    "Черновик или сопоставление изменились. Соберите Word для текущей редакции.": "The draft or heading mapping changed. Build Word for the current revision.",
     "Собрать Word": "Build Word file",
     "Задание": "Scope",
     "Черновик": "Draft",
