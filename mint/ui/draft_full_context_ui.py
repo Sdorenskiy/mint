@@ -14,6 +14,7 @@ from ..document_context import normalize_context
 from ..draft_direct_experiment import direct_draft, review_direct_draft, IncompleteRevision
 from ..draft_reference_context import section_reference_terms
 from ..draft_full_review import validate_draft
+from ..draft_full_edit import pack_discussion, unpack_discussion
 from ..draft_working_rows import pack_review, unpack_review
 from ..draft_change_analysis import validate_change_analysis
 from .draft_full_review_ui import render_review
@@ -414,6 +415,7 @@ def _source_preview(prepared, roles, filename, prefix):
 
 def _import_draft(cfg, prepared, roles, prefix):
     state = st.session_state
+    restore_history = st.checkbox(tr("Восстановить сохранённую переписку"), key=prefix + "_restore_discussion")
     upload = st.file_uploader(tr("Локальный черновик mint_full_context_private.json"), type=["json"],
                               key=prefix + "_draft_import")
     if upload is None:
@@ -436,6 +438,12 @@ def _import_draft(cfg, prepared, roles, prefix):
                 outdated = True
         if outdated:
             imported["review_outdated"] = True
+        if restore_history and "discussion" in snapshot:
+            try:
+                unpack_discussion(imported, snapshot["discussion"])
+                imported["discussion"] = snapshot["discussion"]
+            except (ValueError, TypeError, KeyError):
+                imported["discussion_outdated"] = True
     except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
         st.error(tr("Черновик не соответствует выбранным оригиналам, ролям или шаблону."))
         return
@@ -667,6 +675,8 @@ def render_full_context(cfg, *, server_window=None, toolbar=None):
 
 def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, view, menu, *, imported=False):
     diag = original.get("diagnostics", {})
+    if original.get("discussion_outdated"):
+        st.warning(tr("Сохранённая переписка не соответствует черновику или имеет неверный формат. Загружен только документ."))
     if original.get("review_outdated"):
         st.warning(tr("Часть сохранённых решений или оценок не соответствует текущим пунктам. Проверьте согласование заново."))
     if diag.get("invalid_sections"):
@@ -680,7 +690,13 @@ def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, vi
     current = edit_session(original, view)["draft"]
     with download:
         ranges = render_word_export(cfg, template, prepared, roles, current, view, options_slot=options)
-    result = render_editor(cfg, prepared, roles, original, view, chat_cfg=chat_cfg, review=review, ranges=ranges)
+    with menu.expander(tr("Промпты чата документа")):
+        chat_prompts = {
+            "dialog": _prompt_editor("draft_document_dialog", tr("Промпт аналитического диалога")),
+            "edit": _prompt_editor("draft_full_context_edit", tr("Промпт предложения правок")),
+        }
+    result = render_editor(cfg, prepared, roles, original, view, chat_cfg=chat_cfg, review=review,
+                           ranges=ranges, chat_prompts=chat_prompts)
     with menu.expander(tr("Выгрузки и диагностика")):
         show_review = st.checkbox(tr("Открыть экспериментальную независимую сверку"), key=view + "_show_review")
         if diag.get("experiment"):
@@ -723,9 +739,20 @@ def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, vi
                                    key=view+"_a2")
         st.download_button(tr("Скачать черновик полного контекста"), result["markdown"],
                            file_name="mint_full_context_draft.md", mime="text/markdown", key=view + "_md")
+        report = {k: v for k, v in result.items() if k != "discussion"}
+        history = edit_session(original, view)["history"]
+        archive_ok = True
+        if st.checkbox(tr("Включить переписку в приватный отчёт"), key=view + "_save_discussion"):
+            st.caption(tr("Сохраняются сообщения и статусы. Неприменённые предложения остаются только в истории; отмена и диагностика не восстанавливаются."))
+            try:
+                report["discussion"] = pack_discussion(result, history)
+            except (ValueError, TypeError, KeyError):
+                archive_ok = False
+                st.warning(tr("Переписка слишком велика или имеет неверный формат. Отключите её сохранение для выгрузки документа."))
         st.download_button(tr("Скачать отчёт полного контекста"),
-                           json.dumps(result, ensure_ascii=False, indent=2),
-                           file_name="mint_full_context_private.json", mime="application/json", key=view + "_json")
+                           json.dumps(report, ensure_ascii=False, indent=2),
+                           file_name="mint_full_context_private.json", mime="application/json",
+                           key=view + "_json", disabled=not archive_ok)
     if show_review:
         if result.get("neo4j_context"):
             st.warning(tr("Независимая сверка оценивает только проектные основания, не справочные опоры G/W."))
