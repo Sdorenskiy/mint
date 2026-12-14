@@ -152,7 +152,7 @@ def shown(before, old, new):
     return document_changes_html(before, after, [{"old": old, "new": new}])
 
 assert "<del>must</del><ins>may</ins>" in shown("A must work.", "must", "may")
-assert "<ins>new</ins>" in shown("old", "old", "old new")
+assert "<ins> new</ins>" in shown("old", "old", "old new")
 assert "<del>old</del>" in shown("old", "old", "")
 table = "# Fields\n\n| Field | Required |\n| --- | --- |\n| ID | Yes |\n| Name | Yes |\n"
 cell_diff = shown(table, "| ID | Yes |", "| ID | Conditional |")
@@ -248,7 +248,7 @@ with TemporaryDirectory() as root:
         widget(at.text_area, "_instruction").set_value("Clarify").run()
         widget(at.button, "_ask").click().run()
         assert widget(at.selectbox, "_read_section").value == 0
-        assert any("mint-edit-diff" in h.value and "<ins>" in h.value for h in at.get("html"))
+        assert any("mint-edit-diff" in str(h.proto) and "<ins>" in str(h.proto) for h in at.get("html"))
         assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
         widget(at.button, "_reject").click().run()
         assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
