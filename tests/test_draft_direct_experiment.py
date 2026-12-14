@@ -150,6 +150,8 @@ render_full_context(cfg, server_window=200000)
     sig = ui._key("fixture", prepared["template_hash"])
     prefix = "full_" + sig[:16] + "_" + ui._key(roles, prepared["revisions"])[:12]
     genkey = "full_prompt_editor_ru_draft_direct_generate"
+    a23key = "full_prompt_editor_ru_draft_direct_generate_a23"
+    presetkey = prefix + "_direct_prompt_preset"
     reviewkey = "full_prompt_editor_ru_draft_direct_review"
     with patch.object(ui, "list_kb_documents", return_value=(list(roles), 1)), \
             patch.object(ui, "_signature", return_value="fixture"), \
@@ -164,6 +166,7 @@ render_full_context(cfg, server_window=200000)
         at.run()
         assert not at.exception and ask.call_count == 0
         assert at.radio(key=prefix+"_direct_mode").value == "A2"
+        assert at.radio(key=presetkey).value == "A2.2"
         assert full.sha256(at.text_area(key=genkey).value.encode()).hexdigest() == (
             "00f8f92f3ac6a046841d2c6cfd1952af023d74bb8fc080fe6e4f221459fc4aaa")
         at.radio(key=prefix+"_direct_mode").set_value("A1").run()
@@ -205,6 +208,52 @@ render_full_context(cfg, server_window=200000)
         assert not at.exception and at.warning and ask.call_count == 4
         assert result["diagnostics"]["experiment"] == "A2" and result["diagnostics"]["invalid_sections"]
         assert result["markdown"] == "## Functions\nDraft."
+        assert result["diagnostics"]["generation_prompt_preset"] == "A2.2"
+        assert result["diagnostics"]["generation_prompt_custom"] is True
+
+        # A2.3 is a separate opt-in text, not a second call or an appended prompt.
+        at.button(key="full_back_scope").click().run()
+        at.radio(key=prefix+"_direct_mode").set_value("A2").run()
+        at.radio(key=presetkey).set_value("A2.3").run()
+        assert not at.exception
+        from mint.i18n import use_lang
+        with use_lang("ru"):
+            candidate = full.resolve_system_prompt("draft_direct_generate_a23")
+        assert at.text_area(key=a23key).value == candidate and candidate != original
+        at.text_area(key=a23key).set_value("Temporary A2.3").run()
+        at.radio(key=presetkey).set_value("A2.2").run()
+        assert at.text_area(key=genkey).value == "Test generation"
+        at.radio(key=presetkey).set_value("A2.3").run()
+        assert at.text_area(key=a23key).value == "Temporary A2.3"
+        at.button(key=a23key+"_reset").click().run()
+        assert at.text_area(key=a23key).value == candidate
+        at.radio(key=prefix+"_direct_mode").set_value("A1").run()
+        at.radio(key=prefix+"_direct_mode").set_value("A2").run()
+        assert at.radio(key=presetkey).value == "A2.3"
+        assert at.text_input(key=prefix+"_direct_target").value == "Target"
+        assert at.checkbox(key=prefix+"_direct_0_include").value is True
+        assert not at.button(key=prefix+"_direct_generate").disabled
+        ask.side_effect = ["## Functions\nCandidate."]
+        at.button(key=prefix+"_direct_generate").click().run()
+        assert not at.exception and ask.call_count == 5
+        assert ask.call_args.args[0] == candidate
+        sent = json.loads(ask.call_args.args[1])
+        assert sent["documents"][0]["markdown"] == content and "draft" not in sent
+        assert sent["selected_sections"] == [{"index": 0, "title": "Functions"}]
+        identity, result = at.session_state["full_draft"]
+        assert result["diagnostics"]["experiment"] == "A2"
+        assert result["diagnostics"]["generation_prompt_preset"] == "A2.3"
+        assert result["diagnostics"]["generation_prompt_custom"] is False
+        assert result["diagnostics"]["system_sha256"] == full._digest(candidate)
+        assert result["markdown"] == "## Functions\nCandidate."
+        trace = at.session_state["full_input_trace"]
+        assert trace[0] == identity and len(trace[1]) == 1 and trace[1][0]["system"] == candidate
+        at.button(key="full_back_scope").click().run()
+        assert at.radio(key=presetkey).value == "A2.3"
+        assert at.button(key=prefix+"_direct_resume")
+        at.radio(key=presetkey).set_value("A2.2").run()
+        assert not any(b.key == prefix+"_direct_resume" for b in at.button)
+        assert at.text_area(key=genkey).value == "Test generation"
 
 
 if __name__ == "__main__":

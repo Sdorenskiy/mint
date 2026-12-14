@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Add an opt-in A2.3 candidate for technical specification drafting. Preserve the exact A2.2 control and default, isolate prompt edits by version, and record the selected version and actual prompt hash. A2 remains a single model call; candidate output quality is not yet validated.
+
 - Highlight exact additions and removals in document proposals, compare table cells when row identity is unambiguous, and retain exact before/after text. Preview is read-only and stale proposals cannot be applied.
 
 - Keep document discussion history in the current session, retain pending proposals during questions or failed refinements, keep approval controls available, and support up to 20 successive undo steps. Send bounded, status-labelled recent dialogue to the existing edit request.
