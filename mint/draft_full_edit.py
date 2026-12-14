@@ -56,7 +56,25 @@ def _patched(markdown, edits, *, row_id=None):
     return result
 
 
-def propose_edit(cfg, prepared, roles, draft, instruction, *, row_id=None, previous=None):
+MAX_DISCUSSION_TURNS = 16
+MAX_DISCUSSION_CHARS = 24000
+
+
+def discussion_context(history):
+    """Recent complete turns only; old dialogue is not current evidence."""
+    turns = []
+    for entry in reversed(history or []):
+        if len(turns) >= MAX_DISCUSSION_TURNS:
+            break
+        item = {k: entry[k] for k in ("instruction", "message", "status", "base_sha256", "row_id")}
+        candidate = [item, *turns]
+        if len(json.dumps(candidate, ensure_ascii=False)) > MAX_DISCUSSION_CHARS:
+            break
+        turns = candidate
+    return turns
+
+
+def propose_edit(cfg, prepared, roles, draft, instruction, *, row_id=None, previous=None, history=None):
     """One full-context request; no mutation, no RAG, no independent review."""
     snapshot = validate_draft(cfg, prepared, roles, draft)
     if not isinstance(instruction, str) or not instruction.strip():
@@ -65,6 +83,9 @@ def propose_edit(cfg, prepared, roles, draft, instruction, *, row_id=None, previ
     payload.update(context=snapshot["context"], functions=snapshot["functions"],
                    general=snapshot["general"], selected_sections=snapshot["selected_sections"],
                    draft=snapshot["markdown"], instruction=instruction.strip())
+    if history:
+        payload["discussion_history"] = discussion_context(history)
+        payload["omitted_discussion_turns"] = len(history) - len(payload["discussion_history"])
     row = _target_row(snapshot["markdown"], row_id)
     if row:
         payload["selected_item"] = {k: row[k] for k in ("line", "section", "text")}
