@@ -206,7 +206,10 @@ def _prompt_editor(stage, label):
     return value
 
 
-def _generation_prompts(method):
+_DIRECT_PROMPT_PRESETS = {"A2.2": "draft_direct_generate", "A2.3": "draft_direct_generate_a23"}
+
+
+def _generation_prompts(method, prefix):
     with st.expander(tr("Промпты генерации"), expanded=False):
         st.caption(tr("Изменения действуют в этом сеансе для выбранного этапа и языка. Текст полностью заменяет системный промпт; исходные данные передаются отдельно."))
         prompts = {}
@@ -215,7 +218,13 @@ def _generation_prompts(method):
             prompts["discover"] = _prompt_editor("draft_full_context_discover", tr("Промпт определения функций A1"))
             prompts["generate"] = _prompt_editor("draft_full_context_generate", tr("Промпт генерации A1"))
         else:
-            prompts["generate"] = _prompt_editor("draft_direct_generate", tr("Промпт прямой генерации A2/A3"))
+            labels = {"A2.2": tr("A2.2 — контрольный вариант"),
+                      "A2.3": tr("A2.3 — кандидат, качество не подтверждено")}
+            preset = st.radio(tr("Версия промпта прямой генерации"), list(_DIRECT_PROMPT_PRESETS),
+                              format_func=labels.get, key=prefix+"_direct_prompt_preset")
+            prompts["preset"] = preset
+            prompts["generate"] = _prompt_editor(_DIRECT_PROMPT_PRESETS[preset],
+                                                  tr("Промпт прямой генерации A2/A3"))
             if method == "A3":
                 prompts["review"] = _prompt_editor("draft_direct_review", tr("Промпт повторной сверки A3"))
         return prompts
@@ -248,6 +257,7 @@ def _render_direct(cfg, prepared, roles, prefix, method, capture, prompts):
                 st.caption(tr("MINT заполняет только пустые разделы и разделы с подсказками."))
                 for title in fixed:
                     st.text(title)
+    st.caption(tr("Выбранная версия промпта: {preset}", preset=prompts["preset"]))
     if method == "A3":
         st.caption(tr("После генерации модель дополнительно проверит и перепишет черновик."))
     identity = _key(prefix, cfg.llm_base, cfg.llm_model, cfg.max_tokens, cfg.llm_context_tokens,
@@ -283,6 +293,10 @@ def _render_direct(cfg, prepared, roles, prefix, method, capture, prompts):
         except (OSError, ValueError, RuntimeError):
             st.error(tr("Не удалось сформировать черновик. Проверьте подключение к модели и повторите попытку."))
             return
+        preset = prompts["preset"]
+        prompt_choice = {"generation_prompt_preset": preset,
+                         "generation_prompt_custom": prompts["generate"] != resolve_system_prompt(_DIRECT_PROMPT_PRESETS[preset])}
+        initial["diagnostics"].update(prompt_choice)
         result = initial
         if method == "A3":
             try:
@@ -295,6 +309,7 @@ def _render_direct(cfg, prepared, roles, prefix, method, capture, prompts):
             except (DraftError, OSError, ValueError, RuntimeError):
                 # Never relabel an uncorrected draft as A3.
                 result = {**initial, "diagnostics": {**initial["diagnostics"], "repair_failed": True}}
+        result["diagnostics"].update(prompt_choice)
         try:
             validate_draft(cfg, prepared, roles, result)
         except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
@@ -435,7 +450,7 @@ def render_full_context(cfg, *, server_window=None, toolbar=None):
             if saved and key.startswith("full_" + sig[:16] + "_") and key.endswith(("_target", "_scope", "_objective", "_participants",
                     "_name", "_desc", "_include", "_sections", "_general", "_advanced",
                     "_wiki", "_wiki_sources", "_reference_mode", "_use_graph", "_direct_mode",
-                    "_direct_target", "_direct_sections", "_capture_input")):
+                    "_direct_target", "_direct_sections", "_capture_input", "_direct_prompt_preset")):
                 state[key] = state[key]
     if step == 1:
         _documents(cfg, names, saved)
@@ -466,7 +481,11 @@ def render_full_context(cfg, *, server_window=None, toolbar=None):
             else:
                 state.pop("full_discovery_trace", None)
                 state.pop("full_input_trace", None)
-        prompts = _generation_prompts(method)
+        # The preset survives temporarily visiting A1, where its radio is not rendered.
+        preset_key = prefix + "_direct_prompt_preset"
+        if preset_key in state:
+            state[preset_key] = state[preset_key]
+        prompts = _generation_prompts(method, prefix)
         _source_preview(prepared, roles, filename, prefix)
         with st.expander(tr("Открыть сохранённый черновик")):
             _import_draft(cfg, prepared, roles, prefix)
@@ -637,6 +656,10 @@ def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, vi
         show_review = st.checkbox(tr("Открыть экспериментальную независимую сверку"), key=view + "_show_review")
         if diag.get("experiment"):
             st.caption(tr("Эксперимент: {method}", method=diag["experiment"]))
+        if diag.get("generation_prompt_preset") in _DIRECT_PROMPT_PRESETS:
+            st.caption(tr("Выбранная версия промпта: {preset}", preset=diag["generation_prompt_preset"]))
+            if diag.get("generation_prompt_custom"):
+                st.caption(tr("Использован изменённый пользователем текст промпта."))
         if result.get("diagnostics"):
             diag = result["diagnostics"]
             st.caption(tr("По данным шлюза · Вход: {a} · Ответ: {b} · Рассуждение: {c} · Завершение: {d}",
