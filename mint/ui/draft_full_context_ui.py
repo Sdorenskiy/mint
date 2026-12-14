@@ -12,6 +12,7 @@ from ..draft_full_context import (prepare_full_context, propose_full_context, ge
                                   resolve_system_prompt, MAX_SYSTEM_PROMPT_CHARS)
 from ..document_context import normalize_context
 from ..draft_direct_experiment import direct_draft, review_direct_draft, IncompleteRevision
+from ..draft_reference_context import section_reference_terms
 from ..draft_full_review import validate_draft
 from ..draft_working_rows import pack_review, unpack_review
 from ..draft_change_analysis import validate_change_analysis
@@ -230,7 +231,7 @@ def _generation_prompts(method, prefix):
         return prompts
 
 
-def _render_direct(cfg, prepared, roles, prefix, method, capture, prompts):
+def _render_direct(cfg, prepared, roles, prefix, method, capture, prompts, names):
     state = st.session_state
     left, right = st.columns(2)
     with left.container(border=True):
@@ -260,10 +261,28 @@ def _render_direct(cfg, prepared, roles, prefix, method, capture, prompts):
     st.caption(tr("Выбранная версия промпта: {preset}", preset=prompts["preset"]))
     if method == "A3":
         st.caption(tr("После генерации модель дополнительно проверит и перепишет черновик."))
+    reference_pack, reference_ready = None, True
+    wiki_key = prefix + "_direct"
+    if method == "A2" and prompts["preset"] == "A2.3" and target.strip() and sections:
+        terms = section_reference_terms([{"title": options[i]} for i in sections])
+        reference_pack, reference_ready = render_reference_context(
+            cfg, prepared, normalize_context({"target": target})["target"], terms, names, wiki_key,
+            cache_key="full_direct_reference_context")
+        if state.get(wiki_key + "_wiki"):
+            with st.expander(tr("Правила использования справочного контекста")):
+                st.code(resolve_system_prompt("draft_direct_reference_rules"), language=None)
+    else:
+        # Hidden inputs remain session-local; only A2.3 may send wiki context.
+        for suffix in ("_wiki", "_wiki_sources"):
+            key = wiki_key + suffix
+            if key in state:
+                state[key] = state[key]
     identity = _key(prefix, cfg.llm_base, cfg.llm_model, cfg.max_tokens, cfg.llm_context_tokens,
                     cfg.llm_extra_body, cfg.llm_no_reasoning, target, sections, method, prompts)
+    if reference_pack is not None:
+        identity = _key(identity, reference_pack, resolve_system_prompt("draft_direct_reference_rules"))
     existing = state.get("full_draft")
-    resume = existing and existing[0] == identity
+    resume = reference_ready and existing and existing[0] == identity
     if not target.strip() or not sections:
         st.caption(tr("Укажите систему и выберите хотя бы один раздел."))
     if existing or state.get("full_imported"):
@@ -281,12 +300,13 @@ def _render_direct(cfg, prepared, roles, prefix, method, capture, prompts):
     if action.button(tr("Создать заново") if resume else tr("Сформировать черновик"), key=prefix+"_direct_generate",
                      type="secondary" if resume else "primary", use_container_width=True,
                      disabled=not (target.strip() and sections and cfg.llm_context_known
-                                   and all(v.strip() for v in prompts.values()))):
+                                   and reference_ready and all(v.strip() for v in prompts.values()))):
         trace = [] if capture else None
         try:
             with st.spinner(tr("Формирование черновика")):
                 initial = direct_draft(cfg, prepared, roles, target, sections, trace=trace,
-                                       system_prompt=prompts["generate"])
+                                       system_prompt=prompts["generate"],
+                                       reference_context=reference_pack)
         except DraftError as exc:
             st.error(str(exc))
             return
@@ -486,7 +506,8 @@ def render_full_context(cfg, *, server_window=None, toolbar=None):
         # visiting A1, using the same keep-alive pattern as step navigation.
         if method == "A1":
             direct_keys = {prefix + suffix for suffix in (
-                "_direct_prompt_preset", "_direct_target", "_direct_sections")}
+                "_direct_prompt_preset", "_direct_target", "_direct_sections",
+                "_direct_wiki", "_direct_wiki_sources")}
             direct_keys.update(prefix + f"_direct_{r['index']}_include"
                                for r in prepared["sections"]
                                if r["status"] in {"empty", "instruction"})
@@ -503,7 +524,7 @@ def render_full_context(cfg, *, server_window=None, toolbar=None):
             _step(3)
             st.rerun()
     if method != "A1":
-        _render_direct(generation_cfg, prepared, roles, prefix, method, capture, prompts)
+        _render_direct(generation_cfg, prepared, roles, prefix, method, capture, prompts, names)
         return
 
     _back(2)
