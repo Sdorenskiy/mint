@@ -6,7 +6,8 @@ from ..i18n import tr
 from ..template_draft import DraftError
 
 
-def render_reference_context(cfg, prepared, target, functions, names, key):
+def render_reference_context(cfg, prepared, target, functions, names, key, *,
+                             cache_key="full_reference_context"):
     st.subheader(tr("Справочные сведения о действующей системе"))
     if not st.checkbox(tr("Использовать поиск по Вики"), key=key+"_wiki"):
         return None, True
@@ -17,14 +18,14 @@ def render_reference_context(cfg, prepared, target, functions, names, key):
     signature = reference_signature(prepared, target, functions, sources)
     prefix = key+"_wiki_"+signature[:12]
     if st.button(tr("Найти сведения о реализации"), key=prefix+"_find", disabled=not sources):
-        st.session_state.pop("full_reference_context", None)
+        st.session_state.pop(cache_key, None)
         try:
             with st.spinner(tr("Поиск сведений в базе знаний")):
-                st.session_state["full_reference_context"] = retrieve_reference_context(
+                st.session_state[cache_key] = retrieve_reference_context(
                     cfg, prepared, target, functions, sources)
         except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
             st.error(tr("Не удалось собрать справочный контекст."))
-    pack = st.session_state.get("full_reference_context")
+    pack = st.session_state.get(cache_key)
     if not pack or pack["signature"] != signature:
         return None, False
     try:
@@ -35,6 +36,8 @@ def render_reference_context(cfg, prepared, target, functions, names, key):
     st.caption(tr("Найдено фрагментов: {n}; запросов: {q}; низкая уверенность: {low}; ошибок поиска: {err}; пропущено запросов: {oq}; пропущено фрагментов: {of}.",
                   n=len(pack["rows"]), q=pack["queries"], low=pack["low_confidence_queries"],
                   err=pack["failed_queries"], oq=pack["omitted_queries"], of=pack["omitted_fragments"]))
+    if "seconds" in pack:
+        st.caption(tr("Время поиска: {n} с", n=pack["seconds"]))
     if pack["unverified_sources"]:
         st.warning(tr("Исключены документы без подтверждённой редакции оригинала: {names}",
                       names="; ".join(pack["unverified_sources"])))

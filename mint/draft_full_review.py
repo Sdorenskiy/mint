@@ -61,11 +61,17 @@ def validate_draft(cfg, prepared, roles, snapshot):
             or not (selected or snapshot["general"])):
         raise ValueError("Invalid draft scope")
     references = None
+    reference_scope = snapshot.get("reference_scope")
+    if "reference_scope" in snapshot and (reference_scope != "sections" or functions or selected
+                                          or not snapshot["general"] or "reference_context" not in snapshot):
+        raise ValueError("Invalid direct reference scope")
     if "reference_context" in snapshot:
-        from .draft_reference_context import validate_reference_context
+        from .draft_reference_context import section_reference_terms, validate_reference_context
+        terms = section_reference_terms(sections) if reference_scope == "sections" else [f["name"] for f in functions]
         references = validate_reference_context(cfg, prepared, snapshot["reference_context"],
-                                                target=context["target"],
-                                                functions=[f["name"] for f in functions])
+                                                target=context["target"], functions=terms)
+        if reference_scope == "sections" and not references["rows"]:
+            raise ValueError("No verified reference excerpts")
     neo4j = None
     if "neo4j_context" in snapshot:
         if "reference_context" in snapshot or "graph_context" in snapshot:
@@ -76,6 +82,7 @@ def validate_draft(cfg, prepared, roles, snapshot):
     return {"format": snapshot["format"], "markdown": markdown, "context": context,
             **({"neo4j_context": neo4j} if neo4j is not None else {}),
             **({"reference_context": references} if references is not None else {}),
+            **({"reference_scope": reference_scope} if reference_scope is not None else {}),
             "source_hashes": dict(prepared["hashes"]), "parsed_hashes": dict(prepared["revisions"]),
             "template_hash": prepared["template_hash"], "roles": dict(roles),
             "functions": [{k: f[k] for k in ("id", "name", "description")} for f in functions],
