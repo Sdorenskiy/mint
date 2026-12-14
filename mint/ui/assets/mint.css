@@ -724,3 +724,24 @@
   color: var(--mint-muted); background: var(--mint-line); border-color: var(--mint-line);
   box-shadow: none; cursor: not-allowed;
 }
+
+
+/* Document proposal diff: readable even without color. */
+.mint-edit-diff .mint-edit-patch {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: .5rem;
+  margin-bottom: .65rem;
+  border: 1px solid var(--mint-line);
+  border-radius: .4rem;
+}
+.mint-edit-diff del {
+  color: var(--mint-critical);
+  background: color-mix(in srgb, var(--mint-critical) 10%, transparent);
+  text-decoration: line-through;
+}
+.mint-edit-diff ins {
+  color: var(--mint-strong);
+  background: var(--mint-wash);
+  text-decoration: underline;
+}
