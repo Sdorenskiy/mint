@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Highlight exact additions and removals in document proposals, compare table cells when row identity is unambiguous, and retain exact before/after text. Preview is read-only and stale proposals cannot be applied.
+
 - Keep document discussion history in the current session, retain pending proposals during questions or failed refinements, keep approval controls available, and support up to 20 successive undo steps. Send bounded, status-labelled recent dialogue to the existing edit request.
 
 - Review numbered clauses with their lists and references in the selected Word sections. Refine a pending proposal before applying it. A3 falls back to A2 if a selected heading is missing, ambiguous or has no content. Word subheadings stay with the following paragraph.

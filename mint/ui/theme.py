@@ -6,6 +6,7 @@
 
 import html
 import re
+from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 
@@ -290,6 +291,10 @@ def document_preview_html(markdown):
     except ValueError:
         # Unsupported Word syntax must still be readable, including incomplete tables.
         blocks = [("paragraph", markdown)]
+    return _document_blocks_html(blocks, inline)
+
+
+def _document_blocks_html(blocks, inline):
     out = ['<article class="mint-paper">']
     for kind, text in blocks:
         if kind == "table":
@@ -305,4 +310,105 @@ def document_preview_html(markdown):
             out.append(f'<p>• {inline(text)}</p>')
         else:
             out.append(f'<p>{inline(text)}</p>')
+    return "".join(out) + "</article>"
+
+
+# Bound matching cost, including repetitive or unusually large model responses.
+_DIFF_MAX_TOKENS = 4000
+_DIFF_MAX_PAIRS = 1000000
+
+
+def _marked(text, tag):
+    return f"<{tag}>" + html.escape(text) + f"</{tag}>" if text else ""
+
+
+def _word_changes(old, new):
+    """Exact text, escaped before markup; no interpretation of model HTML."""
+    if old == new:
+        return html.escape(old)
+    a = re.findall(r"\w+|[^\w\s]|\s+", old)
+    b = re.findall(r"\w+|[^\w\s]|\s+", new)
+    if len(a) + len(b) > _DIFF_MAX_TOKENS or len(a) * len(b) > _DIFF_MAX_PAIRS:
+        return _marked(old, "del") + _marked(new, "ins")
+    out = []
+    for kind, i, j, k, l in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if kind == "equal":
+            out.append(html.escape("".join(a[i:j])))
+        else:
+            out.append(_marked("".join(a[i:j]), "del"))
+            out.append(_marked("".join(b[k:l]), "ins"))
+    return "".join(out)
+
+
+def _table_changes(old, new):
+    """Pair rows only by an unchanged, unique first-column value."""
+    if old[0] != new[0]:
+        return None
+    a, b = [r[0] for r in old[1:]], [r[0] for r in new[1:]]
+    a_keys, b_keys = set(a), set(b)
+    if any(not k for k in a + b) or len(a_keys) != len(a) or len(b_keys) != len(b):
+        return None
+    if not a_keys.intersection(b_keys) and (a or b):
+        return None
+    if [k for k in a if k in b_keys] != [k for k in b if k in a_keys]:
+        return None
+    old_rows, new_rows = dict(zip(a, old[1:])), dict(zip(b, new[1:]))
+    out = ['<div class="mint-table"><table><tr>']
+    out.extend(f"<th>{html.escape(cell)}</th>" for cell in old[0])
+    out.append("</tr>")
+    for kind, i, j, k, l in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if kind == "equal":
+            for key in a[i:j]:
+                out.append("<tr>" + "".join(f"<td>{_word_changes(x, y)}</td>"
+                           for x, y in zip(old_rows[key], new_rows[key])) + "</tr>")
+        else:
+            for key in a[i:j]:
+                out.append("<tr>" + "".join(f"<td>{_marked(x, 'del')}</td>" for x in old_rows[key]) + "</tr>")
+            for key in b[k:l]:
+                out.append("<tr>" + "".join(f"<td>{_marked(x, 'ins')}</td>" for x in new_rows[key]) + "</tr>")
+    return "".join(out) + "</table></div>"
+
+
+def document_changes_html(before, after, edits):
+    """Show exact patches plus contextual table comparison when safely aligned.
+
+    Table parsing uses the Word grammar. Exact patch text is never hidden by
+    normalization of Markdown or a failed/ambiguous table match.
+    """
+    from ..draft_full_word import _blocks
+
+    out = ['<article class="mint-paper mint-edit-diff">']
+    # Exact patch view remains authoritative even for whitespace/format changes.
+    for edit in edits:
+        out.append('<div class="mint-edit-patch">' + _word_changes(edit["old"], edit["new"]) + "</div>")
+    try:
+        old, new = _blocks(before.splitlines()), _blocks(after.splitlines())
+    except ValueError:
+        return "".join(out) + "</article>"
+    # Align complete unchanged blocks first, never pair tables across a mixed
+    # insertion/replacement region. Repeated equal tables are ambiguous.
+    def signature(block):
+        kind, value = block
+        return kind, tuple(map(tuple, value)) if kind == "table" else value
+
+    a, b = list(map(signature, old)), list(map(signature, new))
+    if len(a) + len(b) > _DIFF_MAX_TOKENS or len(a) * len(b) > _DIFF_MAX_PAIRS:
+        return "".join(out) + "</article>"
+    for kind, i, j, k, l in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if kind != "replace" or j-i != 1 or l-k != 1 or a[i][0] != "table" or b[k][0] != "table":
+            continue
+        if a.count(a[i]) != 1 or b.count(b[k]) != 1:
+            continue
+        # A shared stable header and unique row keys are required for cell diff.
+        left, right = old[i][1], new[k][1]
+        if len(left) + len(right) > _DIFF_MAX_TOKENS or len(left) * len(right) > _DIFF_MAX_PAIRS:
+            continue
+        table = _table_changes(left, right)
+        if table is not None:
+            out.append(table)
+        else:
+            # The table is located, but cell correspondence is not reliable.
+            for rows, tag, label in ((left, "del", tr("Сейчас")), (right, "ins", tr("Предложение"))):
+                out.append("<p>" + html.escape(label) + "</p>")
+                out.append(_document_blocks_html([("table", rows)], lambda value: _marked(value, tag)))
     return "".join(out) + "</article>"
