@@ -10,6 +10,7 @@ from docx import Document
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mint import draft_direct_experiment as direct, draft_full_context as full
+from mint import draft_reference_context as refs
 from mint.draft_full_review import validate_draft
 from mint.draft_full_word import export_word, markdown_headings, suggested_mapping
 from mint.kb import source_path
@@ -92,6 +93,63 @@ def test():
         texts = [p.text for p in Document(io.BytesIO(output)).paragraphs]
         assert "Receive JSON data only in working hours." in texts and "Fixed text." in texts
         assert len(report["sections"]) == 1
+
+        # Actual reference retrieval/validation on synthetic indexed documents.
+        wiki = "Documented existing input format: JSON."
+        wiki_path = source_path(cfg, "wiki.md")
+        wiki_path.write_text(wiki, encoding="utf-8")
+        wiki_hash = full._digest(wiki)
+        snapshot = SimpleNamespace(
+            parent_store={"wp": {"source": "wiki.md", "text": wiki, "heading_path": "Interface"}},
+            documents={"wiki.md": {"source_sha256": wiki_hash}})
+        cfg.max_query_chars = cfg.cascade_split_chars = 600
+        with patch.object(refs, "load_kb_snapshot", return_value=snapshot), \
+                patch.object(refs, "search_parent_child", return_value=([{"ids": ["wp"]}], [])) as search:
+            pack = refs.retrieve_reference_context(cfg, prepared, "Target", ["Functions"], ["wiki.md"])
+            assert pack["rows"][0]["indexed_excerpt"] == wiki and pack["seconds"] >= 0
+            assert search.call_count == 2
+            assert [c.args[0] for c in search.call_args_list] == ["Target", "Target — Functions"]
+            assert all(c.kwargs["allow_sources"] == {"wiki.md"} for c in search.call_args_list)
+            with patch.object(full, "ask_llm", return_value=answers[0]) as ask:
+                rag_trace = []
+                rag = direct.direct_draft(cfg, prepared, roles, "Target", [section],
+                                           system_prompt=generation_prompt,
+                                           reference_context=pack, trace=rag_trace)
+                assert ask.call_count == len(rag_trace) == 1
+                assert ask.call_args.args[0] == generation_prompt
+                sent = json.loads(ask.call_args.args[1])
+                assert sent.pop("reference_context") == pack
+                rules = sent.pop("reference_context_rules")
+                assert rules == full.resolve_system_prompt("draft_direct_reference_rules")
+                assert sent == json.loads(trace[0]["user"])
+                diag = rag["diagnostics"]
+                assert diag["reference_mode"] == "wiki" and diag["reference_rows"] == 1
+                assert diag["reference_queries"] == 2 and diag["reference_sources"] == ["wiki.md"]
+                assert diag["reference_seconds"] == pack["seconds"]
+                assert diag["system_sha256"] == a2["diagnostics"]["system_sha256"]
+                assert validate_draft(cfg, prepared, roles, rag)["reference_scope"] == "sections"
+                assert validate_draft(cfg, prepared, roles, rag)["reference_context"] == pack
+                rag_mapping = suggested_mapping(rag["selected_sections"], markdown_headings(rag["markdown"]))
+                assert len(export_word(cfg, template, prepared, roles, rag, rag_mapping)[1]["sections"]) == 1
+                reject(lambda: direct.review_direct_draft(cfg, prepared, roles, rag))
+                reject(lambda: direct.direct_draft(cfg, prepared, roles, "Other", [section],
+                                                   reference_context=pack))
+                reject(lambda: direct.direct_draft(cfg, prepared, roles, "Target", [section],
+                                                   reference_context={**pack, "rows": []}))
+                # With an insufficient window, refuse rather than trim the bases or silently fall back.
+                baseline = full.full_context_budget(cfg, "draft_direct_generate", sent, cfg.max_tokens,
+                                                    system_prompt=generation_prompt)
+                previous_window = cfg.llm_context_tokens
+                cfg.llm_context_tokens = baseline["input_tokens_estimate"] + cfg.max_tokens
+                reject(lambda: direct.direct_draft(cfg, prepared, roles, "Target", [section],
+                                                   system_prompt=generation_prompt, reference_context=pack))
+                cfg.llm_context_tokens = previous_window
+                assert ask.call_count == 1
+                wiki_path.write_text("Changed", encoding="utf-8")
+                reject(lambda: direct.direct_draft(cfg, prepared, roles, "Target", [section],
+                                                   reference_context=pack))
+                reject(lambda: validate_draft(cfg, prepared, roles, rag))
+                assert ask.call_count == 1
         for invalid in ("# Wrong\nText", "## Functions\n", "## Functions\n### Empty",
                         "## Functions\nText\n## Functions\nDuplicate"):
             with patch.object(full, "ask_llm", return_value=invalid):
@@ -153,7 +211,7 @@ render_full_context(cfg, server_window=200000)
     a23key = "full_prompt_editor_ru_draft_direct_generate_a23"
     presetkey = prefix + "_direct_prompt_preset"
     reviewkey = "full_prompt_editor_ru_draft_direct_review"
-    with patch.object(ui, "list_kb_documents", return_value=(list(roles), 1)), \
+    with patch.object(ui, "list_kb_documents", return_value=(list(roles) + ["wiki.md"], 2)), \
             patch.object(ui, "_signature", return_value="fixture"), \
             patch.object(direct, "_verify_originals"), \
             patch("mint.draft_full_review._verify_originals"), \
@@ -254,6 +312,54 @@ render_full_context(cfg, server_window=200000)
         at.radio(key=presetkey).set_value("A2.2").run()
         assert not any(b.key == prefix+"_direct_resume" for b in at.button)
         assert at.text_area(key=genkey).value == "Test generation"
+        assert not any(c.key == prefix+"_direct_wiki" for c in at.checkbox)
+
+        # Exercise the real shared reference UI, not just the drafting core.
+        wiki_text = "Existing documented interface."
+        wiki_hash = full._digest(wiki_text)
+        fake_index = SimpleNamespace(
+            parent_store={"wp": {"source": "wiki.md", "text": wiki_text, "heading_path": "Interface"}},
+            documents={"wiki.md": {"source_sha256": wiki_hash}})
+        with patch.object(refs, "load_kb_snapshot", return_value=fake_index), \
+                patch.object(refs, "_file_hash", return_value=wiki_hash), \
+                patch.object(refs, "search_parent_child", return_value=([{"ids": ["wp"]}], [])) as search:
+            at.radio(key=presetkey).set_value("A2.3").run()
+            wiki_key = prefix+"_direct_wiki"
+            assert not at.checkbox(key=wiki_key).value and search.call_count == 0
+            at.checkbox(key=wiki_key).check().run()
+            assert at.button(key=prefix+"_direct_generate").disabled
+            assert not any(b.key == prefix+"_direct_resume" for b in at.button)
+            assert at.multiselect(key=wiki_key+"_sources").options == ["wiki.md"]
+            at.multiselect(key=wiki_key+"_sources").set_value(["wiki.md"]).run()
+            next(b for b in at.button if b.key and b.key.startswith(wiki_key+"_") and b.key.endswith("_find")).click().run()
+            assert not at.exception and search.call_count == 2
+            assert not at.button(key=prefix+"_direct_generate").disabled
+            ask.side_effect = ["## Functions\nCandidate with wiki."]
+            at.button(key=prefix+"_direct_generate").click().run()
+            assert not at.exception and ask.call_count == 6
+            assert ask.call_args.args[0] == candidate
+            with_wiki = json.loads(ask.call_args.args[1])
+            assert with_wiki.pop("reference_context")["rows"][0]["source"] == "wiki.md"
+            assert with_wiki.pop("reference_context_rules")
+            assert with_wiki == sent
+            identity, result = at.session_state["full_draft"]
+            assert result["diagnostics"]["reference_mode"] == "wiki"
+            assert result["reference_scope"] == "sections"
+            assert at.session_state["full_input_trace"][1][0]["system"] == candidate
+            at.button(key="full_back_scope").click().run()
+            assert at.button(key=prefix+"_direct_resume")
+            at.text_input(key=prefix+"_direct_target").set_value("Other").run()
+            assert at.button(key=prefix+"_direct_generate").disabled
+            assert not any(b.key == prefix+"_direct_resume" for b in at.button)
+            at.text_input(key=prefix+"_direct_target").set_value("Target").run()
+            at.checkbox(key=wiki_key).uncheck().run()
+            assert not at.button(key=prefix+"_direct_generate").disabled
+            assert not any(b.key == prefix+"_direct_resume" for b in at.button)
+            ask.side_effect = ["## Functions\nCandidate without wiki."]
+            at.button(key=prefix+"_direct_generate").click().run()
+            assert not at.exception and ask.call_count == 7 and search.call_count == 2
+            assert ask.call_args.args[0] == candidate and json.loads(ask.call_args.args[1]) == sent
+            assert at.session_state["full_draft"][1]["diagnostics"]["reference_mode"] == "base"
 
 
 if __name__ == "__main__":
