@@ -135,6 +135,16 @@ def _call(cfg, stage, payload, output_tokens, *, diagnostic=None, trace=None, sy
                           response_truncated=isinstance(answer, str) and any(m in answer for m in TRUNCATED_MARKERS))
     if usage.get("finish_reason") == "length":
         raise DraftError(tr("Шлюз сообщил об обрыве по лимиту ответа ({n} токенов запрошено). Увеличьте лимит этапа или сократите объём задания.", n=output_tokens))
+    if stage == "draft_full_context_edit":
+        # Gateway errors may include raw response bodies. Only show safe categories.
+        if not isinstance(answer, str) or not answer.strip() or answer.startswith(("❌ [ПУСТОЙ ОТВЕТ]", "❌ [EMPTY ANSWER]")):
+            raise DraftError(tr("Модель вернула пустой ответ."))
+        if answer.startswith(("❌ [ТАЙМАУТ MINT]", "❌ [MINT TIMEOUT]")):
+            raise DraftError(tr("Модель не ответила за {n} с.", n=cfg.llm_timeout))
+        if answer.startswith(("❌ [ОТВЕТ ОБРЕЗАН]", "❌ [ANSWER TRUNCATED]")) or any(m in answer for m in TRUNCATED_MARKERS):
+            raise DraftError(tr("Ответ оборвался. Сократите запрос или проверьте лимит ответа чата."))
+        if answer.lstrip().startswith("❌"):
+            raise DraftError(tr("Не удалось получить ответ от сервиса модели."))
     if (not isinstance(answer, str) or not answer.strip() or answer.lstrip().startswith("❌")
             or any(marker in answer for marker in TRUNCATED_MARKERS)):
         raise DraftError(tr("Модель не вернула полный ответ. Проверьте шлюз и лимит ответа."))

@@ -84,6 +84,7 @@ def propose_edit(cfg, prepared, roles, draft, instruction, *, row_id=None, previ
                    general=snapshot["general"], selected_sections=snapshot["selected_sections"],
                    draft=snapshot["markdown"], instruction=instruction.strip())
     if history:
+        history = [turn for turn in history if turn["status"] != "failed"]
         payload["discussion_history"] = discussion_context(history)
         payload["omitted_discussion_turns"] = len(history) - len(payload["discussion_history"])
     row = _target_row(snapshot["markdown"], row_id)
@@ -102,7 +103,12 @@ def propose_edit(cfg, prepared, roles, draft, instruction, *, row_id=None, previ
     answer, diagnostics = _call(cfg, "draft_full_context_edit", payload, int(cfg.max_tokens))
     validate_draft(cfg, prepared, roles, draft)
     try:
-        raw = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", answer.strip(), flags=re.I))
+        # One request. Plain Markdown has no authority to mutate the draft.
+        # Never downgrade a broken structured proposal to a successful reply.
+        if answer.lstrip().startswith("{") or re.match(r"^\s*```(?:json|\s*\{)", answer, re.I):
+            raw = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", answer.strip(), flags=re.I))
+        else:
+            raw = {"message": answer.strip(), "edits": []}
         if (not isinstance(raw, dict) or set(raw) != {"message", "edits"}
                 or not isinstance(raw["message"], str) or not raw["message"].strip()):
             raise ValueError("Invalid response")
