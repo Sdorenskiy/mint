@@ -5,8 +5,8 @@ import streamlit as st
 
 from ..draft_full_context import _digest
 from ..draft_full_word import markdown_headings
-from .theme import document_preview_html, document_card
-from ..draft_full_edit import apply_edit, propose_edit, discussion_context
+from .theme import document_preview_html, document_card, document_changes_html
+from ..draft_full_edit import apply_edit, propose_edit, discussion_context, _patched
 from ..draft_working_rows import pack_review, unpack_review
 from .draft_working_rows_ui import render_working_rows
 from ..i18n import tr
@@ -208,11 +208,22 @@ def _compare(cfg, chat_cfg, prepared, roles, current, saved, prefix, proposal):
     size = len(proposal["message"]) + sum(len(e["old"]) + len(e["new"]) for e in proposal["edits"])
     with (st.container() if len(proposal["edits"]) == 1 and size <= 640 else st.container(height=360)):
         st.text(proposal["message"])
-        for edit in proposal["edits"]:
-            st.caption(tr("Сейчас"))
-            st.text(edit["old"])
-            st.caption(tr("Предложение"))
-            st.text(edit["new"] or tr("Удалить этот фрагмент"))
+        try:
+            if proposal["base_sha256"] != _digest(current["markdown"]):
+                raise ValueError("Stale proposal")
+            revised = _patched(current["markdown"], proposal["edits"], row_id=proposal.get("row_id"))
+        except (ValueError, TypeError, KeyError):
+            st.warning(tr("Предложение не соответствует текущей редакции."))
+            revised = None
+        if revised is not None:
+            st.caption(tr("Зачёркнуто — удаление, подчёркнуто — добавление."))
+            st.html(document_changes_html(current["markdown"], revised, proposal["edits"]))
+        with st.expander(tr("Точные фрагменты до и после"), expanded=revised is None):
+            for edit in proposal["edits"]:
+                st.caption(tr("Сейчас"))
+                st.text(edit["old"])
+                st.caption(tr("Предложение"))
+                st.text(edit["new"] or tr("Удалить этот фрагмент"))
     turn = prefix + _digest(json.dumps([proposal["edits"], proposal.get("instruction")]))[:12]
     if st.toggle(tr("Уточнить предложение"), key=turn + "_refining"):
         st.caption(tr("Модель получит предыдущее предложение и ваше уточнение. Проверьте итоговый вариант перед применением."))
@@ -221,7 +232,8 @@ def _compare(cfg, chat_cfg, prepared, roles, current, saved, prefix, proposal):
             if st.form_submit_button(tr("Обновить предложение"), disabled=not chat_cfg.llm_context_known):
                 _ask(chat_cfg, prepared, roles, current, saved, proposal.get("row_id"), request)
     left, right = st.columns(2)
-    if left.button(tr("Применить"), key=prefix + "_accept", type="primary", use_container_width=True):
+    if left.button(tr("Применить"), key=prefix + "_accept", type="primary", use_container_width=True,
+                   disabled=revised is None):
         try:
             candidate = apply_edit(cfg, prepared, roles, current, proposal)
         except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
