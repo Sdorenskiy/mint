@@ -2,6 +2,7 @@
 import json
 import re
 
+from .chat import chat_history
 from .draft_full_context import _call, _digest, _payload
 from .draft_full_review import validate_draft
 from .draft_full_word import markdown_headings
@@ -74,41 +75,75 @@ def discussion_context(history):
     return turns
 
 
-def propose_edit(cfg, prepared, roles, draft, instruction, *, row_id=None, previous=None, history=None):
-    """One full-context request; no mutation, no RAG, no independent review."""
+def _discussion_request(cfg, prepared, roles, draft, instruction, *, stage, row_id=None,
+                        previous=None, history=None, system_prompt=None, trace=None):
+    """Current evidence once; prior turns in ordinary alternating API messages."""
     snapshot = validate_draft(cfg, prepared, roles, draft)
     if not isinstance(instruction, str) or not instruction.strip():
         raise ValueError("Empty instruction")
     payload = _payload(prepared, roles)
     payload.update(context=snapshot["context"], functions=snapshot["functions"],
                    general=snapshot["general"], selected_sections=snapshot["selected_sections"],
-                   draft=snapshot["markdown"], instruction=instruction.strip())
-    if history:
-        history = [turn for turn in history if turn["status"] != "failed"]
-        payload["discussion_history"] = discussion_context(history)
-        payload["omitted_discussion_turns"] = len(history) - len(payload["discussion_history"])
+                   draft=snapshot["markdown"])
+    successful = [turn for turn in (history or []) if turn["status"] != "failed"]
+    turns = discussion_context(successful)
+    payload["history_statuses"] = [{k: t[k] for k in ("status", "base_sha256", "row_id")} for t in turns]
+    payload["omitted_discussion_turns"] = len(successful) - len(turns)
     row = _target_row(snapshot["markdown"], row_id)
     if row:
         payload["selected_item"] = {k: row[k] for k in ("line", "section", "text")}
     if previous is not None:
-        if previous.get("base_sha256") != _digest(snapshot["markdown"]) or previous.get("row_id") != row_id:
+        if previous.get("base_sha256") != _digest(snapshot["markdown"]):
             raise ValueError("Stale discussion")
-        # One prior turn, without the rest of its history, diagnostics or hidden inputs.
+        if stage == "draft_full_context_edit" and previous.get("row_id") != row_id:
+            raise ValueError("Stale discussion scope")
         payload["previous_turn"] = {k: previous[k] for k in ("instruction", "message", "edits")}
     if "reference_context" in snapshot:
         payload["reference_context"] = snapshot["reference_context"]
     if "neo4j_context" in snapshot:
         from .draft_graph_context import draft_graph_wire
         payload["neo4j_context"] = draft_graph_wire(snapshot["neo4j_context"])
-    answer, diagnostics = _call(cfg, "draft_full_context_edit", payload, int(cfg.max_tokens))
+    pairs = [m for t in turns for m in (
+        {"role": "user", "content": t["instruction"]},
+        {"role": "assistant", "content": t["message"]})]
+    messages = chat_history(pairs, len(turns), answer_chars=MAX_DISCUSSION_CHARS)
+    # The first user message carries the evidence and first question together.
+    # This preserves alternation on gateways with strict chat templates without
+    # inventing a synthetic assistant acknowledgement or duplicating the evidence.
+    if messages:
+        payload["instruction"] = messages[0]["content"]
+        messages[0] = {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}
+        user = instruction.strip()
+    else:
+        payload["instruction"] = instruction.strip()
+        user = json.dumps(payload, ensure_ascii=False)
+    answer, diagnostics = _call(cfg, stage, payload, int(cfg.max_tokens), history=messages,
+                                user_content=user, system_prompt=system_prompt, trace=trace)
     validate_draft(cfg, prepared, roles, draft)
+    diagnostics.update(discussion_turns=len(messages)//2,
+                       omitted_discussion_turns=payload["omitted_discussion_turns"])
+    return answer, diagnostics, snapshot
+
+
+def discuss_draft(cfg, prepared, roles, draft, instruction, *, row_id=None, previous=None,
+                  history=None, system_prompt=None, trace=None):
+    """Read-only analytical dialogue. Even JSON-looking output cannot create a patch."""
+    answer, diagnostics, snapshot = _discussion_request(
+        cfg, prepared, roles, draft, instruction, stage="draft_document_dialog",
+        row_id=row_id, previous=previous, history=history, system_prompt=system_prompt, trace=trace)
+    return {"base_sha256": _digest(snapshot["markdown"]), "message": answer.strip(),
+            "edits": [], "diagnostics": diagnostics, "row_id": row_id,
+            "instruction": instruction.strip()}
+
+
+def propose_edit(cfg, prepared, roles, draft, instruction, *, row_id=None, previous=None,
+                 history=None, system_prompt=None, trace=None):
+    """Explicit patch mode; only a validated JSON envelope can propose edits."""
+    answer, diagnostics, snapshot = _discussion_request(
+        cfg, prepared, roles, draft, instruction, stage="draft_full_context_edit",
+        row_id=row_id, previous=previous, history=history, system_prompt=system_prompt, trace=trace)
     try:
-        # One request. Plain Markdown has no authority to mutate the draft.
-        # Never downgrade a broken structured proposal to a successful reply.
-        if answer.lstrip().startswith("{") or re.match(r"^\s*```(?:json|\s*\{)", answer, re.I):
-            raw = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", answer.strip(), flags=re.I))
-        else:
-            raw = {"message": answer.strip(), "edits": []}
+        raw = json.loads(re.sub(r"^\s*\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60\s*$", "", answer.strip(), flags=re.I))
         if (not isinstance(raw, dict) or set(raw) != {"message", "edits"}
                 or not isinstance(raw["message"], str) or not raw["message"].strip()):
             raise ValueError("Invalid response")
