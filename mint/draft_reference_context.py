@@ -6,7 +6,9 @@ are eligible. Full project bases remain separate and unfiltered.
 """
 from hashlib import sha256
 import json
+import math
 import re
+import time
 
 from .kb import load_kb_snapshot, source_path
 from .search import search_parent_child
@@ -26,6 +28,12 @@ def reference_signature(prepared, target, functions, sources):
     return sha256(json.dumps({"bases": prepared["hashes"], "parsed": prepared["revisions"],
                               "target": target, "functions": functions, "sources": sources},
                              sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def section_reference_terms(sections):
+    """Use selected template headings as search focus, not inferred functions."""
+    return list(dict.fromkeys(title for row in sections
+                              if (title := row["title"].strip()[:1000])))[:200]
 
 
 def _reference_inputs(prepared, target, functions, sources):
@@ -78,6 +86,7 @@ def _excerpt(snapshot, pid, verified):
 
 
 def retrieve_reference_context(cfg, prepared, target, functions, sources):
+    started = time.perf_counter()
     _reference_inputs(prepared, target, functions, sources)
     snapshot = load_kb_snapshot(cfg)
     verified = _verified_sources(cfg, snapshot, sources)
@@ -119,6 +128,7 @@ def retrieve_reference_context(cfg, prepared, target, functions, sources):
             "rows": rows, "unverified_sources": [n for n in sources if n not in verified],
             "queries": len(results), "omitted_queries": len(queries)-len(chosen),
             "failed_queries": failures, "low_confidence_queries": low, "omitted_fragments": omitted}
+    pack["seconds"] = round(time.perf_counter() - started, 3)
     return validate_reference_context(cfg, prepared, pack)
 
 
@@ -158,6 +168,12 @@ def validate_reference_context(cfg, prepared, pack, *, target=None, functions=No
         if type(value) is not int or not 0 <= value <= 100000:
             raise ValueError("Invalid reference diagnostics")
         counts[key] = value
+    timing = {}
+    if "seconds" in pack:
+        value = pack["seconds"]
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError("Invalid reference timing")
+        timing["seconds"] = value
     return {"format": pack["format"], "signature": pack["signature"], "target": t,
             "functions": list(fs), "sources": list(sources), "rows": rows,
-            "unverified_sources": list(missing), **counts}
+            "unverified_sources": list(missing), **counts, **timing}
