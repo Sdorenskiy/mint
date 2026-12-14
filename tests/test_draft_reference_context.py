@@ -58,12 +58,33 @@ def test():
                 draft=full.generate_full_context(cfg,prepared,roles,catalogue,context,["C1"],[1],
                                                 reference_context=pack)
             assert review.validate_draft(cfg,prepared,roles,draft)["reference_context"]==pack
-            from mint.draft_full_edit import propose_edit
-            table = "| Function | Source |\n|---|---|\n| Receive | W1 |"
+            from mint.draft_full_edit import discuss_draft, propose_edit
+            table = "| Function | Source |\n|---|---|\n| Receive | W1 |\n| Deliver | W1 |\n| Retry | W1 |\n| State | W1 |"
             with patch.object(full, "ask_llm", return_value=table) as call:
-                reply = propose_edit(cfg, prepared, roles, draft, "Compare with Wiki")
+                reply = discuss_draft(cfg, prepared, roles, draft, "Compare four functions with Wiki")
                 assert reply["message"] == table and not reply["edits"]
                 assert call.call_count == 1 and json.loads(call.call_args.args[1])["reference_context"] == pack
+                assert call.call_args.args[0] == full.resolve_system_prompt("draft_document_dialog")
+                assert call.call_args.kwargs["history"] == []
+                past = {"instruction": "Compare four functions with Wiki", "message": table,
+                        "status": "answered", "base_sha256": reply["base_sha256"], "row_id": None}
+                second = discuss_draft(cfg, prepared, roles, draft, "Show the table", history=[past])
+                assert second["message"] == table and not second["edits"]
+                assert call.call_args.args[1] == "Show the table"
+                messages = call.call_args.kwargs["history"]
+                assert [m["role"] for m in messages] == ["user", "assistant"]
+                initial = json.loads(messages[0]["content"])
+                assert initial["instruction"] == past["instruction"] and initial["reference_context"] == pack
+                assert initial["documents"][0]["markdown"] == texts["base.md"]
+                assert initial["history_statuses"][0]["status"] == "answered" and "discussion_history" not in initial
+                assert messages[1]["content"] == table
+                try:
+                    propose_edit(cfg, prepared, roles, draft, "Change a clause")
+                except Exception as exc:
+                    from mint.template_draft import DraftError
+                    assert isinstance(exc, DraftError)
+                else:
+                    raise AssertionError("Markdown accepted in edit mode")
             source_path(cfg,"wiki.md").write_text("changed",encoding="utf-8")
             try:r.validate_reference_context(cfg,prepared,pack)
             except ValueError:pass
