@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Review numbered clauses with their lists and references in the selected Word sections. Refine a pending proposal before applying it. A3 falls back to A2 if a selected heading is missing, ambiguous or has no content. Word subheadings stay with the following paragraph.
+
 - Reworked drafting into Documents, Scope and Draft screens. Direct A2 drafting with the A2.2 instructions is the default. Compare edits beside the text, switch to item review when needed and rebuild Word from the accepted revision. Remember the document context size on this host only by explicit choice.
 - Settings retain A1 with optional retrieval, A3 with one additional review and revision, the original A2 for comparison, prompt replacement and reset, parsed inputs and optional private request export.
 

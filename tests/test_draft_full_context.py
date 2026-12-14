@@ -107,6 +107,8 @@ def scenario():
             written = Document(io.BytesIO(output))
             texts = [p.text for p in written.paragraphs]
             assert "Receive data from supplier." in texts and "Deliver safely." in texts
+            detail = next(p for p in written.paragraphs if p.text == "Details")
+            assert detail.paragraph_format.keep_with_next and detail.paragraph_format.keep_together
             assert "Keep source ID." in texts and "Do not change." in texts
             assert not any("Describe" in t or "auxiliary" in t for t in texts)
             assert any(p.text == "Deliver safely." and p.style.name == "List Bullet"

@@ -1,6 +1,8 @@
 """Map the current draft revision to safe Word template bodies."""
+import json
+
 from ..draft_full_context import _digest
-from ..draft_full_word import export_word, markdown_headings, suggested_mapping
+from ..draft_full_word import export_word, markdown_headings, suggested_mapping, word_ranges
 from ..i18n import tr
 from ..template_draft import DraftError
 
@@ -20,26 +22,32 @@ def render_word_export(cfg, template, prepared, roles, draft, key, *, options_sl
         st.warning(tr("Защищённые разделы не заполняются: {titles}", titles="; ".join(blocked)))
     if not sections:
         return
-    prefix = key + "_word_" + _digest(draft["markdown"])[:12]
+    revision = _digest(draft["markdown"])
+    # Keep a manual choice when an edit shifts line numbers but leaves the outline intact.
+    outline = _digest(json.dumps([sections, list(headings.values())]))[:16]
+    fields = key + "_word_outline_" + outline
+    prefix = key + "_word_" + revision[:16]
     defaults = suggested_mapping(sections, headings)
     titles = {s["index"]: s["title"] for s in sections}
     with options_slot.popover(tr("Разделы Word"), use_container_width=True):
         st.caption(tr("Заполняются только выбранные пустые разделы или разделы с инструкциями. Титул, фиксированный текст и существующие таблицы не изменяются. Служебные разделы Markdown вне выбранных заголовков остаются в выгрузке Markdown."))
         chosen = st.multiselect(tr("Разделы для записи Word"), list(titles), default=list(titles),
-                                format_func=titles.get, key=prefix + "_sections")
+                                format_func=titles.get, key=fields + "_sections")
         mapping = {}
-        options = [None, *headings]
+        lines = list(headings)
+        options = [None, *range(len(lines))]
         for idx in chosen:
             st.text(titles[idx])
             value = st.selectbox(tr("Заголовок в черновике"), options,
-                                 index=options.index(defaults.get(idx)),
+                                 index=1+lines.index(defaults[idx]) if idx in defaults else 0,
                                  format_func=lambda i: tr("Не выбран") if i is None
-                                 else f'{i + 1}: {headings[i]["title"]}',
-                                 key=prefix + f"_map_{idx}")
+                                 else f'{i + 1}: {headings[lines[i]]["title"]}',
+                                 key=fields + f"_map_{idx}")
             if value is not None:
-                mapping[idx] = value
+                mapping[idx] = lines[value]
     signature = (prefix, tuple(sorted(mapping.items())), tuple(chosen))
     ready = bool(chosen) and len(mapping) == len(chosen) and len(set(mapping.values())) == len(mapping)
+    ranges = word_ranges(draft["markdown"], mapping, prepared["sections"]) if ready else {}
     if not ready:
         st.warning(tr("Откройте «Разделы Word» и назначьте каждому разделу отдельный заголовок."))
     saved = st.session_state.get("full_word_result")
@@ -55,7 +63,7 @@ def render_word_export(cfg, template, prepared, roles, draft, key, *, options_sl
             st.error(tr("Не удалось сформировать Word без потери структуры. Проверьте сопоставление заголовков и таблицы черновика."))
     saved = st.session_state.get("full_word_result")
     if not ready or not saved or saved[0] != signature:
-        return
+        return ranges
     _, content, report = saved
     st.download_button(tr("Скачать Word"), content, file_name="mint_full_context_draft.docx",
                        help=tr("Заполнено разделов: {n}. Документ требует вычитки.", n=len(report["sections"])),
@@ -64,3 +72,4 @@ def render_word_export(cfg, template, prepared, roles, draft, key, *, options_sl
     if report["omitted_selected"]:
         st.warning(tr("Не записаны выбранные при генерации разделы: {titles}",
                       titles="; ".join(report["omitted_selected"])))
+    return ranges

@@ -194,9 +194,10 @@ with TemporaryDirectory() as root:
     script = WORKSPACE.replace('kb_dir="."', 'kb_dir=' + repr(root))
     edit = json.dumps({"message": "Clarify.", "edits": [{"old": "Accept a request.",
                        "new": "Accept a request only within working hours."}]})
+    combined = edit.replace("only within working hours", "only within working hours on weekdays")
     with patch("mint.ui.draft_full_context_ui.list_kb_documents", return_value=(["source.md"], 1)), \
             patch("mint.draft_full_context.document_to_markdown", return_value="# Functions"), \
-            patch("mint.draft_full_context.ask_llm", side_effect=["# Functions\nAccept a request.", edit, edit]) as ask:
+            patch("mint.draft_full_context.ask_llm", side_effect=["# Functions\nAccept a request.", edit, edit, "bad reply", combined]) as ask:
         at = AppTest.from_string(script, default_timeout=30).run()
         assert widget(at.button, "_prepare").disabled
         sources(["source.md"])
@@ -222,6 +223,18 @@ with TemporaryDirectory() as root:
         assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
         widget(at.text_area, "_instruction").set_value("Clarify").run()
         widget(at.button, "_ask").click().run()
+        assert "previous_turn" not in json.loads(ask.call_args.args[1])
+        widget(at.toggle, "_refining").set_value(True).run()
+        assert not any((w.key or "").endswith("_accept") for w in at.button)
+        widget(at.text_area, "_followup").set_value("Include weekdays")
+        next(b for b in at.button if "_refine" in (b.key or "")).click().run()
+        assert at.error and at.session_state.full_edit_session["proposal"]["edits"] == json.loads(edit)["edits"]
+        widget(at.text_area, "_followup").set_value("Include weekdays")
+        next(b for b in at.button if "_refine" in (b.key or "")).click().run()
+        sent = json.loads(ask.call_args.args[1])
+        assert sent["previous_turn"] == dict(json.loads(edit), instruction="Clarify")
+        assert sent["instruction"] == "Include weekdays"
+        assert sent["draft"].endswith("Accept a request.")
         widget(at.button, "_accept").click().run()
         assert not any((w.key or "").endswith("_download") for w in at.get("download_button"))
         at.button(key="full_back_scope").click().run()
@@ -233,9 +246,18 @@ with TemporaryDirectory() as root:
         widget(at.button, "_build").click().run()
         exported = Document(io.BytesIO(at.session_state.full_word_result[1]))
         assert [p.text for p in exported.paragraphs] == [
-            "Functions", "Accept a request only within working hours.", "Protected", "Fixed text."]
+            "Functions", "Accept a request only within working hours on weekdays.", "Protected", "Fixed text."]
         widget(at.button, "_undo").click().run()
         assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
         widget(at.toggle, "_review_rows").set_value(True).run()
-        assert at.dataframe and not at.get("html") and not at.exception and ask.call_count == 3
+        assert at.dataframe and not at.get("html") and not at.exception and ask.call_count == 5
+        from mint.draft_working_rows import working_rows
+        row = working_rows(at.session_state.full_edit_session["draft"]["markdown"])[0]
+        widget(at.selectbox, "_row_choice_None_False").set_value(row["id"]).run()
+        widget(at.selectbox, "_row_status_" + row["id"]).set_value("accepted").run()
+        widget(at.button, "_row_save_" + row["id"]).click().run()
+        assert not at.exception and ask.call_count == 5
+        assert at.session_state.full_edit_session["draft"]["working_review"]["decisions"] == {row["id"]: "accepted"}
+        widget(at.checkbox, "_row_pending").check().run()
+        assert not at.dataframe and not at.exception
 print("Document steps passed")

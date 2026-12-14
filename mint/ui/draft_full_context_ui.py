@@ -11,12 +11,12 @@ from .theme import document_card, document_progress
 from ..draft_full_context import (prepare_full_context, propose_full_context, generate_full_context,
                                   resolve_system_prompt, MAX_SYSTEM_PROMPT_CHARS)
 from ..document_context import normalize_context
-from ..draft_direct_experiment import direct_draft, review_direct_draft
+from ..draft_direct_experiment import direct_draft, review_direct_draft, IncompleteRevision
 from ..draft_full_review import validate_draft
 from ..draft_working_rows import pack_review, unpack_review
 from ..draft_change_analysis import validate_change_analysis
 from .draft_full_review_ui import render_review
-from .draft_full_edit_ui import render_editor
+from .draft_full_edit_ui import edit_session, render_editor
 from .draft_full_word_ui import render_word_export
 from .project_graph_ui import render_project_graph
 from ..project_graph import graph_signature
@@ -289,6 +289,9 @@ def _render_direct(cfg, prepared, roles, prefix, method, capture, prompts):
                 with st.spinner(tr("Повторная сверка черновика с полными основаниями")):
                     result = review_direct_draft(cfg, prepared, roles, initial, trace=trace,
                                                  system_prompt=prompts["review"])
+            except IncompleteRevision:
+                result = {**initial, "diagnostics": {**initial["diagnostics"], "repair_failed": True,
+                                                      "invalid_sections": True}}
             except (DraftError, OSError, ValueError, RuntimeError):
                 # Never relabel an uncorrected draft as A3.
                 result = {**initial, "diagnostics": {**initial["diagnostics"], "repair_failed": True}}
@@ -387,8 +390,17 @@ def _import_draft(cfg, prepared, roles, prefix):
         imported = validate_draft(cfg, prepared, roles, snapshot)
         imported["working_review"] = pack_review(imported["markdown"],
             unpack_review(imported["markdown"], snapshot.get("working_review")))
+        review = snapshot.get("working_review")
+        outdated = isinstance(review, dict) and bool(review.get("decisions")) and (
+            imported["working_review"]["decisions"] != review["decisions"])
         if "change_analysis" in snapshot:
-            imported["change_analysis"] = validate_change_analysis(cfg, prepared, roles, imported, snapshot["change_analysis"])
+            try:
+                imported["change_analysis"] = validate_change_analysis(cfg, prepared, roles, imported, snapshot["change_analysis"])
+            except (ValueError, TypeError, KeyError):
+                # Keep the validated draft but never reuse assessments for obsolete row IDs.
+                outdated = True
+        if outdated:
+            imported["review_outdated"] = True
     except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
         st.error(tr("Черновик не соответствует выбранным оригиналам, ролям или шаблону."))
         return
@@ -607,15 +619,20 @@ def render_full_context(cfg, *, server_window=None, toolbar=None):
 
 def _render_working_draft(cfg, chat_cfg, template, prepared, roles, original, view, menu, *, imported=False):
     diag = original.get("diagnostics", {})
-    if diag.get("repair_failed"):
+    if original.get("review_outdated"):
+        st.warning(tr("Часть сохранённых решений или оценок не соответствует текущим пунктам. Проверьте согласование заново."))
+    if diag.get("invalid_sections"):
+        st.warning(tr("В повторной версии есть пустые, пропущенные или неоднозначные разделы. Сохранён исходный черновик A2."))
+    elif diag.get("repair_failed"):
         st.warning(tr("Повторная сверка не завершилась. Показан исходный A2, а не A3."))
     back, mode, options, download = st.columns([2, 3, 2, 2])
     with back:
         _back(3)
     review = mode.toggle(tr("Согласование по пунктам"), key=view+"_review_rows")
-    result = render_editor(cfg, prepared, roles, original, view, chat_cfg=chat_cfg, review=review)
+    current = edit_session(original, view)["draft"]
     with download:
-        render_word_export(cfg, template, prepared, roles, result, view, options_slot=options)
+        ranges = render_word_export(cfg, template, prepared, roles, current, view, options_slot=options)
+    result = render_editor(cfg, prepared, roles, original, view, chat_cfg=chat_cfg, review=review, ranges=ranges)
     with menu.expander(tr("Выгрузки и диагностика")):
         show_review = st.checkbox(tr("Открыть экспериментальную независимую сверку"), key=view + "_show_review")
         if diag.get("experiment"):

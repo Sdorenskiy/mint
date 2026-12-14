@@ -246,6 +246,10 @@ MINT uses one full-document drafting request by default (A2). This sends the ent
 2. **Scope.** Enter the target system and select sections. Returning to the same settings lets you reopen the draft without another model call. Regeneration replaces the current draft and its edits only after a successful response.
 3. **Draft.** Read the entire text or one section on the left. On the right, ask about the document or request changes to a specific clause. Check each proposal before applying. Switch on **Review by item** for individual decisions. Check **Word sections**, build the file and download it. Rebuild after editing.
 
+Use **Refine this proposal** to send the previous suggestion with your clarification. Check that the new version keeps the details you wanted. MINT applies changes only after confirmation.
+
+Once Word sections are mapped, the preview and review table default to those sections. Choose the entire draft to inspect other material. Numbered items include attached lists and source lines. Changing a source or list also reopens the item. Decisions carry over only for unchanged, unambiguous items. Older drafts may need review again. A3 falls back to A2 with a warning if a selected section is missing, duplicated or empty. This check covers structure only.
+
 Open Settings in step two to edit prompts, reopen a saved JSON draft or change how drafting works. A1 includes function selection and optional retrieval. A3 adds a second review and revision. In step three, Downloads and diagnostics in Settings includes Markdown, JSON and available gateway counters.
 
 Under Settings → Model limits, the suggested context is 200,000 tokens, capped by any smaller server limit. If prompted, check the window with the gateway administrator before confirming. **Remember window size** saves only the number for this gateway and model in the home directory of the account running MINT. Sessions sharing this account share the setting. You can remove it there. Discovery, draft and document chat reserve 4,000, 16,000 and 8,000 output tokens respectively. Each attempt has a 300-second timeout.
