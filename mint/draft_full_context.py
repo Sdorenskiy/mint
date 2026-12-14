@@ -84,9 +84,12 @@ def resolve_system_prompt(stage, override=None):
     return override
 
 
-def full_context_budget(cfg, stage, payload, output_tokens, *, system_prompt=None):
+def full_context_budget(cfg, stage, payload, output_tokens, *, system_prompt=None,
+                        history=None, user_content=None):
     system = resolve_system_prompt(stage, system_prompt)
-    content = json.dumps(payload, ensure_ascii=False)
+    content = json.dumps(payload, ensure_ascii=False) if user_content is None else user_content
+    previous = [m["content"] for m in (history or [])]
+    message_chars = len(system) + len(content) + sum(map(len, previous))
     # One byte per token plus message overhead is deliberately conservative for
     # byte-based tokenizers. The gateway can have its own unknown overhead.
     ratio = float(getattr(cfg, "chars_per_token", 0) or FALLBACK_LIMITS["chars_per_token"])
@@ -94,21 +97,24 @@ def full_context_budget(cfg, stage, payload, output_tokens, *, system_prompt=Non
         raise ValueError("Invalid characters-per-token estimate")
     # Also dominate the shared gateway client\'s character-ratio check, so it
     # cannot silently reduce the requested output reserve on this estimate.
-    estimated = max(len(system.encode("utf-8")) + len(content.encode("utf-8")),
-                    math.ceil((len(system) + len(content)) / ratio)) + 1024
+    estimated = max(len(system.encode("utf-8")) + len(content.encode("utf-8"))
+                    + sum(len(m.encode("utf-8")) for m in previous),
+                    math.ceil(message_chars / ratio)) + 1024 + 32 * len(previous)
     context_limit = int(getattr(cfg, "llm_context_tokens", 0) or 0)
     return {"input_tokens_estimate": estimated, "context_limit": context_limit,
             "context_known": bool(getattr(cfg, "llm_context_known", False)),
             "output_tokens_reserved": output_tokens, "source_count": len(payload["documents"]),
             "source_chars": sum(len(d["markdown"]) for d in payload["documents"]),
             "template_chars": len(payload["template"]), "system_chars": len(system),
-            "user_chars": len(content)}
+            "user_chars": len(content) + sum(map(len, previous))}
 
 
-def _call(cfg, stage, payload, output_tokens, *, diagnostic=None, trace=None, system_prompt=None):
+def _call(cfg, stage, payload, output_tokens, *, diagnostic=None, trace=None, system_prompt=None,
+          history=None, user_content=None):
     system = resolve_system_prompt(stage, system_prompt)
-    content = json.dumps(payload, ensure_ascii=False)
-    budget = full_context_budget(cfg, stage, payload, output_tokens, system_prompt=system)
+    content = json.dumps(payload, ensure_ascii=False) if user_content is None else user_content
+    budget = full_context_budget(cfg, stage, payload, output_tokens, system_prompt=system,
+                                 history=history, user_content=content)
     if diagnostic is not None:
         diagnostic.update(budget, request_sent=False, response_chars=0, application_calls=0)
     estimated, context_limit = budget["input_tokens_estimate"], budget["context_limit"]
@@ -118,13 +124,15 @@ def _call(cfg, stage, payload, output_tokens, *, diagnostic=None, trace=None, sy
         raise ContextBudgetError(tr("Полный контекст с резервом ответа не помещается в окно модели. Запрос не отправлен."))
     if trace is not None:
         trace.append({"stage": stage, "model": str(cfg.llm_model), "temperature": 0,
-                      "max_tokens": output_tokens, "system": system, "user": content})
+                      "max_tokens": output_tokens, "system": system, "user": content,
+                      **({"history": history} if history is not None else {})})
     started = time.perf_counter()
     if diagnostic is not None:
         diagnostic.update(request_sent=True, application_calls=1)
     try:
         with capture_usage() as usage:
-            answer = ask_llm(system, content, cfg, temperature=0, max_tokens=output_tokens)
+            answer = ask_llm(system, content, cfg, temperature=0, max_tokens=output_tokens,
+                             **({"history": history} if history is not None else {}))
     finally:
         elapsed = round(time.perf_counter() - started, 3)
         if diagnostic is not None:
@@ -135,7 +143,7 @@ def _call(cfg, stage, payload, output_tokens, *, diagnostic=None, trace=None, sy
                           response_truncated=isinstance(answer, str) and any(m in answer for m in TRUNCATED_MARKERS))
     if usage.get("finish_reason") == "length":
         raise DraftError(tr("Шлюз сообщил об обрыве по лимиту ответа ({n} токенов запрошено). Увеличьте лимит этапа или сократите объём задания.", n=output_tokens))
-    if stage == "draft_full_context_edit":
+    if stage in ("draft_full_context_edit", "draft_document_dialog"):
         # Gateway errors may include raw response bodies. Only show safe categories.
         if not isinstance(answer, str) or not answer.strip() or answer.startswith(("❌ [ПУСТОЙ ОТВЕТ]", "❌ [EMPTY ANSWER]")):
             raise DraftError(tr("Модель вернула пустой ответ."))
@@ -152,7 +160,7 @@ def _call(cfg, stage, payload, output_tokens, *, diagnostic=None, trace=None, sy
                     "source_count": len(payload["documents"]),
                     "source_chars": sum(len(d["markdown"]) for d in payload["documents"]),
                     "template_chars": len(payload["template"]),
-                    "system_chars": len(system), "user_chars": len(content),
+                    "system_chars": len(system), "user_chars": budget["user_chars"],
                     "input_tokens_estimate": estimated, "estimate_method": "max_utf8_bytes_or_configured_ratio_plus_1024",
                     "context_limit": context_limit, "output_tokens_reserved": output_tokens,
                     "system_sha256": _digest(system), "user_sha256": _digest(content),

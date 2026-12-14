@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Separate read-only analytical dialogue from explicit validated document-edit proposals. Reuse the gateway chat transport with bounded standard message history and unchanged project evidence. Add independent prompt editors, opt-in private gateway/response diagnostics and optional revision-bound conversation export/import; no automatic persistence or application of archived suggestions.
+
 - Add opt-in wiki reference retrieval to direct A2.3 generation using the existing bounded, revision-verified search. Keep both baseline prompts and complete project sources intact; send explicit reference rules separately. Show search diagnostics and block stale/empty references or over-budget input without silent fallback.
 
 - Improve Word export readiness: report invalid or omitted sections before building, preserve explicit multi-level clause numbering and separate consecutive tables, use safe blank body styles and custom default table styles from the template. Retain protection of fixed content.

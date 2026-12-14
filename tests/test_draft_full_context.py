@@ -107,6 +107,26 @@ def scenario():
             with patch.object(full, "ask_llm", side_effect=edit_model):
                 proposal = edit.propose_edit(cfg, prepared, roles, result, "Clarify receiving")
             assert result["markdown"] == before
+            # Even a structured-looking model answer cannot modify read-only dialogue.
+            patch_json = json.dumps({"message": "Edit?", "edits": [{"old": "Receive data.", "new": "Other."}]})
+            with patch.object(full, "ask_llm", return_value=patch_json):
+                dialog = edit.discuss_draft(cfg, prepared, roles, result, "Explain")
+                assert dialog["message"] == patch_json and not dialog["edits"]
+                rejected(lambda: edit.apply_edit(cfg, prepared, roles, result, dialog))
+            history = [
+                {"instruction": "Explain", "message": "Reply", "status": "answered",
+                 "base_sha256": full._digest(before), "row_id": None, "mode": "dialog"},
+                {"instruction": "Edit", "message": "Proposal", "status": "pending",
+                 "base_sha256": full._digest(before), "row_id": None, "mode": "edit"},
+            ]
+            archived = edit.pack_discussion(result, history)
+            assert archived["history"][1]["status"] == "archived" and history[1]["status"] == "pending"
+            validated = edit.validate_draft(cfg, prepared, roles, result)
+            assert len(edit.unpack_discussion(validated, archived)) == 2
+            rejected(lambda: edit.unpack_discussion({**validated, "markdown": "Other"}, archived))
+            rejected(lambda: edit.unpack_discussion({**validated, "roles": {}}, archived))
+            rejected(lambda: edit.unpack_discussion(validated, {**archived, "history": [
+                {**archived["history"][0], "status": "pending"}]}))
             revised = edit.apply_edit(cfg, prepared, roles, result, proposal)
             assert revised["markdown"] == before.replace("Receive data.", "Receive data from supplier.")
             assert revised["requires_expert_review"]
@@ -254,6 +274,33 @@ def gateway_usage():
         assert sent["messages"][0] == {"role": "system", "content": "  CUSTOM {{literal}}\n"}
         assert sent["messages"][1]["content"] == trace[0]["user"]
         assert custom["system_sha256"] == full._digest(sent["messages"][0]["content"])
+        from mint.services import capture_chat_exchange
+        past = [{"role": "user", "content": json.dumps(payload)}, {"role": "assistant", "content": "Earlier reply"}]
+        raw = "<think>gateway reasoning</think>\n| A | B |\n|---|---|\n| 1 | 2 |"
+        answer["choices"][0]["message"] = {"content": raw, "reasoning_content": "separate reasoning"}
+        with capture_chat_exchange() as exchange:
+            logical = []
+            reply, dialogue_diag = full._call(cfg, "draft_document_dialog", payload, 8000,
+                                             history=past, user_content="Show the table", trace=logical)
+        sent = json.loads(post.call_args.kwargs["data"])
+        assert [m["role"] for m in sent["messages"]] == ["system", "user", "assistant", "user"]
+        assert sent["messages"][1:3] == past and sent["messages"][-1]["content"] == "Show the table"
+        assert logical[0]["history"] == past and logical[0]["user"] == "Show the table"
+        assert exchange["attempts"][0]["request"]["messages"] == sent["messages"]
+        diagnostic = exchange["attempts"][0]["response"]
+        assert diagnostic["content_before_processing"] == raw
+        assert diagnostic["content_after_reasoning_filter"] == reply
+        assert reply.startswith("| A | B |") and exchange["result"]["answer"] == reply
+        assert diagnostic["reasoning_content_present"] and diagnostic["reasoning_content_chars"] == 18
+        assert "separate reasoning" not in json.dumps(exchange)
+        assert "Authorization" not in json.dumps(exchange) and "test.invalid" not in json.dumps(exchange)
+        from dataclasses import replace
+        count = post.call_count
+        tight = replace(cfg, llm_context_tokens=3000)
+        oversized = [{"role": "user", "content": "x" * 10000}]
+        rejected(lambda: full._call(tight, "draft_document_dialog", payload, 1000,
+                                   history=oversized, user_content="Question"))
+        assert post.call_count == count
         del answer["usage"]
         assert "completion_tokens" not in call()[1]
         answer["choices"][0]["finish_reason"] = "length"
