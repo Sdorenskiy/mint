@@ -586,6 +586,54 @@ def _collect_usage(usage, finish):
 
 _RAW = contextvars.ContextVar("mint_raw_answers", default=None)
 _RAW_LABEL = contextvars.ContextVar("mint_raw_label", default="")
+_CHAT_EXCHANGE = contextvars.ContextVar("mint_chat_exchange", default=None)
+
+
+@contextmanager
+def capture_chat_exchange():
+    """Explicit session-local trace; never capture headers, URLs or error bodies."""
+    trace = {"format": "mint-chat-exchange/1", "attempts": []}
+    token = _CHAT_EXCHANGE.set(trace)
+    try:
+        yield trace
+    finally:
+        _CHAT_EXCHANGE.reset(token)
+
+
+def _chat_attempt(data):
+    trace = _CHAT_EXCHANGE.get()
+    if trace is None:
+        return None
+    wire = json.loads(data)
+    # Actual wire messages and safe generation parameters only. Arbitrary
+    # extra_body keys can contain credentials and are deliberately excluded.
+    request = {k: wire[k] for k in ("model", "messages", "temperature", "max_tokens", "stream")
+               if k in wire}
+    request["messages"] = [{"role": m.get("role"), "content": m.get("content")}
+                           for m in request.get("messages", [])]
+    switches = wire.get("chat_template_kwargs")
+    if isinstance(switches, dict):
+        request["chat_template_kwargs"] = {k: v for k, v in switches.items()
+                                            if k in ("enable_thinking", "thinking") and type(v) is bool}
+    entry = {"request": request}
+    trace["attempts"].append(entry)
+    if len(trace["attempts"]) > 8:
+        trace["attempts"].pop(0)
+        trace["omitted_attempts"] = trace.get("omitted_attempts", 0) + 1
+    return entry
+
+
+def _chat_response(raw, stripped, message, finish, cut=""):
+    trace = _CHAT_EXCHANGE.get()
+    if trace is None or not trace["attempts"]:
+        return
+    trace["attempts"][-1]["response"] = {
+        "content_before_processing": raw, "content_after_reasoning_filter": stripped,
+        "reasoning_content_present": bool(message.get("reasoning_content")),
+        "reasoning_present": bool(message.get("reasoning")),
+        "finish_reason": finish if finish in ("stop", "length", "content_filter", "tool_calls", "function_call") else None,
+        "cut": cut,
+    }
 
 
 @contextmanager
@@ -622,6 +670,10 @@ def ask_llm(system_prompt, user_content, cfg, model=None, temperature=None, max_
     started = time.time()
     answer = _ask_llm(system_prompt, user_content, cfg, model=model, temperature=temperature, max_tokens=max_tokens,
                       history=history, guard=guard)
+    exchange = _CHAT_EXCHANGE.get()
+    if exchange is not None:
+        failed = not isinstance(answer, str) or not answer.strip() or answer.lstrip().startswith("❌")
+        exchange["result"] = {"ok": not failed, "answer": None if failed else answer}
     if rec is not None:
         store, lock = rec
         with lock:
@@ -680,6 +732,14 @@ def _ask_llm(system_prompt, user_content, cfg, model=None, temperature=None, max
     utf8_payload = json.dumps({**payload, **extras}, ensure_ascii=False).encode("utf-8")
     headers = _auth_headers(cfg.llm_api_key)
 
+    def post(**kwargs):
+        entry = _chat_attempt(utf8_payload)
+        response = requests.post(target_url, headers=headers, data=utf8_payload,
+                                 verify=cfg.tls_verify, timeout=llm_timeout, **kwargs)
+        if entry is not None:
+            entry["http_status"] = response.status_code
+        return response
+
     max_retries = max(1, int(cfg.llm_retries))
     base_delay = 2.0
     llm_timeout = int(cfg.llm_timeout)
@@ -694,8 +754,7 @@ def _ask_llm(system_prompt, user_content, cfg, model=None, temperature=None, max
                 f"🧠 ИИ-КОНВЕЙЕР: попытка {attempt + 1}/{max_retries} → '{chosen_model}' (timeout={llm_timeout}s)"
             )
             started = time.time()
-            response = requests.post(target_url, headers=headers, data=utf8_payload,
-                                     verify=cfg.tls_verify, timeout=llm_timeout, stream=stream)
+            response = post(stream=stream)
 
             if stream and response.status_code in (400, 422):
                 # шлюз мог не принять ответ потоком — тот же запрос обычным; получилось — запомнить
@@ -704,8 +763,7 @@ def _ask_llm(system_prompt, user_content, cfg, model=None, temperature=None, max
                 payload.pop("stream", None)
                 utf8_payload = json.dumps({**payload, **extras}, ensure_ascii=False).encode("utf-8")
                 started = time.time()
-                response = requests.post(target_url, headers=headers, data=utf8_payload,
-                                         verify=cfg.tls_verify, timeout=llm_timeout)
+                response = post()
                 if response.status_code == 200:
                     _gateway(cfg, chosen_model)["no_stream"] = True
                     logger.warning("Шлюз не принимает ответ потоком: дальше обычные запросы")
@@ -720,8 +778,7 @@ def _ask_llm(system_prompt, user_content, cfg, model=None, temperature=None, max
                 logger.warning(f"Шлюз не принимает выключатель рассуждений ({response.status_code}): запросы без него")
                 extras, with_switch = _request_extras(cfg, chosen_model)
                 utf8_payload = json.dumps({**payload, **extras}, ensure_ascii=False).encode("utf-8")
-                response = requests.post(target_url, headers=headers, data=utf8_payload,
-                                         verify=cfg.tls_verify, timeout=llm_timeout)
+                response = post()
                 if response.status_code in (400, 422):        # дело было не в выключателе — вернуть как было
                     _gateway(cfg, chosen_model).pop("no_switch", None)
 
@@ -747,6 +804,7 @@ def _ask_llm(system_prompt, user_content, cfg, model=None, temperature=None, max
                 finally:
                     response.close()
                 content = strip_reasoning(raw_content)
+                _chat_response(raw_content, content, {"reasoning_content": reasoning}, finish, cut)
                 _collect_usage(usage, finish)
                 _note_reasoning(cfg, chosen_model, {"reasoning_content": "1" if reasoning else ""}, usage,
                                 raw_content, content)
@@ -775,6 +833,7 @@ def _ask_llm(system_prompt, user_content, cfg, model=None, temperature=None, max
                     message = choice.get("message") or {}
                     raw_content = message.get("content") or ""
                     content = strip_reasoning(raw_content)
+                    _chat_response(raw_content, content, message, choice.get("finish_reason"))
                     _collect_usage(res_json.get("usage"), choice.get("finish_reason"))
                     _note_reasoning(cfg, chosen_model, message, res_json.get("usage"), raw_content, content)
                     if choice.get("finish_reason") == "length":
