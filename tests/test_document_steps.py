@@ -141,11 +141,36 @@ assert small.error
 # The ordinary path uses real Markdown, validation and Word mapping. No live model.
 from mint.config import Settings
 from mint.document_window import load_window, save_window
-from mint.ui.theme import document_preview_html
+from mint.ui.theme import document_preview_html, document_changes_html
 
 preview = document_preview_html("# Title\n\n| A | B |\n| --- | --- |\n| **X** | <img src='tracker'> |")
 assert "<table>" in preview and "<strong>X</strong>" in preview and "<img" not in preview
 assert "&lt;script&gt;" in document_preview_html("| invalid\n<script>alert('x')</script>")
+# Local exact patch, cell-level context, and safe fallbacks use the same Word grammar.
+def shown(before, old, new):
+    after = before.replace(old, new, 1)
+    return document_changes_html(before, after, [{"old": old, "new": new}])
+
+assert "<del>must</del><ins>may</ins>" in shown("A must work.", "must", "may")
+assert "<ins>new</ins>" in shown("old", "old", "old new")
+assert "<del>old</del>" in shown("old", "old", "")
+table = "# Fields\n\n| Field | Required |\n| --- | --- |\n| ID | Yes |\n| Name | Yes |\n"
+cell_diff = shown(table, "| ID | Yes |", "| ID | Conditional |")
+assert "<table>" in cell_diff and "<td>ID</td><td><del>Yes</del><ins>Conditional</ins></td>" in cell_diff
+assert "<td>Name</td><td>Yes</td>" in cell_diff
+added = shown(table, "| Name | Yes |", "| Name | Yes |\n| Status | No |")
+assert "<td><ins>Status</ins></td><td><ins>No</ins></td>" in added
+removed = shown(table, "| Name | Yes |\n", "")
+assert "<td><del>Name</del></td>" in removed
+ambiguous = table.replace("| Name |", "| ID |")
+assert shown(ambiguous, "| ID | Yes |", "| ID | No |").count("<table>") == 2
+assert shown(table, "Required", "Condition").count("<table>") == 2
+unsafe = shown(table, "| ID | Yes |", "| ID | <img src='x'> |")
+assert "<img" not in unsafe and "&lt;" in unsafe
+assert "<del>" in shown("| invalid\n<script>x</script>", "x", "y")
+assert "<table>" not in shown(table, "| ID | Yes |", "| ID | Yes | Extra |")
+# Exact patches remain visible for formatting-only edits.
+assert "<ins> " in shown(table, "| ID | Yes |", "| ID  | Yes |") or "<del>" in shown(table, "| ID | Yes |", "| ID  | Yes |")
 
 with TemporaryDirectory() as home, patch("mint.document_window.Path.home", return_value=Path(home)):
     cfg = Settings(llm_url="https://demo.invalid/v1", llm_model="demo", llm_api_key="unused")
@@ -223,6 +248,8 @@ with TemporaryDirectory() as root:
         widget(at.text_area, "_instruction").set_value("Clarify").run()
         widget(at.button, "_ask").click().run()
         assert widget(at.selectbox, "_read_section").value == 0
+        assert any("mint-edit-diff" in h.value and "<ins>" in h.value for h in at.get("html"))
+        assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
         widget(at.button, "_reject").click().run()
         assert at.session_state.full_edit_session["draft"]["markdown"].endswith("Accept a request.")
         widget(at.text_area, "_instruction").set_value("Clarify").run()
