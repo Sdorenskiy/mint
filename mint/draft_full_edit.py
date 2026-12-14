@@ -75,6 +75,56 @@ def discussion_context(history):
     return turns
 
 
+MAX_SAVED_DISCUSSION_BYTES = 2 * 1024 * 1024
+MAX_SAVED_DISCUSSION_TURNS = 500
+_SAVED_STATUSES = {"answered", "archived", "superseded", "applied", "rejected", "undone", "failed"}
+
+
+def _discussion_binding(draft):
+    fields = ("source_hashes", "parsed_hashes", "template_hash", "roles", "context",
+              "selected", "functions", "selected_sections", "general",
+              "reference_context", "reference_scope", "neo4j_context")
+    return _digest(json.dumps({k: draft.get(k) for k in fields}, sort_keys=True, ensure_ascii=False))
+
+
+def pack_discussion(draft, history):
+    """Archive dialogue only, never executable patches, undo state or gateway traces."""
+    rows = []
+    for entry in history:
+        item = {k: entry[k] for k in ("instruction", "message", "status", "base_sha256", "row_id")}
+        item["mode"] = entry.get("mode", "dialog")
+        if item["status"] == "pending":
+            item["status"] = "archived"
+        rows.append(item)
+    archive = {"format": "mint-document-discussion/1", "draft_sha256": _digest(draft["markdown"]),
+               "binding": _discussion_binding(draft), "history": rows}
+    unpack_discussion(draft, archive)
+    return archive
+
+
+def unpack_discussion(draft, archive):
+    """Fail closed on malformed, oversized or unrelated archives."""
+    if (not isinstance(archive, dict) or set(archive) != {"format", "draft_sha256", "binding", "history"}
+            or archive["format"] != "mint-document-discussion/1"
+            or archive["draft_sha256"] != _digest(draft["markdown"])
+            or archive["binding"] != _discussion_binding(draft)
+            or not isinstance(archive["history"], list)
+            or len(archive["history"]) > MAX_SAVED_DISCUSSION_TURNS
+            or len(json.dumps(archive, ensure_ascii=False).encode("utf-8")) > MAX_SAVED_DISCUSSION_BYTES):
+        raise ValueError("Invalid discussion archive")
+    restored = []
+    for row in archive["history"]:
+        if (not isinstance(row, dict) or set(row) != {"instruction", "message", "status", "base_sha256", "row_id", "mode"}
+                or any(not isinstance(row[k], str) or not row[k].strip() for k in ("instruction", "message"))
+                or not isinstance(row["status"], str) or row["status"] not in _SAVED_STATUSES
+                or not isinstance(row["mode"], str) or row["mode"] not in ("dialog", "edit")
+                or not isinstance(row["base_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", row["base_sha256"])
+                or (row["row_id"] is not None and not isinstance(row["row_id"], str))):
+            raise ValueError("Invalid discussion turn")
+        restored.append({**row, "restored": True})
+    return restored
+
+
 def _discussion_request(cfg, prepared, roles, draft, instruction, *, stage, row_id=None,
                         previous=None, history=None, system_prompt=None, trace=None):
     """Current evidence once; prior turns in ordinary alternating API messages."""
