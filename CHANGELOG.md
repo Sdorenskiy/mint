@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Keep document discussion history in the current session, retain pending proposals during questions or failed refinements, keep approval controls available, and support up to 20 successive undo steps. Send bounded, status-labelled recent dialogue to the existing edit request.
+
 - Review numbered clauses with their lists and references in the selected Word sections. Refine a pending proposal before applying it. A3 falls back to A2 if a selected heading is missing, ambiguous or has no content. Word subheadings stay with the following paragraph.
 
 - Reworked drafting into Documents, Scope and Draft screens. Direct A2 drafting with the A2.2 instructions is the default. Compare edits beside the text, switch to item review when needed and rebuild Word from the accepted revision. Remember the document context size on this host only by explicit choice.
