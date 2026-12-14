@@ -481,10 +481,18 @@ def render_full_context(cfg, *, server_window=None, toolbar=None):
             else:
                 state.pop("full_discovery_trace", None)
                 state.pop("full_input_trace", None)
-        # The preset survives temporarily visiting A1, where its radio is not rendered.
-        preset_key = prefix + "_direct_prompt_preset"
-        if preset_key in state:
-            state[preset_key] = state[preset_key]
+        # Streamlit removes widget keys when their widgets are not rendered.
+        # Preserve only direct-mode inputs for this exact prepared scope while
+        # visiting A1, using the same keep-alive pattern as step navigation.
+        if method == "A1":
+            direct_keys = {prefix + suffix for suffix in (
+                "_direct_prompt_preset", "_direct_target", "_direct_sections")}
+            direct_keys.update(prefix + f"_direct_{r['index']}_include"
+                               for r in prepared["sections"]
+                               if r["status"] in {"empty", "instruction"})
+            for key in direct_keys:
+                if key in state:
+                    state[key] = state[key]
         prompts = _generation_prompts(method, prefix)
         _source_preview(prepared, roles, filename, prefix)
         with st.expander(tr("Открыть сохранённый черновик")):
