@@ -84,7 +84,13 @@ def _discussion_binding(draft):
     fields = ("source_hashes", "parsed_hashes", "template_hash", "roles", "context",
               "selected", "functions", "selected_sections", "general",
               "reference_context", "reference_scope", "neo4j_context")
-    return _digest(json.dumps({k: draft.get(k) for k in fields}, sort_keys=True, ensure_ascii=False))
+    values = {k: draft.get(k) for k in fields}
+    # The ordinary draft validator drops catalogue-only metadata on import.
+    if isinstance(values["functions"], list):
+        values["functions"] = [{k: f[k] for k in ("id", "name", "description")} for f in values["functions"]]
+    if isinstance(values["selected_sections"], list):
+        values["selected_sections"] = [{k: r[k] for k in ("index", "title")} for r in values["selected_sections"]]
+    return _digest(json.dumps(values, sort_keys=True, ensure_ascii=False))
 
 
 def pack_discussion(draft, history):
@@ -137,8 +143,6 @@ def _discussion_request(cfg, prepared, roles, draft, instruction, *, stage, row_
                    draft=snapshot["markdown"])
     successful = [turn for turn in (history or []) if turn["status"] != "failed"]
     turns = discussion_context(successful)
-    payload["history_statuses"] = [{k: t[k] for k in ("status", "base_sha256", "row_id")} for t in turns]
-    payload["omitted_discussion_turns"] = len(successful) - len(turns)
     row = _target_row(snapshot["markdown"], row_id)
     if row:
         payload["selected_item"] = {k: row[k] for k in ("line", "section", "text")}
@@ -153,10 +157,17 @@ def _discussion_request(cfg, prepared, roles, draft, instruction, *, stage, row_
     if "neo4j_context" in snapshot:
         from .draft_graph_context import draft_graph_wire
         payload["neo4j_context"] = draft_graph_wire(snapshot["neo4j_context"])
-    pairs = [m for t in turns for m in (
-        {"role": "user", "content": t["instruction"]},
-        {"role": "assistant", "content": t["message"]})]
-    messages = chat_history(pairs, len(turns), answer_chars=MAX_DISCUSSION_CHARS)
+    messages, included = [], []
+    for t in turns:
+        pair = chat_history([
+            {"role": "user", "content": t["instruction"]},
+            {"role": "assistant", "content": t["message"]}],
+            1, answer_chars=MAX_DISCUSSION_CHARS)
+        if pair:
+            messages.extend(pair)
+            included.append(t)
+    payload["history_statuses"] = [{k: t[k] for k in ("status", "base_sha256", "row_id")} for t in included]
+    payload["omitted_discussion_turns"] = len(successful) - len(included)
     # The first user message carries the evidence and first question together.
     # This preserves alternation on gateways with strict chat templates without
     # inventing a synthetic assistant acknowledgement or duplicating the evidence.
