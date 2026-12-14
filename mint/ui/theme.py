@@ -345,11 +345,12 @@ def _table_changes(old, new):
     if old[0] != new[0]:
         return None
     a, b = [r[0] for r in old[1:]], [r[0] for r in new[1:]]
-    if any(not k for k in a + b) or len(set(a)) != len(a) or len(set(b)) != len(b):
+    a_keys, b_keys = set(a), set(b)
+    if any(not k for k in a + b) or len(a_keys) != len(a) or len(b_keys) != len(b):
         return None
-    if not set(a).intersection(b) and (a or b):
+    if not a_keys.intersection(b_keys) and (a or b):
         return None
-    if [k for k in a if k in set(b)] != [k for k in b if k in set(a)]:
+    if [k for k in a if k in b_keys] != [k for k in b if k in a_keys]:
         return None
     old_rows, new_rows = dict(zip(a, old[1:])), dict(zip(b, new[1:]))
     out = ['<div class="mint-table"><table><tr>']
@@ -405,4 +406,9 @@ def document_changes_html(before, after, edits):
         table = _table_changes(left, right)
         if table is not None:
             out.append(table)
+        else:
+            # The table is located, but cell correspondence is not reliable.
+            for rows, tag, label in ((left, "del", tr("Сейчас")), (right, "ins", tr("Предложение"))):
+                out.append("<p>" + html.escape(label) + "</p>")
+                out.append(_document_blocks_html([("table", rows)], lambda value: _marked(value, tag)))
     return "".join(out) + "</article>"
