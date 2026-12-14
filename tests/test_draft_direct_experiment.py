@@ -230,6 +230,9 @@ render_full_context(cfg, server_window=200000)
         at.radio(key=prefix+"_direct_mode").set_value("A1").run()
         at.radio(key=prefix+"_direct_mode").set_value("A2").run()
         assert at.radio(key=presetkey).value == "A2.3"
+        assert at.text_input(key=prefix+"_direct_target").value == "Target"
+        assert at.checkbox(key=prefix+"_direct_0_include").value is True
+        assert not at.button(key=prefix+"_direct_generate").disabled
         ask.side_effect = ["## Functions\nCandidate."]
         at.button(key=prefix+"_direct_generate").click().run()
         assert not at.exception and ask.call_count == 5
