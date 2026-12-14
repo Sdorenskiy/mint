@@ -8,6 +8,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
+from docx.oxml.ns import qn
+from docx.shared import Pt, RGBColor
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mint import draft_full_context as full, draft_full_edit as edit, draft_full_word as word
@@ -29,7 +32,19 @@ def scenario():
     doc.add_heading("Functions", 2)
     doc.add_paragraph("[Describe functions.]")
     doc.add_heading("Metrics", 2)
-    doc.add_paragraph("[Describe metrics.]")
+    # The instruction style must not leak; a safe blank in another section may
+    # intentionally carry the organization's body style.
+    instruction = doc.add_paragraph("[Describe metrics.]")
+    instruction.add_run().font.color.rgb = RGBColor(255, 0, 0)
+    doc.add_heading("Additional", 2)
+    body = doc.styles.add_style("Fixture body", WD_STYLE_TYPE.PARAGRAPH)
+    body.base_style = doc.styles["Normal"]
+    body.font.size = Pt(11)
+    doc.add_paragraph(style=body)
+    table_style = doc.styles.add_style("Fixture table", WD_STYLE_TYPE.TABLE)
+    default_table = doc.styles.default(WD_STYLE_TYPE.TABLE)
+    default_table.element.attrib.pop(qn("w:default"), None)
+    table_style.element.set(qn("w:default"), "1")
     doc.add_heading("Fixed section", 2)
     doc.add_paragraph("Do not change.")
     fixed_table = doc.add_table(rows=1, cols=1)
@@ -114,12 +129,36 @@ def scenario():
             assert any(p.text == "Deliver safely." and p.style.name == "List Bullet"
                        for p in written.paragraphs)
             assert [p.text for p in written.paragraphs if p.style.name.startswith("Heading")] == [
-                "Requirements", "Functions", "Metrics", "Fixed section"]
+                "Requirements", "Functions", "Metrics", "Additional", "Fixed section"]
             assert len(written.tables) == 2
             assert written.tables[0].cell(1, 1).text == "2 s"
             assert written.tables[1].cell(0, 0).text == "Existing table"
             assert written.tables[0].rows[0]._tr.xpath("./w:trPr/w:tblHeader")
+            assert written.tables[0].style.name == "Fixture table"
             assert len(report["sections"]) == 2 and not report["omitted_selected"]
+            # An explicitly numbered clause is a distinct paragraph; adjacent
+            # tables do not collapse into one, even when their widths match.
+            extra = next(r for r in prepared["sections"] if r["title"] == "Additional")
+            extra_md = ("## Additional\n7.1.1 Receive.\n7.1.2. Validate.\n"
+                        "| Field | Type |\n| --- | --- |\n| A | ID |\n"
+                        "| Attribute | Value |\n| --- | --- |\n| B | Text |")
+            extra_draft = {**current, "selected_sections": [extra], "markdown": extra_md}
+            extra_map = {extra["index"]: 0}
+            output_extra, extra_report = word.export_word(cfg, template, prepared, roles, extra_draft, extra_map)
+            extra_doc = Document(io.BytesIO(output_extra))
+            clauses = [p for p in extra_doc.paragraphs if p.text.startswith("7.1.")]
+            assert [p.text for p in clauses] == ["7.1.1 Receive.", "7.1.2. Validate."]
+            assert all(p.style.name == "Fixture body" for p in clauses)
+            assert all(not p._p.xpath("./w:pPr/w:numPr") for p in clauses)
+            assert len(extra_doc.tables) == 3 and extra_report["sections"][0]["tables"] == 2
+            assert extra_doc.tables[0].cell(1, 0).text == "A"
+            assert extra_doc.tables[1].cell(1, 0).text == "B"
+            for invalid_md in ("## Additional", "## Additional\n### Empty",
+                               "## Additional\n| A | B |\n| --- | --- |\n| X | Y | Z |"):
+                invalid_draft = {**extra_draft, "markdown": invalid_md}
+                ranges = word.word_ranges(invalid_md, extra_map, prepared["sections"])
+                assert word.word_body_blocks(invalid_md, ranges) == ({}, [extra["index"]])
+                rejected(lambda: word.export_word(cfg, template, prepared, roles, invalid_draft, extra_map))
             rejected(lambda: word.export_word(cfg, b"changed", prepared, roles, current, mapping))
             rejected(lambda: word.export_word(cfg, template, prepared, roles, current,
                                                dict.fromkeys(indices, next(iter(mapping.values())))))
