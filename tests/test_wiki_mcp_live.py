@@ -39,7 +39,8 @@ def main():
         cfg, _ = setup_wiki(work / "kb")
         # Deliberately mismatched embedding profile: no model or network needed.
         # The real server exercises the existing BM25 fallback.
-        (work / "offline.yaml").write_text("embed_model: different-fixture-model\n", encoding="utf-8")
+        (work / ".env").write_text("EMBED_MODEL=different-fixture-model\n", encoding="utf-8")
+        (work / "offline.yaml").write_text("{}\n", encoding="utf-8")
         before = file_state(cfg.kb_path)
         with patch.dict(os.environ, {"PYTHONPATH": harness.child_pythonpath(work),
                                     "MINT_CONFIG": str(work / "offline.yaml")}):
