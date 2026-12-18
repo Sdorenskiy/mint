@@ -144,6 +144,9 @@ class ProcessTest(unittest.TestCase):
         self.run_child("import sys; sys.stdout.write('one\\ntwo'); sys.stdout.flush()",
                        on_line=lines.append)
         self.assertEqual(lines, [b"one", b"two"])
+        lines.clear()
+        self.run_child("import sys; sys.stdout.buffer.write(b'one\\r\\ntwo')", on_line=lines.append)
+        self.assertEqual(lines, [b"one", b"two"])
         with self.assertRaisesRegex(cli.CliError, "CLI_EXIT_FAILED"):
             self.run_child("print('private'); raise SystemExit(3)")
 

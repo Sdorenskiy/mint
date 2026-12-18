@@ -174,6 +174,8 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
                 lines.append(pending)
                 pending = b""
             for line in lines:
+                # Windows CLI may emit CRLF; normalize only the line delimiter.
+                line = line.removesuffix(b"\r")
                 count += 1
                 if count > MAX_EVENTS or len(line) > MAX_LINE:
                     raise CliError("OUTPUT_LIMIT")

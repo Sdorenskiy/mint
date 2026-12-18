@@ -212,9 +212,10 @@ def main():
         if sys.version_info < (3, 10):
             report["failure"] = "PYTHON_TOO_OLD"
             return 1
+        output = None if "--self-test" in sys.argv else subprocess.DEVNULL
         for suite in ("test_opencode_client.py", "test_opencode_cli.py"):
             result = subprocess.run([sys.executable, "-B", str(ROOT / "tests" / suite)],
-                                    cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    cwd=ROOT, stdout=output, stderr=output,
                                     timeout=120)
             if result.returncode:
                 return 1
