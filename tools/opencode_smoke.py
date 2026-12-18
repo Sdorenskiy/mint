@@ -179,19 +179,23 @@ def cli_pilot():
     # This flag is explicit consent to one public synthetic model request.
     # No raw CLI output, session identifiers, credentials or prompts are reported.
     print("One synthetic corporate OpenCode request; no permission auto-approval.")
+    backend = OpenCodeCliBackend(approved=True)
     try:
-        result = OpenCodeCliBackend(approved=True).run(PILOT_PROMPT)
+        result = backend.run(PILOT_PROMPT)
     except CliError as error:
-        print(json.dumps({"status": error.code, "remote_state_unknown": error.remote_state_unknown}))
+        print(json.dumps({"status": error.code, "remote_state_unknown": error.remote_state_unknown,
+                          "event_diagnostics": backend.event_diagnostics}))
         return 1
     except (OSError, KeyboardInterrupt):
-        print(json.dumps({"status": "LOCAL_PILOT_FAILED", "remote_state_unknown": True}))
+        print(json.dumps({"status": "LOCAL_PILOT_FAILED", "remote_state_unknown": True,
+                          "event_diagnostics": backend.event_diagnostics}))
         return 1
     answer_ok = result.text == "OK"
     print(json.dumps({"status": "PASS" if answer_ok else "UNEXPECTED_ANSWER",
                       "answer_ok": answer_ok, "usage": asdict(result.usage),
                       "elapsed_ms": result.elapsed_ms, "model": "NOT_REPORTED",
-                      "tool_permissions": "NOT_VERIFIED"}))
+                      "tool_permissions": "NOT_VERIFIED",
+                      "event_diagnostics": backend.event_diagnostics}))
     return 0 if answer_ok else 1
 
 

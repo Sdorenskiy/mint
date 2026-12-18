@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Accept correlated reasoning parts in the synthetic OpenCode CLI pilot without using reasoning as an answer; distinguish rejected JSON events and report only bounded, allowlisted event metadata.
+
 - Remove mandatory CLI version preflight; validate the synthetic JSON event contract instead.
 
 - Add an optional corporate OpenCode v2.2.7 CLI backend for the fixed synthetic OK pilot, bounded JSON-lines parsing and local cancellation; do not enable private prompts, MCP or automatic startup/configuration.
