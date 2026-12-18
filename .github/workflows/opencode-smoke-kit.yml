@@ -6,6 +6,9 @@ on:
       - 'tools/opencode_smoke.py'
       - 'tools/opencode_smoke/**'
       - 'mint/opencode_client.py'
+      - 'mint/opencode_cli.py'
+      - 'mint/agent_backend.py'
+      - 'tests/test_opencode_cli.py'
       - 'tests/test_opencode_client.py'
       - '.github/workflows/opencode-smoke-kit.yml'
 permissions:
@@ -31,6 +34,9 @@ jobs:
               'mint/__init__.py': 'mint/__init__.py',
               'mint/version.py': 'mint/version.py',
               'mint/opencode_client.py': 'mint/opencode_client.py',
+              'mint/opencode_cli.py': 'mint/opencode_cli.py',
+              'mint/agent_backend.py': 'mint/agent_backend.py',
+              'tests/test_opencode_cli.py': 'tests/test_opencode_cli.py',
               'tests/test_opencode_client.py': 'tests/test_opencode_client.py',
               'tools/opencode_smoke.py': 'tools/opencode_smoke.py',
               'tools/opencode_smoke/Проверка.bat': 'Проверка.bat',
@@ -68,6 +74,7 @@ jobs:
           files = [p for p in kit.rglob('*') if p.is_file()]
           assert {p.relative_to(kit).as_posix() for p in files} == {
               'mint/__init__.py', 'mint/version.py', 'mint/opencode_client.py',
+              'mint/opencode_cli.py', 'mint/agent_backend.py', 'tests/test_opencode_cli.py',
               'tests/test_opencode_client.py', 'tools/opencode_smoke.py',
               'Проверка.bat', 'Проверка.sh', 'README.txt', 'MINT-LICENSE', 'BUILD.txt'
           }

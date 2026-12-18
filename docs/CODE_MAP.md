@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `f3d5c698a997280e8bb2ff94b77fa2b2b9592c38`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `2840969d5efe16c047b63759a7baf71455a60843`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -53,6 +53,8 @@ UI: app — маршрутизация; tab_* — пользовательски
 
 ## OpenCode (эксперимент)
 
+`mint/agent_backend.py` — минимальный контракт результата и расхода; `mint/opencode_cli.py` — отдельный opt-in CLI v2.2.7 для синтетического запроса OK через штатную конфигурацию, корреляция JSON-событий, ограничения вывода, таймаут/локальная отмена без обещания остановки фоновой задачи; `tests/test_opencode_cli.py`. `tools/opencode_smoke.py --cli-pilot` — отдельный реальный запрос с обезличенным отчётом, не входит в офлайн-диагностику. HTTP V1 сохранён как эксперимент, не требуется для CLI.
+
 `tools/opencode_smoke.py` и `tools/opencode_smoke/` — диагностика уже запущенного корпоративного OpenCode без установки, изменения настроек и вызовов LLM/MCP. `.github/workflows/opencode-smoke-kit.yml` собирает универсальный комплект исходников (Linux SH и Windows BAT) и проверяет имитации на обеих ОС. `discover_public_health()` — один GET health на явно указанном loopback без пароля; `discover_version()` сохраняет парольную авторизацию. CLI --version/--help только при Linux-изоляции bwrap/seccomp, иначе пропуск; отчёт схемы 3 без сырых ответов. Регрессии в `tests/test_opencode_client.py`; V1 — кандидат на совместимость.
 
 `mint/opencode_client.py` — опциональная проверка V1 health и точной версии; `tests/test_opencode_client.py`; [настройка](OPENCODE.md). Экспериментальное создание сессий, статус и отмена; экспериментальная асинхронная отправка и чтение сообщений за отдельным флагом; один запрос на сессию, корреляция завершённого текстового ответа; run_text — ожидание с таймаутом, отмена и удаление сессии; проверка шлюза, запрет инструментов и контроль заявленного расхода токенов; не для эксплуатации.
@@ -84,6 +86,7 @@ UI: app — маршрутизация; tab_* — пользовательски
 - eval_search.py
 - kb_stats.py
 - mint/__init__.py
+- mint/agent_backend.py
 - mint/audit.py
 - mint/audit_store.py
 - mint/basis.py
@@ -147,6 +150,7 @@ UI: app — маршрутизация; tab_* — пользовательски
 - mint/mcp_client.py
 - mint/mcp_operator.py
 - mint/neo4j_graph_store.py
+- mint/opencode_cli.py
 - mint/opencode_client.py
 - mint/parallel.py
 - mint/parsing.py
