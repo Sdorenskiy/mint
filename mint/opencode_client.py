@@ -5,6 +5,9 @@ import re
 import base64
 import uuid
 import threading
+import socket
+from contextvars import ContextVar
+from time import monotonic, sleep
 import http.client
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -40,16 +43,44 @@ def _configuration():
     return url.hostname, port, expected, auth
 
 
+_deadline = ContextVar("opencode_deadline", default=None)
+
+
+def _remaining():
+    deadline = _deadline.get()
+    if deadline is None:
+        return 5
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise OpenCodeError("OpenCode deadline exceeded")
+    return remaining
+
+
+def _interrupt(sock):
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # The response may already have closed the connection.
+
+
 def _request(config, method, path, body=None, *, limit=16384, empty=False):
     host, port, _, auth = config
-    conn = http.client.HTTPConnection(host, port, timeout=5)
+    conn = http.client.HTTPConnection(host, port, timeout=min(5, _remaining()))
+    watchdog = None
     try:
         headers = {"Authorization": "Basic " + auth, "Accept": "application/json"}
         if body is not None:
             headers["Content-Type"] = "application/json"
+        # A socket inactivity timeout alone cannot stop a trickling response.
+        conn.connect()
+        watchdog = threading.Timer(min(5, _remaining()), _interrupt, (conn.sock,))
+        watchdog.daemon = True
+        watchdog.start()
         conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
         response = conn.getresponse()
-        if empty and response.status == 204:
+        if empty:
+            if response.status != 204:
+                raise OpenCodeError("OpenCode submission not confirmed")
             return None
         if response.status != 200:
             raise OpenCodeError("OpenCode request rejected")
@@ -60,6 +91,8 @@ def _request(config, method, path, body=None, *, limit=16384, empty=False):
     except (OSError, http.client.HTTPException, UnicodeError, json.JSONDecodeError, RecursionError):
         raise OpenCodeError("OpenCode request failed") from None
     finally:
+        if watchdog is not None:
+            watchdog.cancel()
         conn.close()
 
 
@@ -88,6 +121,7 @@ class Session:
         self._submit_lock = threading.Lock()
         self._message_id = None
         self._accepted = False
+        self._closed = False
 
     def status(self):
         """Return only the status of this session, not other users' data."""
@@ -119,11 +153,10 @@ class Session:
         model = self._execution_policy()
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 24000:
             raise OpenCodeError("Invalid or oversized OpenCode prompt")
-        _health(self._config)
-        # V1 request hint only. Server-side isolation remains mandatory.
         with self._submit_lock:
-            if self._message_id is not None:
+            if self._closed or self._message_id is not None:
                 raise OpenCodeError("OpenCode session already submitted")
+            _health(self._config)
             self._message_id = "msg_" + uuid.uuid4().hex
             body = {"messageID": self._message_id, "model": model, "tools": {"*": False},
                     "parts": [{"type": "text", "text": prompt}]}
@@ -149,7 +182,7 @@ class Session:
 
         Provisional V1 contract; deliberately reject tool-driven completion.
         """
-        if not self._accepted:
+        if self._closed or not self._accepted:
             raise OpenCodeError("OpenCode submission not confirmed")
         data = self.messages()
         if self.status() != "idle":
@@ -175,3 +208,55 @@ class Session:
         if not texts or any(not isinstance(value, str) for value in texts):
             return None
         return "\n".join(texts) if any(value.strip() for value in texts) else None
+
+    def close(self):
+        """Delete only this client's session. Allow retry after failed cleanup."""
+        with self._submit_lock:
+            if self._closed:
+                return
+            if _request(self._config, "DELETE", "/session/" + self._id) is not True:
+                raise OpenCodeError("OpenCode cleanup not confirmed")
+            self._closed = True
+
+
+def run_text(prompt, *, timeout=120, cancel=None):
+    """Own a single session. cancel is an optional threading.Event."""
+    if type(timeout) is not int or not 1 <= timeout <= 1800:
+        raise OpenCodeError("Invalid OpenCode timeout")
+    if cancel is not None and not isinstance(cancel, threading.Event):
+        raise OpenCodeError("Invalid OpenCode cancellation signal")
+
+    def check():
+        if cancel is not None and cancel.is_set():
+            raise OpenCodeError("OpenCode cancelled")
+        return _remaining()
+
+    session = None
+    finished = False
+    token = _deadline.set(monotonic() + timeout)
+    try:
+        check()
+        session = Session()
+        check()
+        session.submit(prompt)
+        while True:
+            check()
+            answer = session.result()
+            delay = min(1, check())
+            if answer is not None:
+                finished = True
+                return answer
+            if cancel is None:
+                sleep(delay)
+            else:
+                cancel.wait(delay)
+    finally:
+        _deadline.reset(token)
+        # Give cleanup its own time even after expiry. Keep the original
+        # failure in the exception chain if either cleanup step fails.
+        if session is not None:
+            try:
+                if not finished and session._message_id is not None:
+                    session.abort()
+            finally:
+                session.close()
