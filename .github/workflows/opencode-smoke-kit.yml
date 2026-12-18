@@ -1,0 +1,52 @@
+name: OpenCode experimental Windows smoke kit
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/opencode_smoke.py'
+      - 'tools/opencode_smoke/**'
+      - 'mint/opencode_client.py'
+      - 'tests/test_opencode_client.py'
+      - '.github/workflows/opencode-smoke-kit.yml'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build portable test archive (Windows x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $kit = Join-Path $env:RUNNER_TEMP 'mint-opencode-smoke'
+          New-Item -ItemType Directory -Force "$kit/runtime/python","$kit/runtime/opencode","$kit/tools","$kit/mint","$kit/tests" | Out-Null
+          $oc = Join-Path $env:RUNNER_TEMP 'opencode-1.2.3.zip'
+          $py = Join-Path $env:RUNNER_TEMP 'python-3.12.10.zip'
+          Invoke-WebRequest 'https://github.com/anomalyco/opencode/releases/download/v1.2.3/opencode-windows-x64.zip' -OutFile $oc
+          if ((Get-FileHash $oc -Algorithm SHA256).Hash -ne '4FC5DC8EEF05106BC88F455EDA354911C953272FD250C4E2C9D92F244B5C16D1') { throw 'OpenCode checksum mismatch' }
+          Invoke-WebRequest 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -OutFile $py
+          if ((Get-FileHash $py -Algorithm MD5).Hash -ne 'FE8EF205F2E9C3BA44D0CF9954E1ABD3') { throw 'Python published checksum mismatch' }
+          Expand-Archive $oc "$kit/runtime/opencode"
+          Expand-Archive $py "$kit/runtime/python"
+          if (!(Test-Path "$kit/runtime/opencode/opencode.exe")) { throw 'Missing OpenCode exe' }
+          Copy-Item mint/__init__.py,mint/version.py,mint/opencode_client.py "$kit/mint/"
+          Copy-Item tests/test_opencode_client.py "$kit/tests/"
+          Copy-Item tools/opencode_smoke.py "$kit/tools/"
+          Copy-Item tools/opencode_smoke/* "$kit/"
+          Copy-Item LICENSE "$kit/MINT-LICENSE"
+          Invoke-WebRequest 'https://raw.githubusercontent.com/anomalyco/opencode/v1.2.3/LICENSE' -OutFile "$kit/OpenCode-LICENSE"
+          @("MINT commit: $env:GITHUB_SHA", "OpenCode ZIP SHA256: $((Get-FileHash $oc).Hash)", "Python ZIP SHA256: $((Get-FileHash $py).Hash)") | Set-Content "$kit/BUILD.txt"
+          & "$kit/runtime/python/python.exe" -X utf8 "$kit/tools/opencode_smoke.py" --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Portable Python self-test failed' }
+          Remove-Item "$kit/diagnostic.json"
+          $version = & "$kit/runtime/opencode/opencode.exe" --version
+          if ($LASTEXITCODE -ne 0 -or "$version".Trim() -ne '1.2.3') { throw 'OpenCode version mismatch' }
+          "MINT_KIT=$kit" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mint-opencode-smoke-win-x64
+          path: ${{ env.MINT_KIT }}
+          if-no-files-found: error
+          retention-days: 14
