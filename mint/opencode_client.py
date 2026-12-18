@@ -294,8 +294,8 @@ class Session:
             self._closed = True
 
 
-def run_text(prompt, *, timeout=120, cancel=None):
-    """Own a single session. cancel is an optional threading.Event."""
+def run_text(prompt, *, timeout=120, cancel=None, return_usage=False):
+    """Own a single session. Optionally return (text, reported tokens)."""
     if type(timeout) is not int or not 1 <= timeout <= 1800:
         raise OpenCodeError("Invalid OpenCode timeout")
     if cancel is not None and not isinstance(cancel, threading.Event):
@@ -320,7 +320,7 @@ def run_text(prompt, *, timeout=120, cancel=None):
             delay = min(1, check())
             if answer is not None:
                 finished = True
-                return answer
+                return (answer, session.tokens_used) if return_usage else answer
             if cancel is None:
                 sleep(delay)
             else:
