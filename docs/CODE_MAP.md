@@ -53,7 +53,7 @@ UI: app — маршрутизация; tab_* — пользовательски
 
 ## OpenCode (эксперимент)
 
-`mint/opencode_client.py` — опциональная проверка V1 health и точной версии; `tests/test_opencode_client.py`; [настройка](OPENCODE.md). Сессий и вызовов модели нет.
+`mint/opencode_client.py` — опциональная проверка V1 health и точной версии; `tests/test_opencode_client.py`; [настройка](OPENCODE.md). Экспериментальное создание сессий, статус и отмена; вызовов модели нет.
 
 ## Данные и ограничения
 

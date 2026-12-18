@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mint.opencode_client import probe, OpenCodeError
+from mint.opencode_client import probe, OpenCodeError, Session
 
 class ProbeTest(unittest.TestCase):
     def test_disabled(self):
@@ -41,6 +41,34 @@ class ProbeTest(unittest.TestCase):
             with self.assertRaises(OpenCodeError):
                 probe()
             conn.assert_not_called()
+
+class SessionTest(unittest.TestCase):
+    def test_lifecycle(self):
+        env = {"MINT_OPENCODE_ENABLED": "1", "MINT_OPENCODE_VERSION": "1.2.3",
+               "OPENCODE_SERVER_PASSWORD": "test-secret"}
+        with patch.dict(os.environ, env, clear=True), patch("http.client.HTTPConnection") as conn:
+            response = conn.return_value.getresponse.return_value
+            response.status = 200
+            response.read.side_effect = [
+                b'{"healthy":true,"version":"1.2.3"}', b'{"id":"ses_test"}',
+                b'{"ses_test":{"type":"busy"},"ses_other":{"type":"retry"}}', b'true']
+            session = Session()
+            self.assertEqual(session.status(), "busy")
+            session.abort()
+            self.assertEqual([call.args[:2] for call in conn.return_value.request.call_args_list],
+                             [("GET", "/global/health"), ("POST", "/session"),
+                              ("GET", "/session/status"), ("POST", "/session/ses_test/abort")])
+
+    def test_bad_version_blocks_creation(self):
+        env = {"MINT_OPENCODE_ENABLED": "1", "MINT_OPENCODE_VERSION": "1.2.3",
+               "OPENCODE_SERVER_PASSWORD": "test-secret"}
+        with patch.dict(os.environ, env, clear=True), patch("http.client.HTTPConnection") as conn:
+            response = conn.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"healthy":true,"version":"1.2.4"}'
+            with self.assertRaises(OpenCodeError):
+                Session()
+            self.assertEqual(conn.return_value.request.call_count, 1)
 
 if __name__ == "__main__":
     unittest.main()
