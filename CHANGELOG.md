@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Add a separate experimental Windows x64 OpenCode V1 smoke kit with pinned runtimes, synthetic checks and a secret-free diagnostic report; not for production.
+
 - Check OpenCode gateway settings and reported usage for isolated text-only experiments.
 
 - Experimental OpenCode runs support deadlines, cancellation and session cleanup.
