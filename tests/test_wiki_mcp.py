@@ -1,0 +1,163 @@
+"""[integration] Optional Wiki tools use the real MINT search on synthetic sources."""
+import hashlib
+import json
+from dataclasses import replace
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import harness
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mint import kb, search, wiki_mcp
+from mint.config import Settings
+
+
+def rejected(action):
+    try:
+        action()
+    except wiki_mcp.WikiError:
+        return
+    raise AssertionError("Expected a safe tool error")
+
+
+def setup_wiki(path):
+    cfg = replace(Settings(), kb_dir=str(path), embed_url="", rerank_url="",
+                  glossary_path=str(path / "manual.json"))
+    docs = {
+        "register.md": "# Register\n\n| Route | Status |\n| --- | --- |\n| Green | Pending |\n\nJournal retention is 90 days.\n",
+        "other.md": "# Other system\n\nJournal retention is 30 days.\n",
+        "long.md": "# Long\n\n" + ("Text for pagination.\n" * 2500),
+    }
+    with patch.object(kb, "get_query_embeddings_batch", side_effect=lambda texts, c: [[1., 0., 0.]] * len(texts)):
+        for name, text in docs.items():
+            ok, message = kb.process_and_add_to_kb(name, text.encode("utf-8"), cfg)
+            assert ok, message
+    return cfg, docs
+
+
+def file_state(path):
+    return {str(p.relative_to(path)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in path.rglob("*") if p.is_file() and p.name != ".write.lock"}
+
+
+def test_converted_documents():
+    from io import BytesIO
+    from docx import Document
+    from reportlab.pdfgen.canvas import Canvas
+
+    with TemporaryDirectory() as tmp:
+        cfg = replace(Settings(), kb_dir=str(Path(tmp) / "kb"), embed_url="", rerank_url="")
+        d = Document()
+        d.add_heading("Route registry", level=1)
+        table = d.add_table(rows=2, cols=2)
+        for i, values in enumerate((("Route", "Status"), ("Green", "Pending"))):
+            for j, value in enumerate(values):
+                table.cell(i, j).text = value
+        docx_buf = BytesIO()
+        d.save(docx_buf)
+        pdf_buf = BytesIO()
+        canvas = Canvas(pdf_buf)
+        canvas.drawString(72, 720, "Journal retention is ninety days.")
+        canvas.drawString(72, 700, "The operator reviews records daily and preserves required audit evidence.")
+        canvas.drawString(72, 680, "Only authorized users can access the journal or export records.")
+        canvas.save()
+        with patch.object(kb, "get_query_embeddings_batch", side_effect=lambda texts, c: [[1., 0., 0.]] * len(texts)):
+            for name, buf in (("registry.docx", docx_buf), ("policy.pdf", pdf_buf)):
+                ok, message = kb.process_and_add_to_kb(name, buf.getvalue(), cfg)
+                assert ok, message
+        access = wiki_mcp.WikiAccess(cfg)
+        word = access.read_document("registry.docx")
+        assert "Green" in word["text"] and "Pending" in word["text"] and "|" in word["text"]
+        pdf = access.read_document("policy.pdf")
+        assert "ninety days" in pdf["text"] and pdf["representation"] == "extracted_markdown"
+
+
+def test():
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "kb"
+        cfg, docs = setup_wiki(path)
+        before = file_state(path)
+        access = wiki_mcp.WikiAccess(cfg, sources=["register.md", "long.md"])
+        first = access.list_documents(limit=1)
+        assert first["total"] == 2 and first["next_offset"] == 1
+        assert access.list_documents(offset=1)["documents"][0]["source"] == "register.md"
+        row = access.read_document("register.md")
+        assert row["text"] == docs["register.md"] and "| Green | Pending |" in row["text"]
+        assert row["source_sha256"] == hashlib.sha256(docs["register.md"].encode()).hexdigest()
+        parts, offset = [], 0
+        while offset is not None:
+            page = access.read_document("long.md", offset=offset, limit=15000)
+            parts.append(page["text"])
+            offset = page["next_offset"]
+        assert "".join(parts) == docs["long.md"]
+        for bad in ("other.md", "../other.md", "..\\other.md", "/etc/passwd", "C:other.md"):
+            rejected(lambda: access.read_document(bad))
+        rejected(lambda: access.read_document("register.md", limit=0))
+        rejected(lambda: access.list_documents(offset=-1))
+        rejected(lambda: access.search("x" * 2001))
+        rejected(lambda: access.search("journal", top_k=5))
+        rejected(lambda: wiki_mcp.WikiAccess(cfg, sources=["missing.md"]))
+
+        hashes = {n: hashlib.sha256(docs[n].encode()).hexdigest() for n in access.allowed}
+        with patch.object(search, "get_query_embedding", return_value=[1., 0., 0.]):
+            snap = kb.load_kb_snapshot(cfg)
+            direct, _ = search.search_parent_child("journal retention", cfg, k_neighbors=4,
+                return_items=True, snapshot=snap, allow_sources=set(hashes), expected_hashes=hashes,
+                quiet=True)
+            result = access.search("journal retention")
+            assert result["items"] and result["diagnostics"]["dense"]
+            assert [r["parent_ids"] for r in result["items"]] == [r["ids"] for r in direct]
+            assert [r["indexed_context"] for r in result["items"]] == [r["block"] for r in direct]
+            assert all(r["source"] != "other.md" for r in result["items"])
+            assert file_state(path) == before
+            outside = next(pid for pid, p in snap.parent_store.items() if p["source"] == "other.md")
+            with patch.object(wiki_mcp, "search_parent_child", return_value=([{
+                    "source": "other.md", "ids": [outside]}], [])):
+                rejected(lambda: access.search("journal retention"))
+
+            # A changed original must never be returned as current evidence.
+            source = kb.source_path(cfg, "register.md")
+            source.write_text("changed", encoding="utf-8")
+            rejected(lambda: access.read_document("register.md"))
+            result = access.search("journal retention")
+            assert "register.md" in result["unavailable_sources"]
+            assert all(r["source"] != "register.md" for r in result["items"])
+            source.write_bytes(docs["register.md"].encode())
+            # Derivative files may be missing in an old or partially restored KB.
+            for name in (kb.KB_BM25, kb.AUTO_GLOSSARY_FILE):
+                (path / name).unlink()
+            rejected(lambda: access.list_documents())  # pinned revision changed
+            access = wiki_mcp.WikiAccess(cfg, sources=["register.md"])
+            before = file_state(path)
+            result = access.search("journal retention")
+            assert result["items"] and file_state(path) == before
+            assert not (path / kb.KB_BM25).exists()
+            assert not (path / kb.AUTO_GLOSSARY_FILE).exists()
+
+        # No hash means no verified original or returned retrieval evidence.
+        manifest = path / kb.KB_MANIFEST
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["documents"]["register.md"].pop("source_sha256")
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        access = wiki_mcp.WikiAccess(cfg, sources=["register.md"])
+        assert not access.list_documents()["documents"][0]["hash_recorded"]
+        rejected(lambda: access.read_document("register.md"))
+        assert access.search("journal")["status"] == "no_searchable_index"
+        # A symlink is not an original, even if its bytes and hash match.
+        if sys.platform != "win32":
+            source = kb.source_path(cfg, "other.md")
+            outside = path.parent / "outside.md"
+            outside.write_bytes(source.read_bytes())
+            source.unlink()
+            source.symlink_to(outside)
+            access = wiki_mcp.WikiAccess(cfg, sources=["other.md"])
+            rejected(lambda: access.read_document("other.md"))
+
+
+if __name__ == "__main__":
+    test()
+    test_converted_documents()
+    print("Wiki MCP scope, revisions, read-only search and pagination passed")

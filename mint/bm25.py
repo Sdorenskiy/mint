@@ -275,16 +275,21 @@ def passage_around(text, inner, size):
     return text[s0:e0].strip()
 
 
+def build_bm25_index(parent_store):
+    """Build the same lexical index in memory, without writing to disk."""
+    # Include heading paths in the indexed text.
+    texts = [((pd.get("heading_path") or "") + "\n" + (pd.get("text") or "")).strip()
+             for pd in parent_store.values()]
+    return LightweightBM25(texts), list(parent_store)
+
+
 def save_bm25_index(parent_store, path: Path):
     try:
         if not parent_store:
             if path.exists():
                 path.unlink()
             return True
-        # путь заголовков входит в индексируемый текст: слова из названий разделов тоже ищутся
-        texts = [((pd.get("heading_path") or "") + "\n" + (pd.get("text") or "")).strip()
-                 for pd in parent_store.values()]
-        engine = LightweightBM25(texts)
+        engine, ids = build_bm25_index(parent_store)
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp_", suffix=".pkl")
         try:
@@ -292,7 +297,7 @@ def save_bm25_index(parent_store, path: Path):
                 pickle.dump({
                     "signature": BM25_INDEX_SIGNATURE,
                     "state": engine.__dict__,
-                    "parent_ids": list(parent_store.keys()),
+                    "parent_ids": ids,
                 }, f, protocol=pickle.HIGHEST_PROTOCOL)
             os.replace(tmp, path)
         finally:

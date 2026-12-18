@@ -24,3 +24,7 @@ jobs:
         run: python -m pip install '${{ matrix.sdk }}'
       - name: Real local stdio smoke test
         run: python tests/test_mcp_sdk_live.py
+      - name: Install search dependencies for Wiki server
+        run: python -m pip install numpy requests faiss-cpu PyYAML python-dotenv
+      - name: Real Wiki server stdio smoke test
+        run: python tests/test_wiki_mcp_live.py

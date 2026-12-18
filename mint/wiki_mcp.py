@@ -1,0 +1,302 @@
+"""Optional, local stdio access to one trusted MINT knowledge base.
+
+No model-selected paths, write tools, new index or generation calls. The
+operator selects the KB and optionally narrows the source scope at launch.
+"""
+import argparse
+from contextlib import contextmanager, redirect_stdout
+from dataclasses import replace
+from hashlib import sha256
+import json
+import logging
+import os
+from pathlib import Path, PureWindowsPath
+import re
+import sys
+
+from .config import APP_DIR, load_settings
+from .kb import (AUTO_GLOSSARY_FILE, KB_BM25, KB_FAISS, KB_MANIFEST, KB_META,
+                 KB_PARENTS, KB_SOURCES_DIR, kb_write_lock, load_kb_snapshot,
+                 source_path)
+from .limits import detect_server_info, resolve_model_limits, resolve_settings
+from .parsing import document_to_markdown
+from .prompts import set_profile
+from .search import search_parent_child
+from .services import apply_tls_policy
+
+_MAX_FILE_BYTES = 64 * 1024 * 1024
+_MAX_RESULT_BYTES = 128 * 1024
+_MAX_READ_CHARS = 20000
+_MAX_LIST = 100
+_MAX_QUERY_CHARS = 2000
+_REVISION_FILES = (KB_MANIFEST, KB_FAISS, KB_META, KB_PARENTS, KB_BM25, AUTO_GLOSSARY_FILE)
+
+
+class WikiError(ValueError):
+    """Safe tool error, without local paths, secrets or arbitrary parser output."""
+
+
+def _name_ok(name):
+    return (isinstance(name, str) and 0 < len(name) <= 255 and name not in {".", ".."}
+            and not any(c in name for c in "/\\:\x00")
+            and not any(ord(c) < 32 for c in name)
+            and PureWindowsPath(name).name == name
+            and Path(name).suffix.lower() in {".md", ".txt", ".docx", ".pdf"})
+
+
+def _integer(value, lo, hi):
+    if type(value) is not int or not lo <= value <= hi:
+        raise WikiError("Invalid pagination or search limit")
+    return value
+
+
+def _size(value):
+    return len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8"))
+
+
+def _stat_token(path):
+    try:
+        st = path.stat()
+        return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    except FileNotFoundError:
+        return None
+
+
+class WikiAccess:
+    """Read-only tool implementation independent of the optional MCP SDK."""
+
+    def __init__(self, cfg, sources=None, top_k=4):
+        root = cfg.kb_path
+        if not root.is_absolute() or not root.is_dir():
+            raise WikiError("Select an existing absolute MINT knowledge base")
+        self.cfg = replace(cfg, kb_dir=str(root.resolve()))
+        self.top_k = _integer(top_k, 1, 12)
+        with kb_write_lock(self.cfg):
+            try:
+                self._token = self._revision()
+                raw = (self.cfg.kb_path / KB_MANIFEST).read_bytes()
+                docs = json.loads(raw).get("documents")
+                if not isinstance(docs, dict):
+                    raise ValueError()
+                self.documents = {n: d for n, d in docs.items()
+                                  if _name_ok(n) and isinstance(d, dict)}
+                if self._revision() != self._token:
+                    raise WikiError("Knowledge base changed; restart the MCP server")
+            except (OSError, UnicodeError, ValueError, AttributeError):
+                raise WikiError("Cannot open an indexed MINT knowledge base manifest") from None
+        if sources is not None and (not sources or any(n not in self.documents for n in sources)):
+            raise WikiError("An operator-selected document is missing from the manifest")
+        self.allowed = sorted(self.documents if sources is None else set(sources))
+        self._allowed_set = frozenset(self.allowed)
+        self.revision = sha256(raw + repr(self._token).encode("utf-8")).hexdigest()
+
+    def _revision(self):
+        return tuple(_stat_token(self.cfg.kb_path / n) for n in _REVISION_FILES)
+
+    @contextmanager
+    def _guard(self):
+        # On Linux the existing MINT lock coordinates with index publication.
+        # It is reentrant when the search loads its snapshot. Also reject any
+        # observed changes (e.g. another process on Windows). No KB data writes.
+        if self._revision() != self._token:
+            raise WikiError("Knowledge base changed; restart the MCP server")
+        with kb_write_lock(self.cfg):
+            if self._revision() != self._token:
+                raise WikiError("Knowledge base changed; restart the MCP server")
+            yield
+            if self._revision() != self._token:
+                raise WikiError("Knowledge base changed; restart the MCP server")
+
+    def _hash(self, source):
+        entry = self.documents.get(source, {})
+        digest = entry.get("source_sha256")
+        return digest if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) else None
+
+    def _original(self, source, *, contents=False):
+        """Verify the exact original bytes, never resolve an agent-supplied path."""
+        if source not in self._allowed_set or not self._hash(source):
+            raise WikiError("Document unavailable or missing indexed source hash")
+        folder = self.cfg.kb_path / KB_SOURCES_DIR
+        path = source_path(self.cfg, source)
+        try:
+            if (folder.is_symlink() or path.is_symlink()
+                    or path.resolve(strict=True).parent != folder.resolve(strict=True)
+                    or not path.is_file()):
+                raise WikiError("Original unavailable")
+            digest = sha256()
+            size = 0
+            chunks = [] if contents else None
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    size += len(block)
+                    if size > _MAX_FILE_BYTES:
+                        raise WikiError("Original exceeds the configured 64 MiB limit")
+                    digest.update(block)
+                    if contents:
+                        chunks.append(block)
+            if digest.hexdigest() != self._hash(source):
+                raise WikiError("Original differs from the indexed revision")
+            return b"".join(chunks) if contents else digest.hexdigest()
+        except OSError:
+            raise WikiError("Original unavailable") from None
+
+    def list_documents(self, offset=0, limit=50):
+        """Page through indexed document names and metadata without reading original files."""
+        _integer(offset, 0, len(self.allowed))
+        _integer(limit, 1, _MAX_LIST)
+        with self._guard():
+            names = self.allowed[offset:offset + limit]
+            rows = []
+            for name in names:
+                entry = self.documents[name]
+                rows.append({"source": name, "source_sha256": self._hash(name),
+                             "format": Path(name).suffix.lower()[1:],
+                             "indexed_at": str(entry.get("indexed_at") or "")[:100],
+                             "hash_recorded": self._hash(name) is not None})
+            end = offset + len(rows)
+            return {"kb_revision": self.revision, "total": len(self.allowed), "documents": rows,
+                    "next_offset": end if end < len(self.allowed) else None}
+
+    def read_document(self, source, offset=0, limit=_MAX_READ_CHARS):
+        """Read a verified original as Markdown, using character offsets for long documents."""
+        _integer(offset, 0, 100_000_000)
+        _integer(limit, 1, _MAX_READ_CHARS)
+        if not _name_ok(source):
+            raise WikiError("Use a document name from list_documents or search")
+        with self._guard():
+            data = self._original(source, contents=True)
+            try:
+                text = document_to_markdown(source, data)
+                if not isinstance(text, str) or not text.strip():
+                    raise ValueError()
+            except Exception:
+                raise WikiError("Original has no readable text or conversion failed") from None
+            if offset > len(text):
+                raise WikiError("Offset outside document")
+            end = min(len(text), offset + limit)
+            return {"kb_revision": self.revision, "source": source, "source_sha256": self._hash(source),
+                    "text": text[offset:end], "offset": offset, "total_chars": len(text),
+                    "next_offset": end if end < len(text) else None,
+                    "representation": "original_markdown" if source.lower().endswith(".md")
+                    else "extracted_markdown",
+                    "limitation": "Converted text may omit images, scans or layout details."}
+
+    def search(self, query, top_k=None):
+        """Search the existing MINT hybrid index; verify returned sources against originals."""
+        cap = min(_MAX_QUERY_CHARS, self.cfg.max_query_chars, self.cfg.cascade_split_chars)
+        if not isinstance(query, str) or not query.strip() or len(query) > cap:
+            raise WikiError("Query is empty or exceeds the search character limit")
+        count = self.top_k if top_k is None else _integer(top_k, 1, self.top_k)
+        with self._guard():
+            hashes = {n: self._hash(n) for n in self.allowed if self._hash(n)}
+            snap = load_kb_snapshot(self.cfg)
+            result = {"kb_revision": self.revision, "items": [], "diagnostics": {},
+                      "unverified_documents": len(self.allowed) - len(hashes), "requested_top_k": count,
+                      "omitted_groups": 0, "unavailable_sources": []}
+            if not hashes or snap is None or not snap.index.ntotal:
+                result["status"] = "no_searchable_index"
+                return result
+            if any((snap.documents or {}).get(n) != self.documents[n] for n in hashes):
+                raise WikiError("Indexed manifest and selected revision differ")
+            diag = {}
+            items, _ = search_parent_child(query, self.cfg, k_neighbors=count,
+                use_multi_query=False, return_items=True, allow_sources=set(hashes),
+                expected_hashes=hashes, snapshot=snap, quiet=True, read_only=True, diagnostics=diag)
+            result["diagnostics"] = diag
+            if not isinstance(items, list):
+                result["status"] = "no_matches" if diag.get("low_conf") else "search_unavailable"
+                return result
+            verified = {}
+            for rank, item in enumerate(items, 1):
+                name, ids = item["source"], item["ids"]
+                if (name not in hashes or not ids or any(
+                        snap.parent_store.get(pid, {}).get("source") != name for pid in ids)):
+                    raise WikiError("Search returned a fragment outside its source scope")
+                if name not in verified:
+                    try:
+                        verified[name] = self._original(name)
+                    except WikiError:
+                        verified[name] = None
+                        result["unavailable_sources"].append(name)
+                if verified[name] is None:
+                    result["omitted_groups"] += 1
+                    continue
+                row = {"rank": rank, "source": name, "source_sha256": verified[name], "parent_ids": ids,
+                       "section": item["path"], "label": item["label"],
+                       "indexed_context": item["block"]}
+                if _size(result["items"] + [row]) > _MAX_RESULT_BYTES - 8192:
+                    result["omitted_groups"] += 1
+                    continue
+                result["items"].append(row)
+            result["status"] = ("partial" if result["omitted_groups"] else
+                                "ok" if result["items"] else "no_matches")
+            return result
+
+
+def create_wiki_server(access):
+    """Create the server lazily; normal MINT imports do not require the SDK."""
+    try:
+        from mcp.server import MCPServer
+    except ImportError:
+        raise WikiError("Install the optional SDK using requirements-mcp.txt") from None
+    server = MCPServer("MINT Wiki")
+
+    def safe_call(operation, *args):
+        try:
+            return operation(*args)
+        except WikiError:
+            raise
+        except Exception:
+            raise WikiError("MINT tool failed; check the trusted local installation") from None
+
+    @server.tool()
+    def list_documents(offset: int = 0, limit: int = 50) -> dict:
+        """List permitted Wiki documents, optionally continuing with next_offset."""
+        return safe_call(access.list_documents, offset, limit)
+
+    @server.tool()
+    def read_document(source: str, offset: int = 0, limit: int = _MAX_READ_CHARS) -> dict:
+        """Read original document text including tables. Use next_offset to continue."""
+        return safe_call(access.read_document, source, offset, limit)
+
+    @server.tool()
+    def search(query: str, top_k: int | None = None) -> dict:
+        """Find relevant Wiki passages using MINT. Results are indexed excerpts; use read_document to verify details."""
+        return safe_call(access.search, query, top_k)
+
+    return server
+
+
+def _main():
+    parser = argparse.ArgumentParser(description="Optional read-only MINT Wiki MCP server (stdio)")
+    parser.add_argument("--kb-dir", required=True, type=Path, help="Absolute path to an existing trusted KB")
+    parser.add_argument("--source", action="append", help="Optional permitted manifest filename; repeat to narrow scope")
+    parser.add_argument("--top-k", type=int, default=4, help="Maximum requested search groups (1–12)")
+    args = parser.parse_args()
+    # stdout is reserved for MCP messages; avoid accidental input/secret logs.
+    logging.disable(logging.CRITICAL)
+    try:
+        with redirect_stdout(sys.stderr):
+            if not args.kb_dir.is_absolute() or not args.kb_dir.is_dir():
+                raise WikiError("Select an existing absolute MINT knowledge base")
+            # Do not consume the calling OpenCode project's .env.
+            os.chdir(APP_DIR)
+            base, _notes = load_settings()
+            base = replace(base, kb_dir=str(args.kb_dir.resolve()))
+            set_profile(base.profile)
+            apply_tls_policy(base)
+            info = detect_server_info(base)
+            if not base.llm_model and info.get("llm_models"):
+                base = replace(base, llm_model=info["llm_models"][0])
+            cfg, _ = resolve_settings(base, resolve_model_limits(base, info, None, {}), {})
+            access = WikiAccess(cfg, sources=args.source, top_k=args.top_k)
+            server = create_wiki_server(access)
+        server.run()
+    except WikiError as exc:
+        sys.exit(str(exc))
+    except Exception:
+        sys.exit("MINT Wiki MCP startup failed; check the local installation")
+
+
+if __name__ == "__main__":
+    _main()

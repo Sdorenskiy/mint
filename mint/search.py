@@ -248,7 +248,7 @@ def is_low_confidence(best_rerank, lexical_cov, lists_agree, rerank_threshold, l
 def search_parent_child(user_query, cfg, k_neighbors=4, attempts=0, use_multi_query=False,
                         annotate_low_confidence=False, return_items=False, glossary=None, diagnostics=None,
                         also_query=None, exclude_sources=(), allow_sources=None,
-                        expected_hashes=None, snapshot=None, quiet=False):
+                        expected_hashes=None, snapshot=None, quiet=False, read_only=False):
     """
     Hybrid Parent-Child RAG + мягкий реранк (слияние RRF). Векторный поиск и реранкер получают исходный
     вопрос; BM25 — вопрос плюс расшифровки сокращений и слова расширения с малым весом.
@@ -258,11 +258,12 @@ def search_parent_child(user_query, cfg, k_neighbors=4, attempts=0, use_multi_qu
     allow_sources — строгий список разрешённых файлов (None — прежнее поведение).
     expected_hashes — ревизии оригиналов; заведомо устаревший индекс исключается.
     snapshot — согласованный снимок для серии запросов; quiet скрывает текст поискового запроса из лога.
+    read_only — не сохранять пересобранные вспомогательные индексы и глоссарий на диск.
     also_query — второй вопрос, по которому ищется наравне с первым: в чате это вопрос пользователя как он есть,
     когда первый переписан по истории диалога. Кандидаты обоих сливаются, реранкер берёт лучший из двух баллов —
     если при переписывании потерялись термин, сокращение или номер, нужный фрагмент найдётся по исходному вопросу.
     """
-    gl = glossary if glossary is not None else load_glossary(cfg)
+    gl = glossary if glossary is not None else load_glossary(cfg, read_only=read_only)
     search_query = user_query or ""
     alternates = []          # (вопрос, вес): вторая формулировка multi-query и исходный вопрос пользователя
     if use_multi_query and attempts == 0:
@@ -292,11 +293,11 @@ def search_parent_child(user_query, cfg, k_neighbors=4, attempts=0, use_multi_qu
         c1, s1 = search_parent_child(search_query[:split_idx], cfg, sub_k, attempts + 1,
                                      return_items=return_items, glossary=gl, exclude_sources=exclude_sources,
                                      allow_sources=allow_sources, expected_hashes=expected_hashes,
-                                     snapshot=snapshot, quiet=quiet)
+                                     snapshot=snapshot, quiet=quiet, read_only=read_only)
         c2, s2 = search_parent_child(search_query[split_idx:], cfg, sub_k, attempts + 1,
                                      return_items=return_items, glossary=gl, exclude_sources=exclude_sources,
                                      allow_sources=allow_sources, expected_hashes=expected_hashes,
-                                     snapshot=snapshot, quiet=quiet)
+                                     snapshot=snapshot, quiet=quiet, read_only=read_only)
         if return_items:
             merged = {}
             for chunk in (c1, c2):
@@ -385,7 +386,7 @@ def search_parent_child(user_query, cfg, k_neighbors=4, attempts=0, use_multi_qu
     plan = analyze_query(search_query)
     extra_terms = gl.bm25_terms(search_query) + plan["terms"]
     sparse_candidates = []
-    bm25_engine, bm25_parent_ids = load_bm25_for(cfg, parent_store)
+    bm25_engine, bm25_parent_ids = load_bm25_for(cfg, parent_store, read_only=read_only)
     if bm25_engine is not None:
         bm25_scores = bm25_engine.get_scores(search_query, extra_terms=extra_terms, phrase=plan["target"])
         for alt_q, weight in alternates:
