@@ -1,0 +1,46 @@
+name: OpenCode experimental Windows smoke kit
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/opencode_smoke.py'
+      - 'tools/opencode_smoke/**'
+      - 'mint/opencode_client.py'
+      - 'tests/test_opencode_client.py'
+      - '.github/workflows/opencode-smoke-kit.yml'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Build source-only diagnostic kit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $kit = Join-Path $env:RUNNER_TEMP 'mint-opencode-existing'
+          New-Item -ItemType Directory -Force "$kit/tools","$kit/mint","$kit/tests" | Out-Null
+          Copy-Item mint/__init__.py,mint/version.py,mint/opencode_client.py "$kit/mint/"
+          Copy-Item tests/test_opencode_client.py "$kit/tests/"
+          Copy-Item tools/opencode_smoke.py "$kit/tools/"
+          Copy-Item -LiteralPath 'tools/opencode_smoke/Проверка.bat','tools/opencode_smoke/README.txt' -Destination "$kit/"
+          Copy-Item LICENSE "$kit/MINT-LICENSE"
+          "MINT commit: $env:GITHUB_SHA" | Set-Content "$kit/BUILD.txt"
+          $env:PYTHONDONTWRITEBYTECODE = '1'
+          python -X utf8 "$kit/tools/opencode_smoke.py" --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Source kit self-test failed' }
+          Remove-Item "$kit/diagnostic.json"
+          $files = @(Get-ChildItem $kit -Recurse -File)
+          if ($files.Count -ne 9 -or ($files | Measure-Object Length -Sum).Sum -gt 102400) { throw 'Unexpected kit contents or size' }
+          "MINT_KIT=$kit" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mint-opencode-existing-win
+          path: ${{ env.MINT_KIT }}
+          if-no-files-found: error
+          retention-days: 14

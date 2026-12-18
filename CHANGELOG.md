@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Add a source-only Windows diagnostic kit for the existing corporate OpenCode; read-only health/version discovery, no runtime binaries, config changes or model calls.
+
 - Check OpenCode gateway settings and reported usage for isolated text-only experiments.
 
 - Experimental OpenCode runs support deadlines, cancellation and session cleanup.

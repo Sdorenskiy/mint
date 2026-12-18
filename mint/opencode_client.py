@@ -19,28 +19,34 @@ class OpenCodeError(ValueError):
 class Health:
     version: str
 
-def _configuration():
-    """Read operator environment only; disabled by default."""
-    if os.environ.get("MINT_OPENCODE_ENABLED") != "1":
-        raise OpenCodeError("OpenCode disabled")
+def _connection(url, password, username, expected):
     try:
-        url = urlsplit(os.environ.get("MINT_OPENCODE_URL", "http://127.0.0.1:4096"))
+        url = urlsplit(url)
         if (url.scheme != "http" or url.hostname not in ("127.0.0.1", "::1")
                 or url.username is not None or url.password is not None
                 or url.path not in ("", "/") or url.query or url.fragment):
             raise ValueError()
+        if url.port == 0:
+            raise ValueError()
         port = url.port or 80
-        expected = os.environ.get("MINT_OPENCODE_VERSION", "")
-        if not re.fullmatch(r"1\.[0-9]+\.[0-9]+", expected):
+        if not password or not username or ":" in username:
             raise ValueError()
-        password = os.environ.get("OPENCODE_SERVER_PASSWORD", "")
-        if not password:
-            raise ValueError()
-        username = os.environ.get("OPENCODE_SERVER_USERNAME", "opencode")
         auth = base64.b64encode((username + ":" + password).encode()).decode("ascii")
     except (ValueError, UnicodeError):
         raise OpenCodeError("Invalid OpenCode operator configuration") from None
     return url.hostname, port, expected, auth
+
+
+def _configuration():
+    """Read operator environment only; disabled by default."""
+    if os.environ.get("MINT_OPENCODE_ENABLED") != "1":
+        raise OpenCodeError("OpenCode disabled")
+    expected = os.environ.get("MINT_OPENCODE_VERSION", "")
+    if not re.fullmatch(r"1\.[0-9]+\.[0-9]+", expected):
+        raise OpenCodeError("Invalid OpenCode operator configuration")
+    return _connection(os.environ.get("MINT_OPENCODE_URL", "http://127.0.0.1:4096"),
+                       os.environ.get("OPENCODE_SERVER_PASSWORD", ""),
+                       os.environ.get("OPENCODE_SERVER_USERNAME", "opencode"), expected)
 
 
 _deadline = ContextVar("opencode_deadline", default=None)
@@ -106,6 +112,21 @@ def _health(config):
 
 def probe():
     return _health(_configuration())
+
+
+def discover_version(url, password, username="opencode"):
+    """Read-only health discovery on an explicitly selected authenticated loopback server.
+
+    Version discovery never enables execution or changes the pinned version.
+    """
+    config = _connection(url, password, username, None)
+    data = _request(config, "GET", "/global/health")
+    version = data.get("version") if isinstance(data, dict) else None
+    if (not isinstance(data, dict) or data.get("healthy") is not True
+            or not isinstance(version, str)
+            or not re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", version)):
+        raise OpenCodeError("OpenCode health/version response unsupported")
+    return Health(version)
 
 
 def _message_id():

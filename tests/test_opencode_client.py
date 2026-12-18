@@ -326,5 +326,47 @@ class ManagedTest(unittest.TestCase):
             self.assertEqual(req.call_count, 3)
             self.assertEqual(req.call_args.args[1:], ("DELETE", "/session/ses_owned"))
 
+class DiscoveryTest(unittest.TestCase):
+    def test_read_only_without_pinning(self):
+        from mint.opencode_client import discover_version
+        with patch.dict(os.environ, {}, clear=True), patch(
+                "mint.opencode_client._request", return_value={"healthy": True, "version": "2.4.5"}) as req:
+            self.assertEqual(discover_version("http://127.0.0.1:4096", "secret").version, "2.4.5")
+            req.assert_called_once()
+            self.assertEqual(req.call_args.args[1:], ("GET", "/global/health"))
+            self.assertEqual(dict(os.environ), {})
+            with self.assertRaises(OpenCodeError):
+                probe()
+
+    def test_reject_unsafe_discovery(self):
+        from mint.opencode_client import discover_version
+        with patch("mint.opencode_client._request") as req:
+            for url in ("https://example.invalid", "http://example.invalid",
+                        "http://127.0.0.1:0", "http://127.0.0.1/x",
+                        "http://user@127.0.0.1"):
+                with self.assertRaises(OpenCodeError):
+                    discover_version(url, "secret")
+            with self.assertRaises(OpenCodeError):
+                discover_version("http://127.0.0.1", "")
+            req.assert_not_called()
+
+    def test_report_does_not_contain_response_or_credentials(self):
+        from mint.opencode_client import discover_version, Health
+        from tools.opencode_smoke import inspect_server
+        with patch("mint.opencode_client._request", return_value={
+                "healthy": True, "version": "private-data"}) as req:
+            with self.assertRaises(OpenCodeError):
+                discover_version("http://127.0.0.1", "secret")
+        with patch("tools.opencode_smoke.discover_version", return_value=Health("1.9.3")):
+            report = inspect_server("http://127.0.0.1:4096", "secret", "private-user")
+            self.assertEqual(report, {"health": "PASS", "server_version": "1.9.3",
+                                      "api_family": "V1_CANDIDATE"})
+        with patch("tools.opencode_smoke.discover_version", return_value=Health("2.0.0")):
+            self.assertEqual(inspect_server("http://127.0.0.1", "secret", "user")["api_family"],
+                             "UNSUPPORTED")
+        with patch("tools.opencode_smoke.discover_version", side_effect=OpenCodeError("private")):
+            self.assertEqual(inspect_server("http://127.0.0.1", "secret", "user"),
+                             {"health": "FAILED_OR_UNSUPPORTED"})
+
 if __name__ == "__main__":
     unittest.main()

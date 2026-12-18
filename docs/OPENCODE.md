@@ -49,3 +49,7 @@ python -c "from mint.opencode_client import run_text; print(run_text('Reply with
 Expect MINT_OK, one submitted prompt and no remaining test session. Confirm destination, usage and absence of tool calls independently in the isolated environment. Stop on mismatch. The API contract is provisional.
 
 One prompt per Session handle, including ambiguous POST failures. submit returns a provisional V1 messageID. result() returns text only for a correlated single completed assistant reply with finish=stop and idle status; otherwise None or a safe error. This is a text-only experiment, not agent/tool completion. The messageID and completion fields require live contract validation.
+
+## Existing corporate OpenCode diagnostic kit (E6.2f)
+
+Use the source-only Windows artifact from the OpenCode experimental Windows smoke kit workflow with existing Python 3.10+. No OpenCode or Python binaries, no corporate configuration. Run the BAT and enter the approved already-running local API address and local server credentials if available. Otherwise skip the health check. The tool does not launch a server, execute OpenCode, read or rewrite its configuration, access MCP or invoke an LLM. Only authenticated HTTP loopback GET /global/health is supported. Version discovery never pins or enables execution. Share only the reviewed diagnostic.json if permitted. A V1 version is a candidate, not a confirmed contract. Coordinate remote service access, authentication and the actual agent experiment with the corporate owners; do not bypass the existing execution policy above.
