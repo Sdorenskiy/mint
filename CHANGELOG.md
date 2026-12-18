@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-- Accept the observed corporate CLI version banner `opencode v2.2.7` without relaxing the exact version gate.
+- Remove mandatory CLI version preflight; validate the synthetic JSON event contract instead.
 
 - Add an optional corporate OpenCode v2.2.7 CLI backend for the fixed synthetic OK pilot, bounded JSON-lines parsing and local cancellation; do not enable private prompts, MCP or automatic startup/configuration.
 

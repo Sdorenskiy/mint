@@ -1,4 +1,4 @@
-"""Opt-in synthetic text experiment against the installed corporate CLI v2.2.7."""
+"""Opt-in synthetic text experiment against the installed corporate CLI."""
 from __future__ import annotations
 
 import json
@@ -17,7 +17,6 @@ from .agent_backend import AgentResult, AgentUsage
 
 # Public synthetic fixture, not a production prompt or a permission boundary.
 PILOT_PROMPT = "Не используй инструменты и не читай файлы. Ответь одним словом: OK"
-CLI_VERSION = "2.2.7"
 MAX_BYTES = 262144
 MAX_LINE = 65536
 MAX_EVENTS = 64
@@ -241,12 +240,6 @@ class OpenCodeCliBackend:
         start = monotonic()
         deadline = start + timeout
         with tempfile.TemporaryDirectory(prefix="mint-opencode-pilot-") as cwd:
-            version = []
-            _run_process([executable, "--version"], cwd=cwd, deadline=deadline,
-                         cancel=cancel, on_line=version.append)
-            accepted_versions = tuple(prefix + CLI_VERSION.encode() for prefix in (b"", b"v", b"opencode v"))
-            if len(version) != 1 or version[0].strip() not in accepted_versions:
-                raise CliError("CLI_VERSION_UNSUPPORTED")
             events = _TextEvents()
             _run_process([executable, "run", "--format", "json", "--archived", PILOT_PROMPT],
                          cwd=cwd, deadline=deadline, cancel=cancel, on_line=events.feed, live=True)
