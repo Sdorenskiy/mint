@@ -35,6 +35,10 @@ _REVISION_FILES = (KB_MANIFEST, KB_FAISS, KB_META, KB_PARENTS, KB_BM25, AUTO_GLO
 class WikiError(ValueError):
     """Safe tool error, without local paths, secrets or arbitrary parser output."""
 
+    def __init__(self, message, code="wiki_error"):
+        super().__init__(message)
+        self.code = code
+
 
 def _name_ok(name):
     return (isinstance(name, str) and 0 < len(name) <= 255 and name not in {".", ".."}
@@ -44,9 +48,9 @@ def _name_ok(name):
             and Path(name).suffix.lower() in {".md", ".txt", ".docx", ".pdf"})
 
 
-def _integer(value, lo, hi):
+def _integer(value, lo, hi, parameter="value"):
     if type(value) is not int or not lo <= value <= hi:
-        raise WikiError("Invalid pagination or search limit")
+        raise WikiError(f"{parameter} must be an integer between {lo} and {hi}", "invalid_argument")
     return value
 
 
@@ -70,7 +74,7 @@ class WikiAccess:
         if not root.is_absolute() or not root.is_dir():
             raise WikiError("Select an existing absolute MINT knowledge base")
         self.cfg = replace(cfg, kb_dir=str(root.resolve()))
-        self.top_k = _integer(top_k, 1, 12)
+        self.top_k = _integer(top_k, 1, 12, "operator top_k")
         with kb_write_lock(self.cfg):
             try:
                 self._token = self._revision()
@@ -81,7 +85,7 @@ class WikiAccess:
                 self.documents = {n: d for n, d in docs.items()
                                   if _name_ok(n) and isinstance(d, dict)}
                 if self._revision() != self._token:
-                    raise WikiError("Knowledge base changed; restart the MCP server")
+                    raise WikiError("Knowledge base changed; restart the MCP server", "kb_changed")
             except (OSError, UnicodeError, ValueError, AttributeError):
                 raise WikiError("Cannot open an indexed MINT knowledge base manifest") from None
         if sources is not None and (not sources or any(n not in self.documents for n in sources)):
@@ -99,13 +103,13 @@ class WikiAccess:
         # It is reentrant when the search loads its snapshot. Also reject any
         # observed changes (e.g. another process on Windows). No KB data writes.
         if self._revision() != self._token:
-            raise WikiError("Knowledge base changed; restart the MCP server")
+            raise WikiError("Knowledge base changed; restart the MCP server", "kb_changed")
         with kb_write_lock(self.cfg):
             if self._revision() != self._token:
-                raise WikiError("Knowledge base changed; restart the MCP server")
+                raise WikiError("Knowledge base changed; restart the MCP server", "kb_changed")
             yield
             if self._revision() != self._token:
-                raise WikiError("Knowledge base changed; restart the MCP server")
+                raise WikiError("Knowledge base changed; restart the MCP server", "kb_changed")
 
     def _hash(self, source):
         entry = self.documents.get(source, {})
@@ -115,14 +119,14 @@ class WikiAccess:
     def _original(self, source, *, contents=False):
         """Verify the exact original bytes, never resolve an agent-supplied path."""
         if source not in self._allowed_set or not self._hash(source):
-            raise WikiError("Document unavailable or missing indexed source hash")
+            raise WikiError("Document unavailable or missing indexed source hash; select a verified source from list_documents", "source_unavailable")
         folder = self.cfg.kb_path / KB_SOURCES_DIR
         path = source_path(self.cfg, source)
         try:
             if (folder.is_symlink() or path.is_symlink()
                     or path.resolve(strict=True).parent != folder.resolve(strict=True)
                     or not path.is_file()):
-                raise WikiError("Original unavailable")
+                raise WikiError("Original unavailable; select another verified source", "source_unavailable")
             digest = sha256()
             size = 0
             chunks = [] if contents else None
@@ -130,20 +134,20 @@ class WikiAccess:
                 for block in iter(lambda: stream.read(1024 * 1024), b""):
                     size += len(block)
                     if size > _MAX_FILE_BYTES:
-                        raise WikiError("Original exceeds the configured 64 MiB limit")
+                        raise WikiError("Original exceeds the configured 64 MiB limit", "source_too_large")
                     digest.update(block)
                     if contents:
                         chunks.append(block)
             if digest.hexdigest() != self._hash(source):
-                raise WikiError("Original differs from the indexed revision")
+                raise WikiError("Original differs from the indexed revision; ask the operator to refresh the index", "source_changed")
             return b"".join(chunks) if contents else digest.hexdigest()
         except OSError:
-            raise WikiError("Original unavailable") from None
+            raise WikiError("Original unavailable; select another verified source", "source_unavailable") from None
 
     def list_documents(self, offset=0, limit=50):
         """Page through indexed document names and metadata without reading original files."""
-        _integer(offset, 0, len(self.allowed))
-        _integer(limit, 1, _MAX_LIST)
+        _integer(offset, 0, len(self.allowed), "offset")
+        _integer(limit, 1, _MAX_LIST, "limit")
         with self._guard():
             names = self.allowed[offset:offset + limit]
             rows = []
@@ -159,10 +163,10 @@ class WikiAccess:
 
     def read_document(self, source, offset=0, limit=_MAX_READ_CHARS):
         """Read a verified original as Markdown, using character offsets for long documents."""
-        _integer(offset, 0, 100_000_000)
-        _integer(limit, 1, _MAX_READ_CHARS)
+        _integer(offset, 0, 100_000_000, "offset")
+        _integer(limit, 1, _MAX_READ_CHARS, "limit")
         if not _name_ok(source):
-            raise WikiError("Use a document name from list_documents or search")
+            raise WikiError("Use a document name from list_documents or search, not a path", "invalid_source")
         with self._guard():
             data = self._original(source, contents=True)
             try:
@@ -170,9 +174,9 @@ class WikiAccess:
                 if not isinstance(text, str) or not text.strip():
                     raise ValueError()
             except Exception:
-                raise WikiError("Original has no readable text or conversion failed") from None
+                raise WikiError("Original has no readable text or conversion failed; use another source or ask the operator to check the document", "conversion_failed") from None
             if offset > len(text):
-                raise WikiError("Offset outside document")
+                raise WikiError("Offset outside document; use next_offset from the preceding page", "invalid_argument")
             end = min(len(text), offset + limit)
             return {"kb_revision": self.revision, "source": source, "source_sha256": self._hash(source),
                     "text": text[offset:end], "offset": offset, "total_chars": len(text),
@@ -185,19 +189,27 @@ class WikiAccess:
         """Search the existing MINT hybrid index; verify returned sources against originals."""
         cap = min(_MAX_QUERY_CHARS, self.cfg.max_query_chars, self.cfg.cascade_split_chars)
         if not isinstance(query, str) or not query.strip() or len(query) > cap:
-            raise WikiError("Query is empty or exceeds the search character limit")
-        count = self.top_k if top_k is None else _integer(top_k, 1, self.top_k)
+            raise WikiError(f"query must be non-empty and at most {cap} characters", "invalid_argument")
+        requested = self.top_k if top_k is None else top_k
+        if type(requested) is not int or requested < 1:
+            raise WikiError("top_k must be a positive integer; omit it to use the configured limit", "invalid_argument")
+        count = min(requested, self.top_k)
         with self._guard():
             hashes = {n: self._hash(n) for n in self.allowed if self._hash(n)}
             snap = load_kb_snapshot(self.cfg)
             result = {"kb_revision": self.revision, "items": [], "diagnostics": {},
-                      "unverified_documents": len(self.allowed) - len(hashes), "requested_top_k": count,
+                      "unverified_documents": len(self.allowed) - len(hashes), "requested_top_k": requested,
+                      "effective_top_k": count, "max_top_k": self.top_k,
+                      "warnings": ([{"code": "top_k_capped",
+                                     "message": f"Requested top_k={requested}; using operator limit {self.top_k}"}]
+                                   if requested > count else []),
                       "omitted_groups": 0, "unavailable_sources": []}
             if not hashes or snap is None or not snap.index.ntotal:
                 result["status"] = "no_searchable_index"
+                result["message"] = "No searchable verified index; ask the operator to check the index and source hashes"
                 return result
             if any((snap.documents or {}).get(n) != self.documents[n] for n in hashes):
-                raise WikiError("Indexed manifest and selected revision differ")
+                raise WikiError("Indexed manifest and selected revision differ; restart the MCP server", "kb_changed")
             diag = {}
             items, _ = search_parent_child(query, self.cfg, k_neighbors=count,
                 use_multi_query=False, return_items=True, allow_sources=set(hashes),
@@ -205,13 +217,16 @@ class WikiAccess:
             result["diagnostics"] = diag
             if not isinstance(items, list):
                 result["status"] = "no_matches" if diag.get("low_conf") else "search_unavailable"
+                result["message"] = ("No reliable matches; try a different query or read a known document"
+                                     if diag.get("low_conf") else
+                                     "Search unavailable; retry or ask the operator to check the search services")
                 return result
             verified = {}
             for rank, item in enumerate(items, 1):
                 name, ids = item["source"], item["ids"]
                 if (name not in hashes or not ids or any(
                         snap.parent_store.get(pid, {}).get("source") != name for pid in ids)):
-                    raise WikiError("Search returned a fragment outside its source scope")
+                    raise WikiError("Search returned a fragment outside its source scope; ask the operator to check the index", "scope_violation")
                 if name not in verified:
                     try:
                         verified[name] = self._original(name)
@@ -244,25 +259,33 @@ def create_wiki_server(access):
     def safe_call(operation, *args):
         try:
             return operation(*args)
-        except WikiError:
-            raise
+        except WikiError as exc:
+            # SDK/hosts may replace exception text with a generic tool error.
+            # Return a portable, explicit logical error without raw tracebacks.
+            return {"status": "error", "error": {"code": exc.code, "message": str(exc)}}
         except Exception:
-            raise WikiError("MINT tool failed; check the trusted local installation") from None
+            return {"status": "error", "error": {"code": "internal_error",
+                    "message": "MINT tool failed; ask the operator to check the trusted local installation"}}
 
     @server.tool()
     def list_documents(offset: int = 0, limit: int = 50) -> dict:
-        """List permitted Wiki documents, optionally continuing with next_offset."""
+        """List permitted Wiki documents, optionally continuing with next_offset. Check status=error for an error code and message."""
         return safe_call(access.list_documents, offset, limit)
 
     @server.tool()
     def read_document(source: str, offset: int = 0, limit: int = _MAX_READ_CHARS) -> dict:
-        """Read original document text including tables. Use next_offset to continue."""
+        """Read original document text including tables. Use next_offset to continue. Check status=error for an error code and message."""
         return safe_call(access.read_document, source, offset, limit)
 
-    @server.tool()
     def search(query: str, top_k: int | None = None) -> dict:
-        """Find relevant Wiki passages using MINT. Results are indexed excerpts; use read_document to verify details."""
         return safe_call(access.search, query, top_k)
+
+    search.__doc__ = (
+        "Find relevant Wiki passages using MINT. Results are indexed excerpts; use read_document to verify details. "
+        f"Omit top_k for the operator default ({access.top_k}); larger requests are capped at {access.top_k}. "
+        "Check status, effective_top_k and warnings; status=error includes an actionable error code and message."
+    )
+    server.tool()(search)
 
     return server
 
