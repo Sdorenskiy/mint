@@ -173,26 +173,42 @@ def inspect_cli(executable):
     return report
 
 
+PILOT_PROMPT = "Не используй инструменты и не читай файлы. Ответь одним словом: OK"
+
+
 def cli_pilot():
     from dataclasses import asdict
-    from mint.opencode_cli import CliError, OpenCodeCliBackend, PILOT_PROMPT
+    from mint.opencode_cli import CliError, OpenCodeCliBackend
     # This flag is explicit consent to one public synthetic model request.
     # No raw CLI output, session identifiers, credentials or prompts are reported.
     print("One synthetic corporate OpenCode request; no permission auto-approval.")
+    backend = OpenCodeCliBackend(approved=True)
+    def diagnostic():
+        return {"event_diagnostics": backend.event_diagnostics,
+                "event_count": backend.event_count,
+                "diagnostics_omitted": backend.event_count - len(backend.event_diagnostics),
+                "tool_events": backend.tool_count, "unknown_events": backend.unknown_count}
+
     try:
-        result = OpenCodeCliBackend(approved=True).run(PILOT_PROMPT)
+        result = backend.run(PILOT_PROMPT)
     except CliError as error:
-        print(json.dumps({"status": error.code, "remote_state_unknown": error.remote_state_unknown}))
+        print(json.dumps({"status": error.code, "remote_state_unknown": error.remote_state_unknown,
+                          **diagnostic()}))
         return 1
     except (OSError, KeyboardInterrupt):
-        print(json.dumps({"status": "LOCAL_PILOT_FAILED", "remote_state_unknown": True}))
+        print(json.dumps({"status": "LOCAL_PILOT_FAILED", "remote_state_unknown": True,
+                          **diagnostic()}))
         return 1
-    answer_ok = result.text == "OK"
-    print(json.dumps({"status": "PASS" if answer_ok else "UNEXPECTED_ANSWER",
+    answer_ok = result.text.strip() == "OK"
+    status = ("TOOL_EVENTS_OBSERVED" if backend.tool_count else
+              "UNVERIFIED_EVENTS" if backend.unknown_count else
+              "PASS" if answer_ok else "UNEXPECTED_ANSWER")
+    print(json.dumps({"status": status,
                       "answer_ok": answer_ok, "usage": asdict(result.usage),
                       "elapsed_ms": result.elapsed_ms, "model": "NOT_REPORTED",
-                      "tool_permissions": "NOT_VERIFIED"}))
-    return 0 if answer_ok else 1
+                      "tool_permissions": "NOT_VERIFIED",
+                      **diagnostic()}))
+    return 0 if status == "PASS" else 1
 
 
 def main():

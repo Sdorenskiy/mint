@@ -1,26 +1,23 @@
-"""Opt-in synthetic text experiment against the installed corporate CLI."""
+"""Opt-in CLI transport for the existing corporate OpenCode installation."""
 from __future__ import annotations
 
 import json
 import os
 import queue
-import re
 import shutil
 import signal
 import subprocess
 import tempfile
 import threading
+from collections import deque
 from contextlib import suppress
+from math import isfinite
 from time import monotonic
 
 from .agent_backend import AgentResult, AgentUsage
 
-# Public synthetic fixture, not a production prompt or a permission boundary.
-PILOT_PROMPT = "Не используй инструменты и не читай файлы. Ответь одним словом: OK"
-MAX_BYTES = 262144
-MAX_LINE = 65536
-MAX_EVENTS = 64
-
+# This limits only the exported diagnostics, never the incoming event stream.
+MAX_DIAGNOSTICS = 64
 
 class CliError(RuntimeError):
     """Allowlisted status only; no CLI output, arguments or path in errors."""
@@ -31,7 +28,7 @@ class CliError(RuntimeError):
 
 
 def _integer(value):
-    if type(value) is not int or not 0 <= value <= 10**9:
+    if type(value) is not int or value < 0:
         raise CliError("INVALID_USAGE")
     return value
 
@@ -44,59 +41,126 @@ def _usage(part):
                       *(_integer(tokens["cache"].get(k)) for k in ("read", "write")))
 
 
+# Only fixed protocol labels can leave the parser. In particular, an unknown
+# event/part type is untrusted data, not a safe diagnostic string.
+_EVENT_TYPES = ("step_start", "text", "reasoning", "step_finish", "tool_use", "error")
+_PART_TYPES = ("step-start", "text", "reasoning", "step-finish", "tool", "tool-use", "error")
+_ACCEPTED_TYPES = ("step_start", "text", "reasoning", "step_finish", "tool_use")
+
+
+def _type_label(obj, allowed):
+    if "type" not in obj:
+        return "MISSING"
+    kind = obj["type"]
+    if not isinstance(kind, str):
+        return "INVALID_TYPE"
+    return kind if kind in allowed else "OTHER"
+
+
 class _TextEvents:
-    """Strict single-step contract observed in the v2.2.7 synthetic pilot."""
+    """Correlate a single CLI invocation, allowing any number of agent steps.
+
+    Only text contributes to the result. Diagnostics keep the last N metadata
+    records; counters include every event, including ones no longer retained.
+    """
     def __init__(self):
         self.session = None
         self.message = None
         self.parts = set()
         self.text = []
         self.usage = None
-        self.started = False
+        self.in_step = False
         self.finished = False
+        self.diagnostics = deque(maxlen=MAX_DIAGNOSTICS)
+        self.event_count = 0
+        self.tool_count = 0
+        self.unknown_count = 0
 
     def feed(self, raw):
+        self.event_count += 1
+        diagnostic = {
+            "event": self.event_count,
+            "phase": "IN_STEP" if self.in_step else "AFTER_FINISH" if self.finished else "BEFORE_START",
+            "event_type": "NOT_PARSED",
+            "part_type": "NOT_PARSED",
+        }
+        self.diagnostics.append(diagnostic)
+        try:
+            diagnostic["status"] = self._feed(raw, diagnostic)
+        except CliError as error:
+            diagnostic["status"] = error.code
+            raise
+
+    def _feed(self, raw, diagnostic):
         try:
             event = json.loads(raw)
         except (ValueError, UnicodeError, RecursionError):
             raise CliError("INVALID_JSON") from None
-        if not isinstance(event, dict) or not isinstance(event.get("part"), dict):
-            raise CliError("UNEXPECTED_EVENT")
-        kind = event.get("type")
-        part = event["part"]
-        if self.finished or kind not in ("step_start", "text", "step_finish"):
-            raise CliError("UNEXPECTED_EVENT")
-        if part.get("type") != kind.replace("_", "-"):
-            raise CliError("UNEXPECTED_EVENT")
+        if not isinstance(event, dict):
+            raise CliError("INVALID_EVENT_OBJECT")
+        kind = diagnostic["event_type"] = _type_label(event, _EVENT_TYPES)
+        part = event.get("part")
+        diagnostic["part_type"] = (
+            _type_label(part, _PART_TYPES) if isinstance(part, dict) else
+            "MISSING" if "part" not in event else "INVALID_OBJECT"
+        )
+        if kind == "error":
+            raise CliError("CLI_ERROR_EVENT")
+        # Future informational events must not interrupt the agent. The pilot
+        # reports them as unverified rather than claiming full compatibility.
+        if kind == "OTHER":
+            self.unknown_count += 1
+            return "UNRECOGNIZED"
+        if kind not in _ACCEPTED_TYPES:
+            raise CliError("INVALID_EVENT_TYPE")
+        if not isinstance(part, dict):
+            raise CliError("INVALID_EVENT_PART")
+        expected = ("tool", "tool-use") if kind == "tool_use" else (kind.replace("_", "-"),)
+        if part.get("type") not in expected:
+            raise CliError("EVENT_PART_TYPE_MISMATCH")
         session, message, pid = event.get("sessionID"), part.get("messageID"), part.get("id")
-        for value, prefix in ((session, "ses"), (message, "msg"), (pid, "prt")):
-            if not isinstance(value, str) or not re.fullmatch(prefix + r"_[A-Za-z0-9_-]{1,128}", value):
+        for value in (session, message, pid):
+            if not isinstance(value, str) or not value:
                 raise CliError("INVALID_EVENT_ID")
-        if part.get("sessionID") != session or pid in self.parts:
+        if part.get("sessionID") != session or (self.session is not None and session != self.session):
+            raise CliError("EVENT_CORRELATION_FAILED")
+        if kind == "step_start":
+            if self.in_step:
+                raise CliError("UNEXPECTED_STEP_START")
+            self.in_step = True
+            self.finished = False
+            self.session, self.message = session, message
+            self.parts.clear()
+        elif not self.in_step or message != self.message:
+            raise CliError("EVENT_CORRELATION_FAILED")
+        if pid in self.parts:
             raise CliError("EVENT_CORRELATION_FAILED")
         self.parts.add(pid)
-        if kind == "step_start":
-            if self.started:
-                raise CliError("UNEXPECTED_EVENT")
-            self.started = True
-            self.session, self.message = session, message
-            return
-        if not self.started or (session, message) != (self.session, self.message):
-            raise CliError("EVENT_CORRELATION_FAILED")
-        if kind == "text":
+        if kind in ("text", "reasoning"):
             text = part.get("text")
             if not isinstance(text, str):
                 raise CliError("INVALID_TEXT")
-            self.text.append(text)
-        else:
-            if part.get("reason") != "stop":
-                raise CliError("INCOMPLETE_STEP")
-            self.usage = _usage(part)
-            self.finished = True
+            if kind == "text":
+                self.text.append(text)
+        elif kind == "tool_use":
+            self.tool_count += 1
+        elif kind == "step_finish":
+            reason = part.get("reason")
+            if not isinstance(reason, str) or not reason:
+                raise CliError("INVALID_FINISH_REASON")
+            usage = _usage(part)
+            if self.usage is None:
+                self.usage = usage
+            else:
+                self.usage = AgentUsage(*(getattr(self.usage, field) + getattr(usage, field)
+                                          for field in ("input", "output", "reasoning", "cache_read", "cache_write")))
+            self.in_step = False
+            self.finished = reason == "stop"
+        return "ACCEPTED"
 
     def result(self, elapsed_ms):
-        text = "".join(self.text).strip()
-        if not self.finished or not text or self.usage is None:
+        text = "".join(self.text)
+        if not self.finished or self.in_step or not text.strip() or self.usage is None:
             raise CliError("INCOMPLETE_STEP")
         return AgentResult(text, self.usage, elapsed_ms, self.session)
 
@@ -113,10 +177,10 @@ def _kill_local(proc):
 
 
 def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
-    """Bound output/time and process lifetimes; never use a shell or retry."""
+    """Stream stdout without answer limits or automatic retries."""
     if cancel is not None and cancel.is_set():
         raise CliError("CANCELLED")
-    if monotonic() >= deadline:
+    if deadline is not None and monotonic() >= deadline:
         raise CliError("TIMEOUT")
     try:
         proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL,
@@ -147,14 +211,13 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
 
     thread = threading.Thread(target=reader, daemon=True)
     thread.start()
-    total = count = 0
-    pending = b""
+    pending = bytearray()
     success = False
     try:
         while True:
             if cancel is not None and cancel.is_set():
                 raise CliError("CANCELLED")
-            left = deadline - monotonic()
+            left = 0.05 if deadline is None else deadline - monotonic()
             if left <= 0:
                 raise CliError("TIMEOUT")
             try:
@@ -163,31 +226,27 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
                 continue
             if block is None:
                 raise CliError("CLI_READ_FAILED")
-            total += len(block)
-            if total > MAX_BYTES:
-                raise CliError("OUTPUT_LIMIT")
-            pending += block
-            lines = pending.split(b"\n")
-            pending = lines.pop()
-            if not block and pending:
-                lines.append(pending)
-                pending = b""
-            for line in lines:
-                # Windows CLI may emit CRLF; normalize only the line delimiter.
-                line = line.removesuffix(b"\r")
-                count += 1
-                if count > MAX_EVENTS or len(line) > MAX_LINE:
-                    raise CliError("OUTPUT_LIMIT")
-                if line.strip():
-                    on_line(line)
-            if len(pending) > MAX_LINE:
-                raise CliError("OUTPUT_LIMIT")
+            # Split individual chunks; accumulate only the unfinished line.
+            # No cap on bytes, line length or number of events.
             if not block:
+                if pending.strip():
+                    on_line(bytes(pending).removesuffix(b"\r"))
                 break
+            lines = block.split(b"\n")
+            if len(lines) == 1:
+                pending.extend(block)
+                continue
+            pending.extend(lines[0])
+            for line in (pending, *lines[1:-1]):
+                if cancel is not None and cancel.is_set():
+                    raise CliError("CANCELLED")
+                if line.strip():
+                    on_line(bytes(line).removesuffix(b"\r"))
+            pending = bytearray(lines[-1])
         while proc.poll() is None:
             if cancel is not None and cancel.is_set():
                 raise CliError("CANCELLED")
-            left = deadline - monotonic()
+            left = 0.05 if deadline is None else deadline - monotonic()
             if left <= 0:
                 raise CliError("TIMEOUT")
             with suppress(subprocess.TimeoutExpired):
@@ -196,7 +255,7 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
             raise CliError("CLI_EXIT_FAILED")
         if cancel is not None and cancel.is_set():
             raise CliError("CANCELLED")
-        if monotonic() >= deadline:
+        if deadline is not None and monotonic() >= deadline:
             raise CliError("TIMEOUT")
         success = True
     except CliError as error:
@@ -212,20 +271,27 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
 
 
 class OpenCodeCliBackend:
-    """Prototype; deliberately accepts only the agreed public synthetic prompt.
+    """Experimental transport, not a production permission boundary.
 
-    Operator must approve use of the configured corporate CLI and independently
-    verify its permissions and network policy. No private prompt in argv.
+    The caller must explicitly approve the corporate CLI and permissions.
+    Prompts are command-line arguments: use only approved non-sensitive input
+    until a private-input transport is validated. No UI is enabled by this PR.
     """
     def __init__(self, *, approved=False):
         self.approved = approved is True
+        self._reset_diagnostics()
 
-    def run(self, prompt, *, timeout=60, cancel=None):
+    def _reset_diagnostics(self):
+        self.event_diagnostics = ()
+        self.event_count = self.tool_count = self.unknown_count = 0
+
+    def run(self, prompt, *, timeout=None, cancel=None):
+        self._reset_diagnostics()
         if not self.approved:
             raise CliError("EXECUTION_NOT_APPROVED")
-        if prompt != PILOT_PROMPT:
-            raise CliError("SYNTHETIC_PROMPT_ONLY")
-        if type(timeout) is not int or not 1 <= timeout <= 180:
+        if not isinstance(prompt, str) or not prompt.strip() or prompt.lstrip().startswith("-") or "\0" in prompt:
+            raise CliError("INVALID_PROMPT")
+        if timeout is not None and (type(timeout) not in (int, float) or timeout <= 0 or not isfinite(timeout)):
             raise CliError("INVALID_TIMEOUT")
         if cancel is not None and not isinstance(cancel, threading.Event):
             raise CliError("INVALID_CANCEL")
@@ -238,12 +304,18 @@ class OpenCodeCliBackend:
         if os.name == "nt" and not executable.lower().endswith(".exe"):
             raise CliError("NATIVE_EXE_REQUIRED")
         start = monotonic()
-        deadline = start + timeout
+        deadline = None if timeout is None else start + timeout
         with tempfile.TemporaryDirectory(prefix="mint-opencode-pilot-") as cwd:
             events = _TextEvents()
-            _run_process([executable, "run", "--format", "json", "--archived", PILOT_PROMPT],
-                         cwd=cwd, deadline=deadline, cancel=cancel, on_line=events.feed, live=True)
             try:
-                return events.result(round((monotonic() - start) * 1000))
-            except CliError as error:
-                raise CliError(error.code, remote_state_unknown=True) from None
+                _run_process([executable, "run", "--format", "json", "--archived", prompt],
+                             cwd=cwd, deadline=deadline, cancel=cancel, on_line=events.feed, live=True)
+                try:
+                    return events.result(round((monotonic() - start) * 1000))
+                except CliError as error:
+                    raise CliError(error.code, remote_state_unknown=True) from None
+            finally:
+                self.event_diagnostics = tuple(events.diagnostics)
+                self.event_count = events.event_count
+                self.tool_count = events.tool_count
+                self.unknown_count = events.unknown_count

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Separate the OpenCode OK pilot from its CLI transport; remove hard output, line, event, step and default time limits. Retain cancellation, explicit errors, and a bounded sanitized diagnostic report that does not interrupt the agent.
+
 - Remove mandatory CLI version preflight; validate the synthetic JSON event contract instead.
 
 - Add an optional corporate OpenCode v2.2.7 CLI backend for the fixed synthetic OK pilot, bounded JSON-lines parsing and local cancellation; do not enable private prompts, MCP or automatic startup/configuration.
