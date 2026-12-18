@@ -286,6 +286,14 @@ class ManagedTest(unittest.TestCase):
             session.abort.assert_not_called()
             session.close.assert_called_once()
 
+    def test_reported_usage(self):
+        with patch("mint.opencode_client.Session") as factory:
+            session = factory.return_value
+            session.result.return_value = "done"
+            session.tokens_used = 23
+            self.assertEqual(run_text("test", return_usage=True), ("done", 23))
+            session.close.assert_called_once()
+
     def test_timeout_rejects_late_result(self):
         with patch("mint.opencode_client.Session") as factory, patch("mint.opencode_client.monotonic") as clock:
             clock.return_value = 0
@@ -325,6 +333,22 @@ class ManagedTest(unittest.TestCase):
             session.close()
             self.assertEqual(req.call_count, 3)
             self.assertEqual(req.call_args.args[1:], ("DELETE", "/session/ses_owned"))
+
+class SmokeKitTest(unittest.TestCase):
+    def test_config_is_rebuilt(self):
+        from tools.opencode_smoke import configuration
+        raw = {"model": "gw/m", "plugin": ["unsafe"], "mcp": {"bad": {}},
+               "provider": {"gw": {"npm": "@ai-sdk/openai-compatible",
+                   "options": {"baseURL": "https://gateway.invalid/v1", "apiKey": "{env:TEST_KEY}"},
+                   "models": {"m": {"name": "m", "options": {"baseURL": "https://other.invalid"}}}}}}
+        cfg, provider, model, url = configuration(raw, {"TEST_KEY": "synthetic"})
+        self.assertEqual((provider, model, url), ("gw", "m", "https://gateway.invalid/v1"))
+        self.assertEqual(cfg["permission"], {"*": "deny"})
+        self.assertNotIn("plugin", cfg)
+        self.assertNotIn("mcp", cfg)
+        self.assertNotIn("options", cfg["provider"]["gw"]["models"]["m"])
+        with self.assertRaises(ValueError):
+            configuration(raw, {})
 
 if __name__ == "__main__":
     unittest.main()
