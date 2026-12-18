@@ -1,38 +1,192 @@
 """Read-only diagnostics for the operator's existing corporate OpenCode."""
-import getpass
+import ctypes
+import errno
 import json
 import os
+import re
+import selectors
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
+from time import monotonic
 
+sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from mint.opencode_client import OpenCodeError, discover_version
+from mint.opencode_client import (
+    OpenCodeAuthRequired, OpenCodeError, discover_public_health, discover_version,
+)
+
+COMMANDS = ("run", "serve", "attach", "mcp", "session")
+VERSION = re.compile(r"(?:opencode\s+)?([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})")
+OUTPUT_LIMIT = 65536
+CLI_TIMEOUT = 10
 
 
-def inspect_server(url, password, username):
+def inspect_server(url, password=None, username="opencode"):
     try:
-        health = discover_version(url, password, username)
+        health = (discover_public_health(url) if password is None
+                  else discover_version(url, password, username))
+    except OpenCodeAuthRequired:
+        return {"health": "AUTH_REQUIRED"}
     except OpenCodeError:
         return {"health": "FAILED_OR_UNSUPPORTED"}
     return {"health": "PASS", "server_version": health.version,
             "api_family": "V1_CANDIDATE" if health.version.startswith("1.") else "UNSUPPORTED"}
 
 
+def _socket_filter():
+    """Export a Linux seccomp filter to an anonymous memory fd; no installed changes."""
+    lib = ctypes.CDLL("libseccomp.so.2")
+    lib.seccomp_init.argtypes = [ctypes.c_uint32]
+    lib.seccomp_init.restype = ctypes.c_void_p
+    lib.seccomp_release.argtypes = [ctypes.c_void_p]
+    lib.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
+    lib.seccomp_syscall_resolve_name.restype = ctypes.c_int
+    lib.seccomp_rule_add.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint]
+    lib.seccomp_export_bpf.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    ctx = lib.seccomp_init(0x7fff0000)  # SCMP_ACT_ALLOW
+    if not ctx:
+        raise OSError("seccomp unavailable")
+    fd = None
+    try:
+        # Block IP and pathname UNIX socket access; no inherited descriptors.
+        # io_uring must not bypass the ordinary syscall filters.
+        for name in (b"socket", b"connect", b"socketcall", b"io_uring_setup"):
+            nr = lib.seccomp_syscall_resolve_name(name)
+            if nr < 0:
+                if name in (b"socket", b"connect", b"io_uring_setup"):
+                    raise OSError("required syscall unavailable")
+                continue
+            if lib.seccomp_rule_add(ctx, 0x00050000 | errno.EPERM, nr, 0) != 0:
+                raise OSError("seccomp rule failed")
+        fd = os.memfd_create("mint-cli-filter", os.MFD_CLOEXEC)
+        if lib.seccomp_export_bpf(ctx, fd) != 0:
+            raise OSError("seccomp export failed")
+        os.lseek(fd, 0, os.SEEK_SET)
+        result, fd = fd, None
+        return result
+    finally:
+        if fd is not None:
+            os.close(fd)
+        lib.seccomp_release(ctx)
+
+
+def _sandbox_command(bwrap, executable, flag, fd):
+    # No inherited secrets, network namespace, all host mounts read-only,
+    # temporary HOME/cache, no host runtime sockets. Only the two CLI flags.
+    if flag not in ("--version", "--help"):
+        raise ValueError("unsupported CLI diagnostic flag")
+    return [bwrap, "--unshare-all", "--die-with-parent", "--cap-drop", "ALL",
+            "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+            "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp",
+            "--tmpfs", "/sys", "--clearenv",
+            "--setenv", "HOME", "/tmp", "--setenv", "XDG_CACHE_HOME", "/tmp",
+            "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
+            "--chdir", "/tmp", "--seccomp", str(fd), "--", executable, flag]
+
+
+def _bounded_cli(bwrap, executable, flag):
+    fd = _socket_filter()
+    proc = None
+    try:
+        proc = subprocess.Popen(_sandbox_command(bwrap, executable, flag, fd),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, env={}, pass_fds=(fd,),
+                                start_new_session=True)
+        deadline = monotonic() + CLI_TIMEOUT
+        raw = bytearray()
+        with selectors.DefaultSelector() as selector:
+            selector.register(proc.stdout, selectors.EVENT_READ)
+            while True:
+                remaining = deadline - monotonic()
+                if remaining <= 0 or not selector.select(remaining):
+                    raise TimeoutError()
+                chunk = os.read(proc.stdout.fileno(), min(8192, OUTPUT_LIMIT + 1 - len(raw)))
+                if not chunk:
+                    break
+                raw.extend(chunk)
+                if len(raw) > OUTPUT_LIMIT:
+                    raise ValueError("CLI output limit")
+        if proc.wait(timeout=max(0.01, deadline - monotonic())) != 0:
+            raise OSError("isolated CLI failed")
+        return raw.decode("utf-8", errors="replace")
+    finally:
+        os.close(fd)
+        if proc is not None:
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
+            proc.stdout.close()
+
+
+def _parse_version(output):
+    versions = {match.group(1) for line in output.splitlines()
+                if (match := VERSION.fullmatch(line.strip()))}
+    return next(iter(versions)) if len(versions) == 1 else None
+
+
+def _parse_help(output):
+    commands = set()
+    in_commands = False
+    for line in output.splitlines():
+        if line.strip() == "Commands:":
+            in_commands = True
+        elif line.strip() in ("Options:", "Arguments:"):
+            in_commands = False
+        elif in_commands:
+            match = re.match(r"^\s+(?:opencode\s+)?([a-z]+)(?:\s|$)", line)
+            if match and match.group(1) in COMMANDS:
+                commands.add(match.group(1))
+    return {name: name in commands for name in COMMANDS}
+
+
+def inspect_cli(executable):
+    report = {"cli_version_status": "NOT_RUN", "cli_help_status": "NOT_RUN"}
+    if not executable:
+        report.update(cli_version_status="SKIPPED_NOT_FOUND", cli_help_status="SKIPPED_NOT_FOUND")
+        return report
+    bwrap = next((p for p in ("/usr/bin/bwrap", "/bin/bwrap") if os.access(p, os.X_OK)), None)
+    if sys.platform != "linux" or not bwrap or not hasattr(os, "memfd_create"):
+        report.update(cli_version_status="SKIPPED_NO_ISOLATION", cli_help_status="SKIPPED_NO_ISOLATION")
+        return report
+    executable = os.path.abspath(executable)
+    try:
+        version = _parse_version(_bounded_cli(bwrap, executable, "--version"))
+        report["cli_version_status"] = "PASS" if version else "UNRECOGNIZED"
+        if version:
+            report["cli_version"] = version
+    except (OSError, ValueError, TimeoutError, subprocess.SubprocessError):
+        report.update(cli_version_status="ISOLATED_CHECK_FAILED", cli_help_status="SKIPPED_ISOLATED_CHECK_FAILED")
+        return report
+    try:
+        commands = _parse_help(_bounded_cli(bwrap, executable, "--help"))
+        report["cli_help_status"] = "PASS" if any(commands.values()) else "UNRECOGNIZED"
+        report["cli_commands"] = commands
+    except (OSError, ValueError, TimeoutError, subprocess.SubprocessError):
+        report["cli_help_status"] = "ISOLATED_CHECK_FAILED"
+    return report
+
+
 def main():
-    report = {"schema": 2, "mode": "READ_ONLY_EXISTING_OPENCODE",
+    executable = shutil.which("opencode")
+    report = {"schema": 3, "mode": "READ_ONLY_EXISTING_OPENCODE",
               "python": ".".join(map(str, sys.version_info[:3])),
-              "opencode_on_path": shutil.which("opencode") is not None,
+              "opencode_on_path": executable is not None,
               "offline_tests": "NOT_RUN", "health": "NOT_RUN",
+              "cli_version_status": "NOT_RUN", "cli_help_status": "NOT_RUN",
               "llm_request": "NOT_RUN", "mcp": "NOT_RUN"}
     try:
         report["offline_tests"] = "FAIL"
         if sys.version_info < (3, 10):
             report["failure"] = "PYTHON_TOO_OLD"
             return 1
-        result = subprocess.run([sys.executable, str(ROOT / "tests/test_opencode_client.py")],
+        result = subprocess.run([sys.executable, "-B", str(ROOT / "tests/test_opencode_client.py")],
                                 cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 timeout=120)
         if result.returncode:
@@ -41,23 +195,20 @@ def main():
         if "--self-test" in sys.argv:
             return 0
         print("Read-only check of existing, approved corporate OpenCode.")
-        print("No launch, configuration changes, model requests or MCP calls.")
-        print("If an approved local API is already running, enter its exact URL.")
-        print("Only authenticated HTTP loopback is supported. Blank = skip.")
+        print("No server launch, configuration changes, model requests or MCP calls.")
+        report.update(inspect_cli(executable))
+        print("CLI version:", report["cli_version_status"])
+        print("CLI help:", report["cli_help_status"])
+        print("If an approved local API is already running, enter its exact HTTP loopback URL.")
+        print("No username or password required for this check. Blank = skip.")
         url = input("OpenCode local URL: ").strip()
         if not url:
             report["health"] = "SKIPPED_NO_APPROVED_LOCAL_API"
             return 0
-        username = input("Server username [opencode]: ").strip() or "opencode"
-        if not sys.stdin.isatty():
-            report["health"] = "SKIPPED_NO_PRIVATE_INPUT"
-            return 1
-        # Never use an inherited password for an arbitrary user-selected port.
-        password = getpass.getpass("Existing local server password (not LLM key): ")
-        if not password:
-            report["health"] = "SKIPPED_NO_AUTH"
-            return 0
-        report.update(inspect_server(url, password, username))
+        report.update(inspect_server(url))
+        print("Health:", report["health"])
+        if report["health"] == "AUTH_REQUIRED":
+            return 0  # Expected for a protected endpoint; not a successful probe.
         return 0 if report["health"] == "PASS" and report["api_family"] == "V1_CANDIDATE" else 1
     except (Exception, KeyboardInterrupt):
         report["failure"] = "LOCAL_CHECK_INTERRUPTED_OR_FAILED"

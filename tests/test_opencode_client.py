@@ -368,5 +368,98 @@ class DiscoveryTest(unittest.TestCase):
             self.assertEqual(inspect_server("http://127.0.0.1", "secret", "user"),
                              {"health": "FAILED_OR_UNSUPPORTED"})
 
+class PublicHealthTest(unittest.TestCase):
+    def test_no_password_no_auth_header_and_only_health(self):
+        from mint.opencode_client import discover_public_health
+        with patch.dict(os.environ, {"OPENCODE_SERVER_PASSWORD": "private",
+                                    "MINT_OPENCODE_ENABLED": "1"}, clear=True), \
+                patch("http.client.HTTPConnection") as conn:
+            response = conn.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"healthy":true,"version":"1.2.3","private":"ignore"}'
+            self.assertEqual(discover_public_health("http://[::1]:4096").version, "1.2.3")
+            conn.assert_called_once_with("::1", 4096, timeout=5)
+            conn.return_value.request.assert_called_once_with(
+                "GET", "/global/health", body=None, headers={"Accept": "application/json"})
+
+    def test_auth_rejected_redirect_and_invalid_urls(self):
+        from mint.opencode_client import discover_public_health, _request
+        from tools.opencode_smoke import inspect_server
+        with patch("http.client.HTTPConnection") as conn:
+            response = conn.return_value.getresponse.return_value
+            for url in ("http://example.invalid:4096", "http://localhost",
+                        "http://127.0.0.1:0", "http://127.0.0.1/other",
+                        "http://user:password@127.0.0.1", "http://127.0.0.1?secret",
+                        "https://127.0.0.1"):
+                with self.assertRaises(OpenCodeError):
+                    discover_public_health(url)
+            with self.assertRaises(OpenCodeError):
+                _request(("127.0.0.1", 4096, None, None), "POST", "/session", {})
+            with self.assertRaises(OpenCodeError):
+                _request(("127.0.0.1", 4096, None, None), "GET", "/config")
+            conn.assert_not_called()
+            for status, expected in ((401, "AUTH_REQUIRED"), (403, "AUTH_REQUIRED"),
+                                     (302, "FAILED_OR_UNSUPPORTED"), (500, "FAILED_OR_UNSUPPORTED")):
+                response.status = status
+                self.assertEqual(inspect_server("http://127.0.0.1:4096"), {"health": expected})
+            self.assertEqual(conn.call_count, 4)
+            response.read.assert_not_called()
+
+    def test_execution_still_requires_password(self):
+        with patch.dict(os.environ, {"MINT_OPENCODE_ENABLED": "1",
+                                    "MINT_OPENCODE_VERSION": "1.2.3"}, clear=True), \
+                patch("http.client.HTTPConnection") as conn:
+            with self.assertRaises(OpenCodeError):
+                Session()
+            conn.assert_not_called()
+
+
+class CliDiagnosticTest(unittest.TestCase):
+    def test_allowlisted_report(self):
+        from tools import opencode_smoke as smoke
+        with patch.object(smoke.sys, "platform", "linux"), \
+                patch.object(smoke.os, "access", return_value=True), \
+                patch.object(smoke.os, "memfd_create", create=True), \
+                patch.object(smoke, "_bounded_cli", side_effect=[
+                    "private log\n1.2.3\n", "Commands:\n  opencode run [message]\n"
+                    "  opencode serve\n  opencode private-secret\nOptions:\n  mcp\n"]) as run:
+            report = smoke.inspect_cli("/approved/opencode")
+            self.assertEqual(report["cli_version"], "1.2.3")
+            self.assertEqual(report["cli_help_status"], "PASS")
+            self.assertEqual(report["cli_commands"], {"run": True, "serve": True,
+                                                     "attach": False, "mcp": False, "session": False})
+            self.assertNotIn("private", json.dumps(report))
+            self.assertEqual([call.args[-1] for call in run.call_args_list], ["--version", "--help"])
+
+    def test_no_unsafe_fallback(self):
+        from tools import opencode_smoke as smoke
+        with patch.object(smoke.sys, "platform", "win32"), \
+                patch.object(smoke, "_bounded_cli") as run:
+            self.assertEqual(smoke.inspect_cli("opencode")["cli_version_status"], "SKIPPED_NO_ISOLATION")
+            run.assert_not_called()
+        with patch.object(smoke.sys, "platform", "linux"), \
+                patch.object(smoke.os, "access", return_value=True), \
+                patch.object(smoke.os, "memfd_create", create=True), \
+                patch.object(smoke, "_bounded_cli", side_effect=OSError("private path")) as run:
+            report = smoke.inspect_cli("/approved/opencode")
+            self.assertEqual(report["cli_help_status"], "SKIPPED_ISOLATED_CHECK_FAILED")
+            self.assertNotIn("private", json.dumps(report))
+            run.assert_called_once()
+
+    def test_sandbox_contract(self):
+        from tools import opencode_smoke as smoke
+        cmd = smoke._sandbox_command("/usr/bin/bwrap", "/approved/opencode", "--help", 4)
+        for token in ("--unshare-all", "--clearenv", "--seccomp", "--ro-bind", "--die-with-parent"):
+            self.assertIn(token, cmd)
+        self.assertEqual(cmd[-3:], ["--", "/approved/opencode", "--help"])
+        with self.assertRaises(ValueError):
+            smoke._sandbox_command("/usr/bin/bwrap", "/approved/opencode", "serve", 4)
+
+    def test_sanitized_parser(self):
+        from tools import opencode_smoke as smoke
+        self.assertIsNone(smoke._parse_version("version token: 1.2.3"))
+        self.assertIsNone(smoke._parse_version("1.2.3\n1.2.4"))
+        self.assertFalse(any(smoke._parse_help("Options:\n  run\n  mcp").values()))
+
 if __name__ == "__main__":
     unittest.main()

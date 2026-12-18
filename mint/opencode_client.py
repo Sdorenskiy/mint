@@ -15,11 +15,15 @@ from urllib.parse import urlsplit
 class OpenCodeError(ValueError):
     """Safe diagnostic without server response or credentials."""
 
+
+class OpenCodeAuthRequired(OpenCodeError):
+    """Health endpoint requires authentication (HTTP 401/403)."""
+
 @dataclass(frozen=True)
 class Health:
     version: str
 
-def _connection(url, password, username, expected):
+def _connection(url, password, username, expected, *, public_health=False):
     try:
         url = urlsplit(url)
         if (url.scheme != "http" or url.hostname not in ("127.0.0.1", "::1")
@@ -29,9 +33,14 @@ def _connection(url, password, username, expected):
         if url.port == 0:
             raise ValueError()
         port = url.port or 80
-        if not password or not username or ":" in username:
-            raise ValueError()
-        auth = base64.b64encode((username + ":" + password).encode()).decode("ascii")
+        if public_health:
+            if password is not None or username is not None:
+                raise ValueError()
+            auth = None
+        else:
+            if not password or not username or ":" in username:
+                raise ValueError()
+            auth = base64.b64encode((username + ":" + password).encode()).decode("ascii")
     except (ValueError, UnicodeError):
         raise OpenCodeError("Invalid OpenCode operator configuration") from None
     return url.hostname, port, expected, auth
@@ -71,10 +80,14 @@ def _interrupt(sock):
 
 def _request(config, method, path, body=None, *, limit=16384, empty=False):
     host, port, _, auth = config
+    if auth is None and (method != "GET" or path != "/global/health" or body is not None):
+        raise OpenCodeError("Unauthenticated request forbidden")
     conn = http.client.HTTPConnection(host, port, timeout=min(5, _remaining()))
     watchdog = None
     try:
-        headers = {"Authorization": "Basic " + auth, "Accept": "application/json"}
+        headers = {"Accept": "application/json"}
+        if auth is not None:
+            headers["Authorization"] = "Basic " + auth
         if body is not None:
             headers["Content-Type"] = "application/json"
         # A socket inactivity timeout alone cannot stop a trickling response.
@@ -88,6 +101,8 @@ def _request(config, method, path, body=None, *, limit=16384, empty=False):
             if response.status != 204:
                 raise OpenCodeError("OpenCode submission not confirmed")
             return None
+        if response.status in (401, 403) and auth is None:
+            raise OpenCodeAuthRequired("OpenCode health requires authentication")
         if response.status != 200:
             raise OpenCodeError("OpenCode request rejected")
         raw = response.read(limit + 1)
@@ -120,6 +135,15 @@ def discover_version(url, password, username="opencode"):
     Version discovery never enables execution or changes the pinned version.
     """
     config = _connection(url, password, username, None)
+    return _discover_health(config)
+
+
+def discover_public_health(url):
+    """One explicit loopback GET, with no credential or execution permission."""
+    return _discover_health(_connection(url, None, None, None, public_health=True))
+
+
+def _discover_health(config):
     data = _request(config, "GET", "/global/health")
     version = data.get("version") if isinstance(data, dict) else None
     if (not isinstance(data, dict) or data.get("healthy") is not True

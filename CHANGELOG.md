@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Extend the source-only OpenCode kit with isolated Linux CLI version/help and explicit unauthenticated loopback health discovery; never fall back to unsandboxed CLI execution or relax execution authentication.
+
 - Experimental OpenCode diagnostic kit now supports Linux and Windows without additional dependencies.
 
 - Add a source-only Windows diagnostic kit for the existing corporate OpenCode; read-only health/version discovery, no runtime binaries, config changes or model calls.
