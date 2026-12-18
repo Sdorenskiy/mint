@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `f141e9f60dc4f09bd4312e5c8c9685022ff49ee8`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `125f7a2212bb60af58e3d4a1298b4afb9a6bce47`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -53,6 +53,8 @@ UI: app — маршрутизация; tab_* — пользовательски
 
 ## OpenCode (эксперимент)
 
+`tools/opencode_smoke.py` и `tools/opencode_smoke/` — отдельный тестовый запуск V1, без штатной установки и MCP. `.github/workflows/opencode-smoke-kit.yml` собирает Windows x64 артефакт с закреплёнными Python и OpenCode и прогоняет имитации; реальный шлюз проверяется только оператором в изолированной ВМ. `run_text(return_usage=True)` возвращает текст и заявленный расход.
+
 `mint/opencode_client.py` — опциональная проверка V1 health и точной версии; `tests/test_opencode_client.py`; [настройка](OPENCODE.md). Экспериментальное создание сессий, статус и отмена; экспериментальная асинхронная отправка и чтение сообщений за отдельным флагом; один запрос на сессию, корреляция завершённого текстового ответа; run_text — ожидание с таймаутом, отмена и удаление сессии; проверка шлюза, запрет инструментов и контроль заявленного расхода токенов; не для эксплуатации.
 
 ## Данные и ограничения
@@ -72,6 +74,7 @@ UI: app — маршрутизация; tab_* — пользовательски
 - .github/workflows/mcp-smoke.yml
 - .github/workflows/neo4j-local-install.yml
 - .github/workflows/neo4j-smoke.yml
+- .github/workflows/opencode-smoke-kit.yml
 - .github/workflows/optional-graph-lab.yml
 - .github/workflows/publish-release.yml
 - .github/workflows/tests.yml
