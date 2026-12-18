@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Wiki MCP caps oversized positive top_k requests at the operator limit, advertises the limit and reports requested/effective values. Return actionable structured tool errors without private tracebacks.
+
 - Add an optional local MCP Wiki server with manifest listing, existing hybrid search and verified original document reading. The agent chooses the tools; ordinary MINT remains independent.
 
 - Separate read-only analytical dialogue from explicit validated document-edit proposals. Reuse the gateway chat transport with bounded standard message history and unchanged project evidence. Add independent prompt editors, opt-in private gateway/response diagnostics and optional revision-bound conversation export/import; no automatic persistence or application of archived suggestions.
