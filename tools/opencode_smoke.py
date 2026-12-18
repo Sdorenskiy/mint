@@ -173,7 +173,33 @@ def inspect_cli(executable):
     return report
 
 
+def cli_pilot():
+    from dataclasses import asdict
+    from mint.opencode_cli import CliError, OpenCodeCliBackend, PILOT_PROMPT
+    # This flag is explicit consent to one public synthetic model request.
+    # No raw CLI output, session identifiers, credentials or prompts are reported.
+    print("One synthetic corporate OpenCode request; no permission auto-approval.")
+    try:
+        result = OpenCodeCliBackend(approved=True).run(PILOT_PROMPT)
+    except CliError as error:
+        print(json.dumps({"status": error.code, "remote_state_unknown": error.remote_state_unknown}))
+        return 1
+    except (OSError, KeyboardInterrupt):
+        print(json.dumps({"status": "LOCAL_PILOT_FAILED", "remote_state_unknown": True}))
+        return 1
+    answer_ok = result.text == "OK"
+    print(json.dumps({"status": "PASS" if answer_ok else "UNEXPECTED_ANSWER",
+                      "answer_ok": answer_ok, "usage": asdict(result.usage),
+                      "elapsed_ms": result.elapsed_ms, "model": "NOT_REPORTED",
+                      "tool_permissions": "NOT_VERIFIED"}))
+    return 0 if answer_ok else 1
+
+
 def main():
+    if "--cli-pilot" in sys.argv:
+        if sys.argv[1:] != ["--cli-pilot"]:
+            return 1
+        return cli_pilot()
     executable = shutil.which("opencode")
     report = {"schema": 3, "mode": "READ_ONLY_EXISTING_OPENCODE",
               "python": ".".join(map(str, sys.version_info[:3])),
@@ -186,11 +212,12 @@ def main():
         if sys.version_info < (3, 10):
             report["failure"] = "PYTHON_TOO_OLD"
             return 1
-        result = subprocess.run([sys.executable, "-B", str(ROOT / "tests/test_opencode_client.py")],
-                                cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                timeout=120)
-        if result.returncode:
-            return 1
+        for suite in ("test_opencode_client.py", "test_opencode_cli.py"):
+            result = subprocess.run([sys.executable, "-B", str(ROOT / "tests" / suite)],
+                                    cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    timeout=120)
+            if result.returncode:
+                return 1
         report["offline_tests"] = "PASS"
         if "--self-test" in sys.argv:
             return 0

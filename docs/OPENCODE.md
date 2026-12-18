@@ -1,6 +1,14 @@
-# OpenCode E6.2e (experimental)
+# OpenCode (experimental)
 
-V1 health and experimental session lifecycle are implemented. V2 is not supported. Experimental prompt transport is available only with a separate opt-in. No automatic launch. Operator must run a trusted V1 server bound to loopback with password authentication and set process environment:
+## Corporate CLI v2.2.7 — preferred experimental route
+
+The operator's installed CLI successfully returned JSON-lines step_start, text, step_finish with reason=stop and usage for a public OK prompt. Only that single-step contract is supported by the new optional `OpenCodeCliBackend` behind `AgentBackend`. The existing HTTP V1 path below is unchanged and is not a prerequisite. No shared installer, UI, MCP invocation, documents or arbitrary prompts yet.
+
+With the existing approved corporate installation and independently verified permissions/network policy, use the source-only smoke kit on Linux: `bash Проверка.sh --cli-pilot`. This explicitly opts in to one small real model request; the default diagnosis and CI remain offline. It runs `opencode --version` and requires v2.2.7, then `opencode run --format json --archived` with the fixed public synthetic prompt. The model and service selection remain corporate defaults, and no `--auto`, `--standalone`, `--file` or credential flags are supplied. A temporary empty working directory is not a sandbox for the background service; the prompt is not a permission barrier. The CLI may rely on its existing service and store an archived session. No session deletion or cancellation API is verified. A local timeout/cancellation kills the local process, not necessarily the background task; no automatic retries. Do not attach working documents, secrets or arbitrary prompts. The result reports token components separately (overlap unknown), elapsed time and OK status only; no model ID is present in the observed event stream. Tests use fictional IDs and local subprocesses, not corporate runtime.
+
+## Legacy HTTP V1 route (E6.2e)
+
+V1 HTTP health and experimental session lifecycle are implemented. V2 HTTP is not supported. Experimental prompt transport is available only with a separate opt-in. No automatic launch. Operator must run a trusted V1 server bound to loopback with password authentication and set process environment:
 
 - MINT_OPENCODE_ENABLED=1
 - MINT_OPENCODE_URL=http://127.0.0.1:4096
