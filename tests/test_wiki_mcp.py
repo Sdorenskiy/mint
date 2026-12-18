@@ -43,6 +43,42 @@ def file_state(path):
             for p in path.rglob("*") if p.is_file() and p.name != ".write.lock"}
 
 
+def test_tool_errors():
+    from types import ModuleType
+
+    class FixtureServer:
+        def __init__(self, name):
+            self.tools = {}
+
+        def tool(self):
+            def register(fn):
+                self.tools[fn.__name__] = fn
+                return fn
+            return register
+
+    sdk = ModuleType("mcp.server")
+    sdk.MCPServer = FixtureServer
+    with TemporaryDirectory() as tmp:
+        cfg, _ = setup_wiki(Path(tmp) / "kb")
+        access = wiki_mcp.WikiAccess(cfg, sources=["register.md"])
+        with patch.dict(sys.modules, {"mcp.server": sdk}):
+            server = wiki_mcp.create_wiki_server(access)
+        assert "capped at 4" in server.tools["search"].__doc__
+        for name, args, code in (
+                ("search", {"query": "", "top_k": 4}, "invalid_argument"),
+                ("search", {"query": "journal", "top_k": 0}, "invalid_argument"),
+                ("list_documents", {"offset": -1}, "invalid_argument"),
+                ("read_document", {"source": "../secret.md"}, "invalid_source"),
+                ("read_document", {"source": "other.md"}, "source_unavailable")):
+            result = server.tools[name](**args)
+            assert result["status"] == "error" and result["error"]["code"] == code
+            assert result["error"]["message"]
+        with patch.object(access, "search", side_effect=RuntimeError("PRIVATE_TOKEN")):
+            result = server.tools["search"]("journal")
+            assert result["error"]["code"] == "internal_error"
+            assert "PRIVATE_TOKEN" not in json.dumps(result)
+
+
 def test_converted_documents():
     from io import BytesIO
     from docx import Document
@@ -98,7 +134,8 @@ def test():
         rejected(lambda: access.read_document("register.md", limit=0))
         rejected(lambda: access.list_documents(offset=-1))
         rejected(lambda: access.search("x" * 2001))
-        rejected(lambda: access.search("journal", top_k=5))
+        for invalid in (0, -1, True, 1.5):
+            rejected(lambda: access.search("journal", top_k=invalid))
         rejected(lambda: wiki_mcp.WikiAccess(cfg, sources=["missing.md"]))
 
         hashes = {n: hashlib.sha256(docs[n].encode()).hexdigest() for n in access.allowed}
@@ -109,6 +146,20 @@ def test():
                 quiet=True)
             result = access.search("journal retention")
             assert result["items"] and result["diagnostics"]["dense"]
+            assert result["requested_top_k"] == result["effective_top_k"] == result["max_top_k"] == 4
+            assert not result["warnings"]
+            with patch.object(wiki_mcp, "search_parent_child", wraps=search.search_parent_child) as call:
+                capped = access.search("journal retention", top_k=10)
+                assert call.call_args.kwargs["k_neighbors"] == 4
+            assert capped["requested_top_k"] == 10 and capped["effective_top_k"] == 4
+            assert capped["warnings"][0]["code"] == "top_k_capped"
+            assert capped["items"] == result["items"]
+            more = wiki_mcp.WikiAccess(cfg, sources=["register.md", "long.md"], top_k=12)
+            with patch.object(wiki_mcp, "search_parent_child", wraps=search.search_parent_child) as call:
+                larger = more.search("journal retention", top_k=10)
+                assert call.call_args.kwargs["k_neighbors"] == 10
+            assert larger["effective_top_k"] == 10 and not larger["warnings"]
+            assert file_state(path) == before
             assert [r["parent_ids"] for r in result["items"]] == [r["ids"] for r in direct]
             assert [r["indexed_context"] for r in result["items"]] == [r["block"] for r in direct]
             assert all(r["source"] != "other.md" for r in result["items"])
@@ -159,5 +210,6 @@ def test():
 
 if __name__ == "__main__":
     test()
+    test_tool_errors()
     test_converted_documents()
     print("Wiki MCP scope, revisions, read-only search and pagination passed")

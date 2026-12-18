@@ -116,6 +116,8 @@ outside the authorised environment.
 | search | Existing search_parent_child pipeline (no multi-query LLM), ranked context, parent IDs, source hash and diagnostics. Default top-k 4; operator can set --top-k up to 12. |
 | read_document | Verified original Markdown or existing DOCX/PDF/TXT-to-Markdown conversion, including available tables. Up to 20,000 characters per page, next_offset continues until null. |
 
+A positive requested top_k above the operator limit is capped, not rejected; the response reports requested_top_k, effective_top_k, max_top_k and a top_k_capped warning. The tool description exposes the configured limit. Invalid arguments, unavailable originals, revision changes and internal failures return a logical status=error with error.code and a safe error.message (not a raw traceback). Check status before treating the response as evidence. Protocol/schema errors can still be reported by the host.
+
 The agent may choose direct reading for a small set or search and then read
 relevant originals. Search excerpts are not necessarily verbatim and absence
 from results is not evidence of absence. List metadata alone does not prove

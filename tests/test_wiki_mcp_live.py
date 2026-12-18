@@ -25,12 +25,14 @@ async def exercise(server):
     assert "other.md" not in await run("list_documents", {})
     assert "Green" in await run("read_document", {"source": "register.md"})
     assert "register.md" in await run("search", {"query": "Journal retention"})
-    try:
-        await run("read_document", {"source": "../other.md"})
-    except mcp_client.MCPClientError:
-        pass
-    else:
-        raise AssertionError("MCP must reject out-of-scope reads")
+    capped = await run("search", {"query": "Journal retention", "top_k": 10})
+    assert "register.md" in capped and "top_k_capped" in capped and "effective_top_k" in capped
+    for name, arguments, code in (
+            ("search", {"query": "Journal retention", "top_k": 0}, "invalid_argument"),
+            ("read_document", {"source": "../other.md"}, "invalid_source"),
+            ("list_documents", {"offset": -1}, "invalid_argument")):
+        result = await run(name, arguments)
+        assert code in result and "message" in result
 
 
 def main():
