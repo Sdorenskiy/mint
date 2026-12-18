@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Experimental OpenCode runs support deadlines, cancellation and session cleanup.
+
 - Wiki MCP caps oversized positive top_k requests at the operator limit, advertises the limit and reports requested/effective values. Return actionable structured tool errors without private tracebacks.
 
 - Add an optional local MCP Wiki server with manifest listing, existing hybrid search and verified original document reading. The agent chooses the tools; ordinary MINT remains independent.

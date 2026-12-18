@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mint.opencode_client import probe, OpenCodeError, Session
+from mint.opencode_client import probe, OpenCodeError, Session, run_text
 
 class ProbeTest(unittest.TestCase):
     def test_disabled(self):
@@ -144,7 +144,58 @@ class ExecutionTest(unittest.TestCase):
                 session.submit("test")
             with self.assertRaises(OpenCodeError):
                 session.result()
-            self.assertEqual(request.call_count, 5)
+            self.assertEqual(request.call_count, 4)
+
+
+class ManagedTest(unittest.TestCase):
+    def test_success_and_cleanup(self):
+        with patch("mint.opencode_client.Session") as factory, patch("mint.opencode_client.sleep"):
+            session = factory.return_value
+            session.result.side_effect = [None, "done"]
+            self.assertEqual(run_text("test"), "done")
+            session.submit.assert_called_once_with("test")
+            session.abort.assert_not_called()
+            session.close.assert_called_once()
+
+    def test_timeout_rejects_late_result(self):
+        with patch("mint.opencode_client.Session") as factory, patch("mint.opencode_client.monotonic") as clock:
+            clock.return_value = 0
+            session = factory.return_value
+            def late():
+                clock.return_value = 2
+                return "too late"
+            session.result.side_effect = late
+            with self.assertRaisesRegex(OpenCodeError, "deadline"):
+                run_text("test", timeout=1)
+            session.abort.assert_called_once()
+            session.close.assert_called_once()
+
+    def test_cancel_and_abort_failure(self):
+        from threading import Event
+        cancel = Event()
+        with patch("mint.opencode_client.Session") as factory:
+            session = factory.return_value
+            session.result.side_effect = cancel.set
+            session.abort.side_effect = OpenCodeError("abort failed")
+            with self.assertRaisesRegex(OpenCodeError, "abort failed") as err:
+                run_text("test", cancel=cancel)
+            self.assertIn("cancelled", str(err.exception.__context__))
+            session.close.assert_called_once()
+            factory.reset_mock()
+            with self.assertRaisesRegex(OpenCodeError, "cancelled"):
+                run_text("test", cancel=cancel)
+            factory.assert_not_called()
+
+    def test_delete_is_scoped_and_idempotent(self):
+        with patch("mint.opencode_client._configuration"), patch("mint.opencode_client._health"), \
+                patch("mint.opencode_client._request", side_effect=[{"id": "ses_owned"}, False, True]) as req:
+            session = Session()
+            with self.assertRaises(OpenCodeError):
+                session.close()
+            session.close()
+            session.close()
+            self.assertEqual(req.call_count, 3)
+            self.assertEqual(req.call_args.args[1:], ("DELETE", "/session/ses_owned"))
 
 if __name__ == "__main__":
     unittest.main()
