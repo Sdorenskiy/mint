@@ -91,9 +91,10 @@ class ExecutionTest(unittest.TestCase):
                 response.status = 204 if conn.return_value.request.call_args.args[1].endswith("/prompt_async") else 200
                 return response
             conn.return_value.getresponse.side_effect = getresponse
-            session.submit("test")
+            message_id = session.submit("test")
             import json
             body = json.loads(conn.return_value.request.call_args.kwargs["body"])
+            self.assertEqual(body["messageID"], message_id)
             self.assertEqual(body["tools"], {"*": False})
             self.assertEqual(body["model"]["providerID"], "gateway")
             response.read.side_effect = [b'[{"info":{"sessionID":"ses_test"},"parts":[]}]',
@@ -101,6 +102,49 @@ class ExecutionTest(unittest.TestCase):
             self.assertEqual(len(session.messages()), 1)
             with self.assertRaises(OpenCodeError):
                 session.messages()
+
+    def test_correlated_completion_and_duplicate(self):
+        env = {"MINT_OPENCODE_ENABLED": "1", "MINT_OPENCODE_VERSION": "1.2.3",
+               "OPENCODE_SERVER_PASSWORD": "test-secret", "MINT_OPENCODE_EXPERIMENTAL_EXECUTION": "1",
+               "MINT_OPENCODE_PROVIDER": "gateway", "MINT_OPENCODE_MODEL": "test"}
+        with patch.dict(os.environ, env, clear=True), patch("mint.opencode_client._request") as request:
+            health = {"healthy": True, "version": "1.2.3"}
+            request.side_effect = [health, {"id": "ses_test"}, health, None]
+            session = Session()
+            mid = session.submit("test")
+            request.side_effect = None
+            request.return_value = health
+            with self.assertRaises(OpenCodeError):
+                session.submit("again")
+            reply = {"info": {"sessionID": "ses_test", "role": "assistant",
+                              "parentID": mid, "finish": "stop", "time": {"completed": 1}},
+                     "parts": [{"type": "text", "text": "answer"}]}
+            with patch.object(session, "messages", return_value=[]), patch.object(session, "status", return_value="idle"):
+                self.assertIsNone(session.result())
+            with patch.object(session, "messages", return_value=[reply]), patch.object(session, "status", return_value="idle"):
+                self.assertEqual(session.result(), "answer")
+                reply["info"]["parentID"] = "msg_other"
+                self.assertIsNone(session.result())
+                reply["info"]["parentID"] = mid
+                reply["info"]["error"] = {"name": "failure"}
+                with self.assertRaises(OpenCodeError):
+                    session.result()
+
+    def test_ambiguous_submit_cannot_retry(self):
+        env = {"MINT_OPENCODE_ENABLED": "1", "MINT_OPENCODE_VERSION": "1.2.3",
+               "OPENCODE_SERVER_PASSWORD": "test-secret", "MINT_OPENCODE_EXPERIMENTAL_EXECUTION": "1",
+               "MINT_OPENCODE_PROVIDER": "gateway", "MINT_OPENCODE_MODEL": "test"}
+        with patch.dict(os.environ, env, clear=True), patch("mint.opencode_client._request") as request:
+            health = {"healthy": True, "version": "1.2.3"}
+            request.side_effect = [health, {"id": "ses_test"}, health, OpenCodeError("failed"), health]
+            session = Session()
+            with self.assertRaises(OpenCodeError):
+                session.submit("test")
+            with self.assertRaises(OpenCodeError):
+                session.submit("test")
+            with self.assertRaises(OpenCodeError):
+                session.result()
+            self.assertEqual(request.call_count, 5)
 
 if __name__ == "__main__":
     unittest.main()

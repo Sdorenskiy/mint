@@ -3,6 +3,8 @@ import json
 import os
 import re
 import base64
+import uuid
+import threading
 import http.client
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -83,6 +85,9 @@ class Session:
         if not isinstance(data, dict) or not isinstance(data.get("id"), str) or not re.fullmatch(r"ses_[A-Za-z0-9_-]{1,128}", data["id"]):
             raise OpenCodeError("Invalid OpenCode session response")
         self._id = data["id"]
+        self._submit_lock = threading.Lock()
+        self._message_id = None
+        self._accepted = False
 
     def status(self):
         """Return only the status of this session, not other users' data."""
@@ -116,10 +121,16 @@ class Session:
             raise OpenCodeError("Invalid or oversized OpenCode prompt")
         _health(self._config)
         # V1 request hint only. Server-side isolation remains mandatory.
-        body = {"model": model, "tools": {"*": False},
-                "parts": [{"type": "text", "text": prompt}]}
-        _request(self._config, "POST", "/session/" + self._id + "/prompt_async",
-                 body, empty=True)
+        with self._submit_lock:
+            if self._message_id is not None:
+                raise OpenCodeError("OpenCode session already submitted")
+            self._message_id = "msg_" + uuid.uuid4().hex
+            body = {"messageID": self._message_id, "model": model, "tools": {"*": False},
+                    "parts": [{"type": "text", "text": prompt}]}
+            _request(self._config, "POST", "/session/" + self._id + "/prompt_async",
+                     body, empty=True)
+            self._accepted = True
+            return self._message_id
 
     def messages(self):
         """Bounded raw message snapshot; no claims of completion or provenance."""
@@ -132,3 +143,35 @@ class Session:
                 or not isinstance(item.get("parts"), list) for item in data):
             raise OpenCodeError("Invalid OpenCode message response")
         return data
+
+    def result(self):
+        """Return correlated terminal text, or None while completion is unconfirmed.
+
+        Provisional V1 contract; deliberately reject tool-driven completion.
+        """
+        if not self._accepted:
+            raise OpenCodeError("OpenCode submission not confirmed")
+        data = self.messages()
+        if self.status() != "idle":
+            return None
+        replies = [item for item in data
+                   if item["info"].get("role") == "assistant"
+                   and item["info"].get("parentID") == self._message_id]
+        if any(item["info"].get("error") for item in replies):
+            raise OpenCodeError("OpenCode assistant failed")
+        if len(replies) != 1:
+            return None
+        reply = replies[0]
+        info = reply["info"]
+        completed = info.get("time", {})
+        if not isinstance(completed, dict) or type(completed.get("completed")) not in (int, float) or not completed["completed"] > 0:
+            return None
+        if info.get("finish") != "stop":
+            return None
+        parts = reply["parts"]
+        if any(not isinstance(part, dict) or part.get("type") == "tool" for part in parts):
+            raise OpenCodeError("Unexpected OpenCode tool or malformed part")
+        texts = [part.get("text") for part in parts if part.get("type") == "text"]
+        if not texts or any(not isinstance(value, str) for value in texts):
+            return None
+        return "\n".join(texts) if any(value.strip() for value in texts) else None
