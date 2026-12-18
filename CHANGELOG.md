@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Accept the observed corporate CLI version banner `opencode v2.2.7` without relaxing the exact version gate.
+
 - Add an optional corporate OpenCode v2.2.7 CLI backend for the fixed synthetic OK pilot, bounded JSON-lines parsing and local cancellation; do not enable private prompts, MCP or automatic startup/configuration.
 
 - Extend the source-only OpenCode kit with isolated Linux CLI version/help and explicit unauthenticated loopback health discovery; never fall back to unsandboxed CLI execution or relax execution authentication.

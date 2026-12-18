@@ -244,7 +244,8 @@ class OpenCodeCliBackend:
             version = []
             _run_process([executable, "--version"], cwd=cwd, deadline=deadline,
                          cancel=cancel, on_line=version.append)
-            if len(version) != 1 or version[0].strip() not in (CLI_VERSION.encode(), ("v" + CLI_VERSION).encode()):
+            accepted_versions = tuple(prefix + CLI_VERSION.encode() for prefix in (b"", b"v", b"opencode v"))
+            if len(version) != 1 or version[0].strip() not in accepted_versions:
                 raise CliError("CLI_VERSION_UNSUPPORTED")
             events = _TextEvents()
             _run_process([executable, "run", "--format", "json", "--archived", PILOT_PROMPT],

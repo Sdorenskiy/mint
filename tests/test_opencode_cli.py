@@ -75,7 +75,7 @@ class AdapterTest(unittest.TestCase):
     def test_exact_command_default_model_no_auto_no_server(self):
         def fake(argv, **kwargs):
             if argv[-1] == "--version":
-                kwargs["on_line"](b"v2.2.7")
+                kwargs["on_line"](b"opencode v2.2.7")
             else:
                 for line in sample():
                     kwargs["on_line"](line)
@@ -89,6 +89,28 @@ class AdapterTest(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][1:],
                              ["run", "--format", "json", "--archived", cli.PILOT_PROMPT])
             self.assertTrue(run.call_args.kwargs["live"])
+
+    def test_version_formats(self):
+        for lines, accepted in (
+            ([b"2.2.7"], True), ([b"v2.2.7"], True),
+            ([b"opencode v2.2.7"], True), ([b"opencode v2.2.8"], False),
+            ([b"opencode v2.2."], False), ([b"opencode v2.2.7-extra"], False),
+            ([b"banner", b"opencode v2.2.7"], False),
+        ):
+            with self.subTest(lines=lines):
+                def fake(argv, **kw):
+                    for line in lines if argv[-1] == "--version" else sample():
+                        kw["on_line"](line)
+                with patch.object(cli.shutil, "which", return_value="opencode.exe"), \
+                        patch.object(cli, "_run_process", side_effect=fake) as run:
+                    backend = cli.OpenCodeCliBackend(approved=True)
+                    if accepted:
+                        self.assertEqual(backend.run(cli.PILOT_PROMPT).text, "OK")
+                        self.assertEqual(run.call_count, 2)
+                    else:
+                        with self.assertRaisesRegex(cli.CliError, "CLI_VERSION_UNSUPPORTED"):
+                            backend.run(cli.PILOT_PROMPT)
+                        run.assert_called_once()
 
     def test_version_gate_and_no_retry(self):
         with patch.object(cli.shutil, "which", return_value="opencode.exe"), \
