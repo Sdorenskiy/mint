@@ -1,4 +1,4 @@
-"""Optional OpenCode V1 transport and session lifecycle. No model calls."""
+"""Optional OpenCode V1 transport and session lifecycle. Experimental prompt transport."""
 import json
 import os
 import re
@@ -38,7 +38,7 @@ def _configuration():
     return url.hostname, port, expected, auth
 
 
-def _request(config, method, path, body=None):
+def _request(config, method, path, body=None, *, limit=16384, empty=False):
     host, port, _, auth = config
     conn = http.client.HTTPConnection(host, port, timeout=5)
     try:
@@ -47,11 +47,13 @@ def _request(config, method, path, body=None):
             headers["Content-Type"] = "application/json"
         conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
         response = conn.getresponse()
+        if empty and response.status == 204:
+            return None
         if response.status != 200:
             raise OpenCodeError("OpenCode request rejected")
-        raw = response.read(16385)
-        if len(raw) > 16384:
-            raise OpenCodeError("OpenCode health response too large")
+        raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise OpenCodeError("OpenCode response too large")
         return json.loads(raw)
     except (OSError, http.client.HTTPException, UnicodeError, json.JSONDecodeError, RecursionError):
         raise OpenCodeError("OpenCode request failed") from None
@@ -95,3 +97,38 @@ class Session:
     def abort(self):
         if _request(self._config, "POST", "/session/" + self._id + "/abort") is not True:
             raise OpenCodeError("OpenCode session abort not confirmed")
+
+
+    def _execution_policy(self):
+        # Operator attestation is NOT a sandbox or a verified permission policy.
+        if os.environ.get("MINT_OPENCODE_EXPERIMENTAL_EXECUTION") != "1":
+            raise OpenCodeError("Experimental OpenCode execution disabled")
+        provider = os.environ.get("MINT_OPENCODE_PROVIDER", "")
+        model = os.environ.get("MINT_OPENCODE_MODEL", "")
+        if any(not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", v) for v in (provider, model)):
+            raise OpenCodeError("Explicit OpenCode provider and model required")
+        return {"providerID": provider, "modelID": model}
+
+    def submit(self, prompt):
+        """Submit once; never automatically retry an ambiguous POST failure."""
+        model = self._execution_policy()
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 24000:
+            raise OpenCodeError("Invalid or oversized OpenCode prompt")
+        _health(self._config)
+        # V1 request hint only. Server-side isolation remains mandatory.
+        body = {"model": model, "tools": {"*": False},
+                "parts": [{"type": "text", "text": prompt}]}
+        _request(self._config, "POST", "/session/" + self._id + "/prompt_async",
+                 body, empty=True)
+
+    def messages(self):
+        """Bounded raw message snapshot; no claims of completion or provenance."""
+        self._execution_policy()
+        data = _request(self._config, "GET", "/session/" + self._id + "/message?limit=20",
+                        limit=1024 * 1024)
+        if not isinstance(data, list) or len(data) > 20 or any(
+                not isinstance(item, dict) or not isinstance(item.get("info"), dict)
+                or item["info"].get("sessionID") != self._id
+                or not isinstance(item.get("parts"), list) for item in data):
+            raise OpenCodeError("Invalid OpenCode message response")
+        return data
