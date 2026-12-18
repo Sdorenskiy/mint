@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `9ab2b04a3755068e7f7e55034b23a9a4ee0554bc`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `82088dd56b28e174bb7e9897f0ad490c0db70d5e`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -50,6 +50,10 @@ static/                # статические ресурсы
 - **Граф и MCP:** `graph_catalog`, `graph_experiments`, `graph_records`, `graph_retrieval`, `graph_view`, `mcp_client`, `mcp_operator`, `neo4j_graph_store`, `project_graph`, `project_graph_store`, `wiki_mcp`. Назначения в том же порядке: Каталог; эксперименты; записи; поиск; представление; клиент MCP; оператор MCP; Neo4j; проектный граф; хранилище графа; Вики MCP.
 
 UI: app — маршрутизация; tab_* — пользовательские сценарии; draft_*_ui — интерфейс одноимённого ядра; draft_wizard_state — переходы и сброс; draft_review_view — области согласования; document_edit_chat — правки старого Word; graph_*_ui, project_graph_ui, mcp_operator_ui — граф и MCP; common, theme — общие элементы и оформление; sidebar — база и настройки; audit_review — разбор аудита; cards_page — карточки; feedback — обратная связь; prompts_page — промпты; quality — диагностика.
+
+## OpenCode (эксперимент)
+
+`mint/opencode_client.py` — опциональная проверка V1 health и точной версии; `tests/test_opencode_client.py`; [настройка](OPENCODE.md). Сессий и вызовов модели нет.
 
 ## Данные и ограничения
 
@@ -140,6 +144,7 @@ UI: app — маршрутизация; tab_* — пользовательски
 - mint/mcp_client.py
 - mint/mcp_operator.py
 - mint/neo4j_graph_store.py
+- mint/opencode_client.py
 - mint/parallel.py
 - mint/parsing.py
 - mint/passages.py
