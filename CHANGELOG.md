@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Check OpenCode gateway settings and reported usage for isolated text-only experiments.
+
 - Experimental OpenCode runs support deadlines, cancellation and session cleanup.
 
 - Wiki MCP caps oversized positive top_k requests at the operator limit, advertises the limit and reports requested/effective values. Return actionable structured tool errors without private tracebacks.

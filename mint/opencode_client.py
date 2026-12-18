@@ -3,11 +3,11 @@ import json
 import os
 import re
 import base64
-import uuid
+import secrets
 import threading
 import socket
 from contextvars import ContextVar
-from time import monotonic, sleep
+from time import monotonic, sleep, time_ns
 import http.client
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -108,6 +108,59 @@ def probe():
     return _health(_configuration())
 
 
+def _message_id():
+    # V1 compares user and assistant IDs lexically. Reserve counter zero
+    # before the server's first generated ID in the same millisecond.
+    stamp = ((time_ns() // 1_000_000) << 12) & ((1 << 48) - 1)
+    return f"msg_{stamp:012x}" + secrets.token_hex(7)
+
+
+def _check_gateway(config, model):
+    expected = os.environ.get("MINT_OPENCODE_GATEWAY_URL", "")
+    try:
+        url = urlsplit(expected)
+        if (not url.hostname or url.scheme != "https" or url.username is not None
+                or url.query or url.fragment or url.port == 0 or "\\" in expected
+                or any(ch.isspace() for ch in expected)):
+            raise ValueError()
+    except ValueError:
+        raise OpenCodeError("Invalid OpenCode gateway URL") from None
+    # Config may contain credentials. Do not log it or propagate server data.
+    cfg = _request(config, "GET", "/config", limit=1024 * 1024)
+    provider = model["providerID"]
+    selected = provider + "/" + model["modelID"]
+    if (not isinstance(cfg, dict) or cfg.get("enabled_providers") != [provider]
+            or cfg.get("model") != selected or cfg.get("small_model") != selected
+            or cfg.get("mcp") or cfg.get("plugin")
+            or cfg.get("permission") != {"*": "deny"}):
+        raise OpenCodeError("OpenCode isolation policy mismatch")
+    providers = cfg.get("provider")
+    entry = providers.get(provider) if isinstance(providers, dict) else None
+    if (not isinstance(entry, dict) or entry.get("npm") != "@ai-sdk/openai-compatible"
+            or not isinstance(entry.get("options"), dict)
+            or entry["options"].get("baseURL") != expected
+            or not isinstance(entry.get("models"), dict)):
+        raise OpenCodeError("OpenCode gateway mismatch")
+    definition = entry["models"].get(model["modelID"])
+    if (not isinstance(definition, dict) or "provider" in definition
+            or definition.get("id", model["modelID"]) != model["modelID"]
+            or not isinstance(definition.get("options", {}), dict)
+            or "baseURL" in definition.get("options", {})):
+        raise OpenCodeError("OpenCode model mismatch")
+
+
+def _usage(info):
+    tokens = info.get("tokens")
+    if not isinstance(tokens, dict) or not isinstance(tokens.get("cache"), dict):
+        raise OpenCodeError("Missing OpenCode usage")
+    values = [tokens.get(k) for k in ("input", "output", "reasoning")]
+    values.extend(tokens["cache"].get(k) for k in ("read", "write"))
+    total = tokens.get("total", 0)
+    if any(type(n) is not int or n < 0 for n in [*values, total]):
+        raise OpenCodeError("Invalid OpenCode usage")
+    return max(total, sum(values))
+
+
 class Session:
     """Handle for a session created by this client; never accept arbitrary IDs."""
 
@@ -122,6 +175,7 @@ class Session:
         self._message_id = None
         self._accepted = False
         self._closed = False
+        self.tokens_used = 0
 
     def status(self):
         """Return only the status of this session, not other users' data."""
@@ -140,7 +194,8 @@ class Session:
 
     def _execution_policy(self):
         # Operator attestation is NOT a sandbox or a verified permission policy.
-        if os.environ.get("MINT_OPENCODE_EXPERIMENTAL_EXECUTION") != "1":
+        if (_configuration() != self._config or
+                os.environ.get("MINT_OPENCODE_EXPERIMENTAL_EXECUTION") != "1"):
             raise OpenCodeError("Experimental OpenCode execution disabled")
         provider = os.environ.get("MINT_OPENCODE_PROVIDER", "")
         model = os.environ.get("MINT_OPENCODE_MODEL", "")
@@ -148,7 +203,7 @@ class Session:
             raise OpenCodeError("Explicit OpenCode provider and model required")
         return {"providerID": provider, "modelID": model}
 
-    def submit(self, prompt):
+    def submit(self, prompt, *, cancel=None):
         """Submit once; never automatically retry an ambiguous POST failure."""
         model = self._execution_policy()
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 24000:
@@ -157,7 +212,15 @@ class Session:
             if self._closed or self._message_id is not None:
                 raise OpenCodeError("OpenCode session already submitted")
             _health(self._config)
-            self._message_id = "msg_" + uuid.uuid4().hex
+            raw = os.environ.get("MINT_OPENCODE_TOKEN_BUDGET", "")
+            if not re.fullmatch(r"[1-9][0-9]{0,6}", raw):
+                raise OpenCodeError("Explicit OpenCode token budget required")
+            self._budget = int(raw)
+            _check_gateway(self._config, model)
+            if cancel is not None and cancel.is_set():
+                raise OpenCodeError("OpenCode cancelled")
+            self._model = model
+            self._message_id = _message_id()
             body = {"messageID": self._message_id, "model": model, "tools": {"*": False},
                     "parts": [{"type": "text", "text": prompt}]}
             _request(self._config, "POST", "/session/" + self._id + "/prompt_async",
@@ -185,29 +248,41 @@ class Session:
         if self._closed or not self._accepted:
             raise OpenCodeError("OpenCode submission not confirmed")
         data = self.messages()
-        if self.status() != "idle":
-            return None
         replies = [item for item in data
                    if item["info"].get("role") == "assistant"
                    and item["info"].get("parentID") == self._message_id]
-        if any(item["info"].get("error") for item in replies):
-            raise OpenCodeError("OpenCode assistant failed")
-        if len(replies) != 1:
+        if len(data) >= 20 or len(replies) > 1:
+            raise OpenCodeError("Unexpected OpenCode message count")
+        if any(item["info"].get("role") == "assistant" and
+               item["info"].get("parentID") != self._message_id for item in data):
+            raise OpenCodeError("Unexpected OpenCode assistant message")
+        if not replies:
             return None
         reply = replies[0]
         info = reply["info"]
-        completed = info.get("time", {})
-        if not isinstance(completed, dict) or type(completed.get("completed")) not in (int, float) or not completed["completed"] > 0:
-            return None
-        if info.get("finish") != "stop":
-            return None
+        if info.get("error") is not None:
+            raise OpenCodeError("OpenCode assistant failed")
+        if any(info.get(key) != value for key, value in self._model.items()):
+            raise OpenCodeError("Unexpected OpenCode model")
         parts = reply["parts"]
-        if any(not isinstance(part, dict) or part.get("type") == "tool" for part in parts):
+        allowed = ("text", "reasoning", "step-start", "step-finish")
+        if any(not isinstance(part, dict) or part.get("type") not in allowed for part in parts):
             raise OpenCodeError("Unexpected OpenCode tool or malformed part")
-        texts = [part.get("text") for part in parts if part.get("type") == "text"]
-        if not texts or any(not isinstance(value, str) for value in texts):
+        self.tokens_used = max(self.tokens_used, _usage(info))
+        if self.tokens_used > self._budget:
+            raise OpenCodeError("OpenCode token budget exceeded")
+        timing = info.get("time")
+        if not isinstance(timing, dict) or timing.get("completed") is None:
             return None
-        return "\n".join(texts) if any(value.strip() for value in texts) else None
+        if (type(timing["completed"]) is not int or timing["completed"] <= 0
+                or info.get("finish") != "stop" or not self.tokens_used):
+            raise OpenCodeError("Invalid OpenCode completion")
+        if self.status() != "idle":
+            return None
+        texts = [part.get("text") for part in parts if part.get("type") == "text"]
+        if not texts or any(not isinstance(value, str) for value in texts) or not any(v.strip() for v in texts):
+            raise OpenCodeError("Empty OpenCode reply")
+        return "\n".join(texts)
 
     def close(self):
         """Delete only this client's session. Allow retry after failed cleanup."""
@@ -238,7 +313,7 @@ def run_text(prompt, *, timeout=120, cancel=None):
         check()
         session = Session()
         check()
-        session.submit(prompt)
+        session.submit(prompt, cancel=cancel)
         while True:
             check()
             answer = session.result()
