@@ -1,6 +1,6 @@
 # OpenCode E6.2a (experimental)
 
-V1 health and experimental session lifecycle are implemented. V2 is not supported. No agent prompt, model request or automatic launch. Operator must run a trusted V1 server bound to loopback with password authentication and set process environment:
+V1 health and experimental session lifecycle are implemented. V2 is not supported. Experimental prompt transport is available only with a separate opt-in. No automatic launch. Operator must run a trusted V1 server bound to loopback with password authentication and set process environment:
 
 - MINT_OPENCODE_ENABLED=1
 - MINT_OPENCODE_URL=http://127.0.0.1:4096
@@ -12,4 +12,8 @@ Run from MINT root: `python -c "from mint.opencode_client import probe; print(pr
 
 Do not expose the server to other users or networks. No credentials in Git. The health probe does not establish model/MCP compatibility or validate agent permissions. Live validation with the actual installed version is required before enabling agent execution. Tests use mocked HTTP only.
 
-E6.2b lifecycle: `Session()` checks health and creates a session; `status()` returns idle/busy/retry; `abort()` requests cancellation. These routes are provisional V1 contracts tested with mocks, not a verified live server. Use a dedicated trusted server; status reads the server-wide status response but returns only the created session status. No prompt submission or UI integration.
+E6.2b lifecycle: `Session()` checks health and creates a session; `status()` returns idle/busy/retry; `abort()` requests cancellation. These routes are provisional V1 contracts tested with mocks, not a verified live server. Use a dedicated trusted server; status reads the server-wide status response but returns only the created session status. No UI integration.
+
+## Experimental transport (not approved for production)
+
+Only in an isolated test server with synthetic data, no external network access, no sensitive files or credentials except the test gateway, and independently enforced server permissions, set MINT_OPENCODE_EXPERIMENTAL_EXECUTION=1, MINT_OPENCODE_PROVIDER and MINT_OPENCODE_MODEL. Session.submit(text) uses provisional V1 prompt_async; Session.messages() returns a bounded raw snapshot. A wildcard tools=false request is a hint, NOT a security boundary; no MCP allowlist is implemented yet. Do not enable in the bank environment until live version-specific permissions and isolation tests pass. No automatic retry, completion detection, total execution deadline, or token budget yet. HTTP timeout remains 5 seconds per socket operation; use status/abort separately. Mock tests do not establish live API compatibility.
