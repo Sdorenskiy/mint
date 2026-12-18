@@ -1,0 +1,21 @@
+{
+  "model": "gateway/test",
+  "provider": {
+    "gateway": {
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "baseURL": "https://example.invalid/v1",
+        "apiKey": "{env:TEST_GATEWAY_KEY}"
+      },
+      "models": {
+        "test": {
+          "name": "Test",
+          "limit": {
+            "context": 32768,
+            "output": 1024
+          }
+        }
+      }
+    }
+  }
+}
