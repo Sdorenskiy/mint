@@ -24,7 +24,7 @@ try:
 except ImportError:
     fcntl = None
 
-from .bm25 import load_bm25_index, save_bm25_index
+from .bm25 import build_bm25_index, load_bm25_index, save_bm25_index
 from .cache import _file_sig, _process_cache
 from .i18n import tr
 from .glossary import AUTO_GLOSSARY_FILE, Glossary, build_auto_glossary, load_manual_glossary
@@ -228,7 +228,7 @@ def load_kb_metadata(cfg):
     return meta
 
 
-def load_bm25_for(cfg, parent_store):
+def load_bm25_for(cfg, parent_store, *, read_only=False):
     """BM25-индекс, согласованный с текущим parent_store; при расхождении или старом формате — пересборка."""
     path = kb_file(cfg, KB_BM25)
     cache = _process_cache()["bm25"]
@@ -240,6 +240,8 @@ def load_bm25_for(cfg, parent_store):
         engine, ids = load_bm25_index(path)
         cache[str(path)] = (sig, (engine, ids))
     if engine is None or set(ids) != set(parent_store):
+        if read_only:
+            return build_bm25_index(parent_store) if parent_store else (None, None)
         with kb_write_lock(cfg):
             save_bm25_index(parent_store, path)
         engine, ids = load_bm25_index(path)
@@ -658,12 +660,15 @@ def rebuild_auto_glossary(parent_store, cfg):
     return len(data)
 
 
-def load_glossary(cfg) -> Glossary:
+def load_glossary(cfg, *, read_only=False) -> Glossary:
     """Глоссарий: найденное в документах + свой glossary.json (свои записи важнее)."""
     manual_path = cfg.glossary_file
     auto_path = kb_file(cfg, AUTO_GLOSSARY_FILE)
     parents_path = kb_file(cfg, KB_PARENTS)
     if cfg.glossary_auto and not auto_path.exists() and parents_path.exists():
+        if read_only:
+            data = build_auto_glossary(_read_parent_store(cfg))
+            return Glossary(load_manual_glossary(manual_path), {a: v["full"] for a, v in data.items()})
         try:  # база создана до v18 — собираем сокращения один раз
             rebuild_auto_glossary(_read_parent_store(cfg), cfg)
         except Exception as e:

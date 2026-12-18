@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Add an optional local MCP Wiki server with manifest listing, existing hybrid search and verified original document reading. The agent chooses the tools; ordinary MINT remains independent.
+
 - Separate read-only analytical dialogue from explicit validated document-edit proposals. Reuse the gateway chat transport with bounded standard message history and unchanged project evidence. Add independent prompt editors, opt-in private gateway/response diagnostics and optional revision-bound conversation export/import; no automatic persistence or application of archived suggestions.
 
 - Add opt-in wiki reference retrieval to direct A2.3 generation using the existing bounded, revision-verified search. Keep both baseline prompts and complete project sources intact; send explicit reference rules separately. Show search diagnostics and block stale/empty references or over-budget input without silent fallback.

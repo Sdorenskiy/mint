@@ -12,6 +12,7 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 SUITES = [
+    ("MINT: сервер MCP для Вики", ["test_wiki_mcp.py"]),
     ("MINT: прямой эксперимент A2/A3", ["test_draft_direct_experiment.py"]),
     ("MINT: шаги подготовки документа", ["test_document_steps.py"]),
     ("MINT: лаборатория графов A/B/C/D", ["test_graph_experiments.py"]),
