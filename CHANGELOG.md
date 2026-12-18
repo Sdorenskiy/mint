@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-- Accept correlated reasoning parts in the synthetic OpenCode CLI pilot without using reasoning as an answer; distinguish rejected JSON events and report only bounded, allowlisted event metadata.
+- Separate the OpenCode OK pilot from its CLI transport; remove hard output, line, event, step and default time limits. Retain cancellation, explicit errors, and a bounded sanitized diagnostic report that does not interrupt the agent.
 
 - Remove mandatory CLI version preflight; validate the synthetic JSON event contract instead.
 
