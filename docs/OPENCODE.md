@@ -49,3 +49,7 @@ python -c "from mint.opencode_client import run_text; print(run_text('Reply with
 Expect MINT_OK, one submitted prompt and no remaining test session. Confirm destination, usage and absence of tool calls independently in the isolated environment. Stop on mismatch. The API contract is provisional.
 
 One prompt per Session handle, including ambiguous POST failures. submit returns a provisional V1 messageID. result() returns text only for a correlated single completed assistant reply with finish=stop and idle status; otherwise None or a safe error. This is a text-only experiment, not agent/tool completion. The messageID and completion fields require live contract validation.
+
+## Portable test kit (E6.2f)
+
+The experimental Windows x64 kit is built by the OpenCode experimental Windows smoke kit workflow. It is not a MINT release or production installer. Use the artifact only on an isolated disposable test VM, with gateway-only egress and an independently enforced quota. Place a test opencode.json beside the BAT, run it, confirm the independently verified endpoint and isolation, and share only the generated diagnostic.json after checking it. See tools/opencode_smoke/README.txt. Offline checks are simulated; live cancellation, network isolation and hard quotas are not established by the kit. No MCP or production data.
