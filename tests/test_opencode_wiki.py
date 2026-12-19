@@ -182,6 +182,48 @@ class WikiTests(unittest.TestCase):
             self.assertFalse(result[0].revision)
             self.assertNotIn("PRIVATE", repr(result))
 
+    def test_settlement_and_projected_results(self):
+        from mint.agent_diagnostics import summarize
+
+        def replay(data, names, truncated=False):
+            rows = [{"tool": name, "status": "completed"} for name in names]
+            meta = {"toolCalls": rows, "truncated": truncated}
+            obs = trace.observe_tools({"tool": "execute", "state": {"status": "completed",
+                "metadata": {"metadata": meta}, "output": json.dumps(data)}}, ())
+            self.assertNotIn("PRIVATE", repr(obs))
+            return summarize((1, 1, 0), obs)
+
+        doc = {"kb_revision": "a"*64, "source": "sample.md", "source_sha256": "b"*64,
+               "offset": 0, "next_offset": None, "total_chars": 7, "text": "PRIVATE",
+               "representation": "original_markdown"}
+        success = {"status": "fulfilled", "value": doc}
+        rejected = {"status": "rejected", "reason": doc}
+        failure = {"status": "fulfilled", "value": {"status": "error"}}
+        names = ["wiki.read_document"] * 3
+        for data in ({"first": success, "other": rejected, "last": failure},
+                     [dict(success, i=0), rejected, failure]):
+            result = replay(data, names)
+            self.assertEqual((result.complete_documents, result.rejected, result.observed_errors),
+                             (1, 1, 1))
+        for bad in ({"value": doc}, dict(success, input=doc), {"input": success},
+                    {"status": "rejected", "value": doc}):
+            self.assertEqual(replay(bad, names[:1]).complete_documents, 0)
+        projected = replay([{"source": "sample.md", "text": "PRIVATE"}], names[:1])
+        self.assertEqual((projected.projected_reads, projected.complete_documents), (1, 0))
+        result = replay([{"status": "ok", "results": []}],
+                        ["mint.search", "expert-system.review"], True)
+        self.assertEqual(result.server_calls, (("expert-system", 1, 0), ("mint", 1, 0)))
+        self.assertEqual((result.empty_searches, result.unverified_search_batches,
+                          result.truncated_outputs), (0, 1, 1))
+        search = {"kb_revision": "a"*64, "status": "no_matches", "items": [],
+                  "diagnostics": {}, "requested_top_k": 4, "effective_top_k": 4, "max_top_k": 4}
+        result = replay(search, ["mint.search"])
+        self.assertEqual((result.empty_searches, result.unverified_search_batches), (1, 0))
+        direct = trace.observe_tools({"tool": "mint.search", "state": {
+            "status": "completed", "output": json.dumps(search)}}, ())
+        self.assertEqual(summarize((1, 1, 0), direct).empty_searches, 1)
+        self.assertEqual(replay(dict(search, status="partial"), ["mint.search"]).empty_searches, 0)
+
     def test_corporate_return_map_observes_calls_and_results_separately(self):
         from mint.agent_diagnostics import summarize
         candidate = trace.WikiCandidate("wiki", "/fixture", "/config", True, "a" * 64)

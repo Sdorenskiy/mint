@@ -93,6 +93,15 @@ def _safe_error_code(value):
                             "internal_error") else ""
 
 
+def settled_result(item):
+    """Only the two observed settlement shapes, optionally carrying an index."""
+    if not isinstance(item, dict) or ("i" in item and type(item["i"]) is not int):
+        return False
+    keys = item.keys() - {"i"}
+    return ((item.get("status") == "fulfilled" and keys == {"status", "value"})
+            or (item.get("status") == "rejected" and keys == {"status", "reason"}))
+
+
 def result_payloads(value):
     """Only structured output/known result envelopes, never tool input or prose.
 
@@ -119,6 +128,14 @@ def result_payloads(value):
         elif isinstance(item, list):
             stack.extend(reversed(item))
         elif isinstance(item, dict):
+            if settled_result(item):
+                if item["status"] == "fulfilled":
+                    stack.append(item["value"])
+                else:
+                    yield {"status": "rejected"}  # never inspect the reason
+                continue
+            if item.get("status") in ("fulfilled", "rejected"):
+                continue
             if _result_error(item):
                 yield item
                 continue

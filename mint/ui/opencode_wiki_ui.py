@@ -39,7 +39,8 @@ def _show_observations(snapshot):
         if len(revisions) > 1:
             st.warning(tr("В ответах инструментов обнаружены разные снимки Вики."))
         for item in snapshot.observations:
-            if item.evidence in ("execute_call", "execute_metadata_incomplete"):
+            if item.evidence in ("execute_call", "execute_metadata_incomplete", "execute_truncated",
+                                 "execute_projected_read", "execute_unverified_search", "execute_rejected"):
                 continue  # Summarized separately from the returned evidence above.
             st.text((item.tool or tr("Имя инструмента не сообщено")) + " · " +
                     (item.state or tr("Статус не сообщён")))
@@ -137,6 +138,24 @@ def _show(job, snapshot):
                       count=summary.incomplete_results))
     if unresolved or summary.incomplete_results or summary.incomplete_metadata:
         st.caption(tr("Отсутствие обнаруженных ошибок не подтверждает успешность всех вызовов. Неполные результаты не используются для сверки источников."))
+    for server, count, failures in summary.server_calls:
+        st.text(tr("По префиксу {server}: вызовов {count}, статусов error {errors}.",
+                   server=server, count=count, errors=failures))
+    if summary.truncated_outputs:
+        st.warning(tr("OpenCode сообщил об усечении вывода execute: {count}.",
+                      count=summary.truncated_outputs))
+    if summary.rejected:
+        st.warning(tr("Отклонённых операций (rejected): {count}. Причина не проверена.",
+                      count=summary.rejected))
+    if summary.projected_reads:
+        st.caption(tr("Текстов без данных для проверки полноты: {count}. Они не входят в число полных документов.",
+                      count=summary.projected_reads))
+    if summary.empty_searches:
+        st.caption(tr("Результатов поиска со статусом no_matches и пустым items: {count}.",
+                      count=summary.empty_searches))
+    if summary.unverified_search_batches:
+        st.warning(tr("Групп поиска без распознанного ответа MCP: {count}. Вывод мог быть преобразован. Пустая выдача не подтверждена.",
+                      count=summary.unverified_search_batches))
     if summary.reported_calls:
         st.caption(tr("Вложенные обращения по метаданным OpenCode: {count}; статусы error: {errors}.",
                       count=sum(n for _, n in summary.reported_calls), errors=summary.reported_failures))

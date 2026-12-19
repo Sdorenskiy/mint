@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from .agent_diagnostics import WikiSource, ToolObservation
 from .mcp_diagnostics import (_digest, _sources, _execute_operation,
-                              result_payloads, result_quality, _result_error, _safe_error_code, _STATUSES, local_revision)
+                              settled_result, result_payloads, result_quality, _result_error, _safe_error_code, _STATUSES, local_revision)
 import re
 
 _OPERATIONS = ("list_documents", "read_document", "search")
@@ -134,6 +134,7 @@ def observe_tool(part, candidates):
     servers = _named_servers(tool, op, candidates)
     revision, result_status, sources = "", "", ()
     confidence, full = None, False
+    empty_search = False
     if op and status == "completed":
         try:
             payloads = list(result_payloads(state.get("output")))
@@ -154,13 +155,16 @@ def observe_tool(part, candidates):
                     sources = tuple(dict.fromkeys(source for p in relevant for source in _sources(p, op)))
                     if len(relevant) == 1:
                         confidence, full = result_quality(relevant[0], op)
+                        empty_search = (op == "search" and result_status == "no_matches"
+                                        and _execute_operation(relevant[0]) == "search"
+                                        and relevant[0]["items"] == [])
             elif not revisions and any(p.get("status") == "error" for p in payloads):
                 result_status = "error"
         except (TypeError, ValueError, RecursionError):
             pass
     matches = tuple(dict.fromkeys(c.path for c in candidates if revision and c.revision == revision))
     return ToolObservation(tool, status, op, servers, revision, result_status, sources, matches,
-                           low_conf=confidence, full_document=full)
+                           low_conf=confidence, full_document=full, empty_search=empty_search)
 
 
 def _reported_calls(state, candidates):
@@ -195,13 +199,20 @@ def _execute_payloads(output, named_map):
             obj = json.loads(output) if isinstance(output, str) else output
         except (ValueError, RecursionError):
             obj = None
+        if settled_result(obj):
+            yield from result_payloads(obj)
+            return
+        if isinstance(obj, dict) and obj.get("status") in ("fulfilled", "rejected"):
+            return  # malformed settlement, never inspect its other fields
         if isinstance(obj, dict) and not _result_error(obj) and "kb_revision" not in obj:
             # Existing standard envelopes still work. In the corporate format
             # each top-level member represents one returned value.
             for key, value in obj.items():
-                if key in ("input", "metadata", "rawInput", "providerCall", "providerResult"):
+                if key in ("value", "reason", "input", "metadata", "rawInput", "providerCall", "providerResult"):
                     continue
-                if key in ("structuredContent", "structured_content", "content", "result",
+                if settled_result(value):
+                    yield from result_payloads(value)
+                elif key in ("structuredContent", "structured_content", "content", "result",
                            "results", "output", "data"):
                     yield from result_payloads(value)
                 elif isinstance(value, dict) and (_result_error(value) or _execute_operation(value)):
@@ -255,6 +266,9 @@ def observe_tools(part, candidates):
     payloads, incomplete_results = console if console is not None else (
         _execute_payloads(output, has_meta), 0)
     for payload in payloads:
+        if payload.get("status") == "rejected":
+            found.append(replace(base, evidence="execute_rejected"))
+            continue
         if _result_error(payload):
             found.append(replace(base, evidence="execute_error", result_status="error",
                                  error_code=_safe_error_code(payload)))
@@ -270,11 +284,32 @@ def observe_tools(part, candidates):
         found.append(ToolObservation(base.tool, base.state, op, (), revision, reported_status,
                                      _sources(payload, op), matches, "execute_result",
                                      low_conf=confidence,
-                                     full_document=full))
+                                     full_document=full,
+                                     empty_search=(op == "search" and reported_status == "no_matches"
+                                                   and payload["items"] == [])))
     # Do not infer error attribution from return order or matching counts:
     # execute may discard, duplicate, or synthesize results. Report errors
     # separately unless an operation is evidenced by the payload itself.
     prefix = list(calls)
+    outer = state.get("metadata")
+    meta = outer.get("metadata") if isinstance(outer, dict) else None
+    if isinstance(meta, dict) and meta.get("truncated") is True:
+        prefix.append(replace(base, evidence="execute_truncated"))
+    # Keep projected text separate from source evidence. No revision, page
+    # bounds or original hash can be inferred from these agent-built rows.
+    if calls and all(c.operation == "read_document" for c in calls):
+        try:
+            rows = json.loads(output) if isinstance(output, str) else output
+        except (ValueError, RecursionError):
+            rows = None
+        for row in rows if isinstance(rows, list) else ():
+            if (isinstance(row, dict) and "kb_revision" not in row
+                    and isinstance(row.get("source"), str) and isinstance(row.get("text"), str)
+                    and row.get("status") in (None, "ok")):
+                prefix.append(replace(base, evidence="execute_projected_read"))
+    if (calls and any(c.operation == "search" and "." in c.tool for c in calls)
+            and not any(o.operation == "search" for o in found)):
+        prefix.append(replace(base, evidence="execute_unverified_search"))
     if incomplete:
         prefix.append(replace(base, evidence="execute_metadata_incomplete"))
     # Broken log candidates are observations, not verified Wiki results or
