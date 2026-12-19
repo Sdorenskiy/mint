@@ -49,7 +49,6 @@ EN = {
     "OpenCode выполняет запрос.": "OpenCode is running.",
     "Прямые вызовы MCP, права инструментов и модель независимо не проверены.": "Direct MCP calls, tool permissions and model are not independently verified.",
     "Внутри execute обнаружен признак ошибки инструмента; сервер не установлен.": "A tool error indicator was found inside execute; server unidentified.",
-    "Нераспознанные результаты execute: {unknown}; признаки ошибок инструментов: {errors}.": "Unrecognized execute results: {unknown}; tool error indicators: {errors}.",
     "Локальная проверка источников и цитат": "Local source and quotation check",
     "Сверка только по одному совпавшему снимку и оригиналам с хешами из событий. Не проверяет смысл, разделы и полноту ответа; нераспознанные ссылки не проверены.": "Checks only one matching snapshot and originals with hashes from events. Does not check meaning, sections or completeness; unrecognized references are unchecked.",
     "Проверка недоступна или не завершена: {status}.": "Verification unavailable or incomplete: {status}.",
