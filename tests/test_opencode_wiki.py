@@ -53,7 +53,7 @@ class WikiTests(unittest.TestCase):
                 job = wiki.WikiJob("Wiki question", approved=True)
                 job._thread.join(5)
                 snap = job.snapshot()
-                self.assertEqual(snap.status, "DONE")
+                self.assertEqual(snap.status, "DONE", snap.error)
                 self.assertEqual(snap.text, text)
                 self.assertEqual(snap.counts, (4, 1, 0))
                 run.assert_called_once()
@@ -91,12 +91,12 @@ class WikiTests(unittest.TestCase):
                                          "HOME": cwd, "XDG_CONFIG_HOME": cwd},
                             clear=True), \
                  patch.object(trace, "local_revision", side_effect=revs.get), \
-                 patch.object(cli.shutil, "which", return_value="opencode"), \
+                 patch.object(cli.shutil, "which", return_value="opencode.exe"), \
                  patch.object(cli, "_run_process", side_effect=process):
                 job = wiki.WikiJob("test", approved=True)
                 job._thread.join(5)
                 snap = job.snapshot()
-            self.assertEqual(snap.status, "DONE")
+            self.assertEqual(snap.status, "DONE", snap.error)
             self.assertEqual(len(snap.candidates), 2)
             self.assertEqual(len(snap.observations), 1)
             item = snap.observations[0]
