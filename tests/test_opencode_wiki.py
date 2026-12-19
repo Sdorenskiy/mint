@@ -231,6 +231,101 @@ class WikiTests(unittest.TestCase):
         self.assertEqual(summarize((1, 1, 0), execute({"x": search}, ["wiki.search"]))
                          .unresolved_results, 0)
 
+    def test_console_results_separate_incomplete_json_from_errors_and_sources(self):
+        from mint.agent_diagnostics import summarize
+        candidate = trace.WikiCandidate("wiki", "/fixture", "/config", True, "a" * 64)
+        read = {"kb_revision": "a" * 64, "source": "fixture.md", "source_sha256": "b" * 64,
+                "offset": 0, "next_offset": None, "total_chars": 12, "text": "PRIVATE_BODY",
+                "representation": "original_markdown"}
+        search = {"kb_revision": "a" * 64, "status": "ok", "items": [],
+                  "diagnostics": {"low_conf": True}, "requested_top_k": 4,
+                  "effective_top_k": 4, "max_top_k": 4}
+        listing = {"kb_revision": "a" * 64, "documents": [], "total": 0, "next_offset": None}
+        error = {"status": "error", "error": {"code": "invalid_argument", "message": "PRIVATE_ERROR"}}
+        # One complete document, two truncated JSON objects, a complete search,
+        # and an error. Labels are not operation names; metadata is deliberately
+        # in a different order. Never recover partial hashes or correlate by order.
+        output = "null\n\nLogs:\n" + "\n".join((
+            "DOC: " + json.dumps(read), "LIST STATUS: " + json.dumps(listing)[:-3],
+            "PRIVATE_LABEL: " + json.dumps(read)[:-20], "S1: " + json.dumps(search),
+            "E: " + json.dumps(error)))
+        names = ["wiki.search", "wiki.read_document", "wiki.list_documents",
+                 "wiki.read_document", "wiki.search"]
+        def observe(raw, names=names, has_meta=True):
+            state = {"status": "completed", "output": raw, "input": {"code": "PRIVATE_CODE"}}
+            if has_meta:
+                state["metadata"] = {"content": [{"type": "text", "text": raw}],
+                                     "metadata": {"toolCalls": [{"tool": n, "status": "completed"}
+                                                                for n in names], "truncated": False}}
+            return trace.observe_tools({"tool": "execute", "state": state}, (candidate,))
+        for raw in (output, output.replace("\n", "\r\n")):
+            obs = observe(raw)
+            summary = summarize((1, 1, 0), obs)
+            self.assertEqual(summary.incomplete_results, 2)
+            self.assertEqual(summary.complete_documents, 1)
+            self.assertEqual(summary.low_conf_searches, 1)
+            self.assertEqual(summary.search_confidence_reported, 1)
+            self.assertEqual(summary.observed_errors, 1)
+            self.assertEqual(summary.reported_failures, 0)
+            self.assertEqual(summary.unresolved_results, 0)
+            self.assertEqual(dict(summary.reported_calls), {"wiki.search": 2,
+                             "wiki.read_document": 2, "wiki.list_documents": 1})
+            self.assertEqual(len([o for o in obs if o.evidence == "execute_result"]), 2)
+            partials = [o for o in obs if o.evidence == "execute_incomplete_result"]
+            self.assertTrue(all(not o.revision and not o.operation and not o.sources
+                                and not o.matching_paths and not o.result_status
+                                and not o.error_code for o in partials))
+            self.assertNotIn("PRIVATE", repr(obs))
+        self.assertEqual(summarize((1, 1, 0), observe(output, names + ["wiki.search"]))
+                         .unresolved_results, 1)
+        for raw, has_meta in ((output, False), ("prose: " + output, True),
+                              ("null\n\nLogs:\nnot JSON " + json.dumps(read), True)):
+            obs = observe(raw, ["wiki.read_document"], has_meta)
+            summary = summarize((1, 1, 0), obs)
+            self.assertEqual(summary.unresolved_results, 1)
+            self.assertEqual(summary.complete_documents, 0)
+            self.assertEqual(summary.incomplete_results, 0)
+        # Valid JSON with a wrong shape remains unrecognized, not truncated.
+        obs = observe('null\n\nLogs:\nX: {"ordinary": true}', ["wiki.search"])
+        self.assertEqual(summarize((1, 1, 0), obs).unresolved_results, 1)
+        self.assertEqual(summarize((1, 1, 0), obs).incomplete_results, 0)
+
+    def test_console_workflow_replay_synthetic_shape(self):
+        from mint.agent_diagnostics import summarize
+        read = {"kb_revision": "a" * 64, "source_sha256": "b" * 64,
+                "offset": 0, "next_offset": None, "total_chars": 5, "text": "текст",
+                "representation": "original_markdown"}
+        search = {"kb_revision": "a" * 64, "items": [{"indexed_context": "x" * 7000}],
+                  "status": "ok", "diagnostics": {"low_conf": True},
+                  "requested_top_k": 10, "effective_top_k": 4, "max_top_k": 4}
+        listing = {"kb_revision": "a" * 64, "documents": [{"source": "x" * 5000}],
+                   "total": 1, "next_offset": None}
+        batches = [[("list_documents", json.dumps(listing)[:4000])],
+                   [("search", json.dumps(search)[:6000])],
+                   [("search", json.dumps(search)[:6000])] * 2]
+        batches += [[("read_document", json.dumps(dict(read, source=f"doc{i}.md"),
+                                                 ensure_ascii=False))] for i in range(6)]
+        batches += [[("search", json.dumps(search)[:5000])]] * 2
+        all_obs = []
+        for batch in batches:
+            out = "null\n\nLogs:\n" + "\n".join("R: " + raw for _, raw in batch)
+            state = {"status": "completed", "output": out,
+                     "metadata": {"content": [{"type": "text", "text": out}],
+                                  "metadata": {"toolCalls": [{"tool": "wiki." + op,
+                                                               "status": "completed"}
+                                                              for op, _ in batch],
+                                               "truncated": False}}}
+            all_obs.extend(trace.observe_tools({"tool": "execute", "state": state}, ()))
+        result = summarize((11, 11, 0), all_obs)
+        self.assertEqual(result.reported_calls, (("wiki.list_documents", 1),
+                         ("wiki.read_document", 6), ("wiki.search", 5)))
+        self.assertEqual(result.result_groups, (("read_document", 6, 0),))
+        self.assertEqual(result.complete_documents, 6)
+        self.assertEqual(result.incomplete_results, 6)
+        self.assertEqual(result.search_confidence_reported, 0)
+        self.assertEqual(result.unresolved_results, 0)
+        self.assertEqual(result.observed_errors, 0)
+
     def test_local_verification_checks_only_matched_hash_bound_sources(self):
         from mint.opencode_verify import verify_answer
         import hashlib
