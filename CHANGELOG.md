@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Show configured Wiki MCP candidates separately from actual OpenCode tool observations, matching reported snapshot fingerprints to local KB paths and displaying source metadata; unknown or ambiguous identity is explicitly labeled. No agent or KB configuration changes.
+
 - Add an operator-enabled experimental OpenCode Wiki tab using the existing corporate CLI and existing MINT MCP project, with editable exact prompt, progress, cancellation and complete plain-text answer. Pass questions via UTF-8 stdin rather than process arguments; remove the test-only question restriction while retaining corporate policies. No model/configuration/RAG/MCP changes, retries or response limits.
 
 - Separate the OpenCode OK pilot from its CLI transport; remove hard output, line, event, step and default time limits. Retain cancellation, explicit errors, and a bounded sanitized diagnostic report that does not interrupt the agent.

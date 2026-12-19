@@ -3,8 +3,60 @@ import streamlit as st
 
 from ..i18n import get_lang, tr
 from ..opencode_cli import CliError
-from ..opencode_wiki import WikiJob, wiki_work_directory
+from ..opencode_wiki import WikiJob, wiki_config_candidates
 from ..prompts import default_text
+
+
+def _show_candidates(candidates, unavailable):
+    st.caption(tr("Найденные настройки MCP Вики (не подтверждение подключения)"))
+    if not candidates:
+        st.info(tr("В доступных файлах настроек не найдены явные пути MCP MINT."))
+    for candidate in candidates:
+        st.text(candidate.server + " → " + candidate.path)
+        st.text(candidate.config)
+        if not candidate.enabled:
+            st.caption(tr("В этом файле сервер отключён."))
+    if unavailable:
+        st.caption(tr("Часть настроек не удалось прочитать; проверка может быть неполной."))
+
+
+def _show_observations(snapshot):
+    with st.expander(tr("Какая Вики использована: события MCP"), expanded=True):
+        _show_candidates(snapshot.candidates, snapshot.config_unavailable)
+        if not snapshot.observations:
+            st.info(tr("Вызовы MCP Вики пока не подтверждены событиями OpenCode."))
+        matched = sorted({path for item in snapshot.observations for path in item.matching_paths})
+        if matched:
+            st.caption(tr("Базы, совпавшие с отпечатками результатов MCP:"))
+            for path in matched:
+                st.text(path)
+        else:
+            st.info(tr("Использованная база не подтверждена."))
+        revisions = {item.revision for item in snapshot.observations if item.revision}
+        if len(matched) > 1:
+            st.warning(tr("Обнаружено несколько подходящих путей; проверьте события ниже."))
+        if len(revisions) > 1:
+            st.warning(tr("В ответах инструментов обнаружены разные снимки Вики."))
+        for item in snapshot.observations:
+            st.text((item.tool or tr("Имя инструмента не сообщено")) + " · " +
+                    (item.state or tr("Статус не сообщён")))
+            if item.servers:
+                st.text(tr("Имя сервера по настройкам:") + " " + ", ".join(item.servers))
+            if item.result_status:
+                st.text(tr("Статус результата:") + " " + item.result_status)
+            if item.revision:
+                st.text("kb_revision: " + item.revision)
+                if item.matching_paths:
+                    for path in item.matching_paths:
+                        st.text(tr("Снимок совпал с локальной базой:") + " " + path)
+                else:
+                    st.warning(tr("Снимок сообщён, но локальная база с таким отпечатком не найдена."))
+            elif item.operation:
+                st.caption(tr("База не подтверждена: отпечаток в результате не распознан."))
+            if item.sources:
+                st.caption(tr("Имена документов из результата инструмента (не проверка цитат)"))
+                for source in item.sources:
+                    st.text(source.name + (" · SHA-256: " + source.sha256 if source.sha256 else ""))
 
 
 def _show(job, snapshot):
@@ -12,6 +64,7 @@ def _show(job, snapshot):
     st.caption(tr("События: {events}; вызовы инструментов: {tools}; неизвестные события: {unknown}",
                   events=events, tools=tools, unknown=unknown))
     st.caption(tr("MCP Вики, права инструментов, модель и ссылки независимо не проверены."))
+    _show_observations(snapshot)
     st.caption("SHA-256: " + job.prompt_hash)
     if snapshot.status == "RUNNING":
         st.info(tr("OpenCode выполняет запрос."))
@@ -60,10 +113,14 @@ def render_opencode_wiki():
             st.rerun()
 
     try:
-        wiki_work_directory()
+        candidates, unavailable = wiki_config_candidates()
     except CliError as error:
         st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=error.code))
         return
+
+    if current is None:
+        with st.expander(tr("Настроенные MCP Вики"), expanded=True):
+            _show_candidates(candidates, unavailable)
 
     lang = get_lang()
     key = "oc_wiki_prompt_" + lang

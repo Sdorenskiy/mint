@@ -41,7 +41,7 @@ def _usage(part):
                       *(_integer(tokens["cache"].get(k)) for k in ("read", "write")))
 
 
-# Only fixed protocol labels can leave the parser. In particular, an unknown
+# Only fixed protocol labels enter sanitized diagnostics. In particular, an unknown
 # event/part type is untrusted data, not a safe diagnostic string.
 _EVENT_TYPES = ("step_start", "text", "reasoning", "step_finish", "tool_use", "error")
 _PART_TYPES = ("step-start", "text", "reasoning", "step-finish", "tool", "tool-use", "error")
@@ -63,7 +63,8 @@ class _TextEvents:
     Only text contributes to the result. Diagnostics keep the last N metadata
     records; counters include every event, including ones no longer retained.
     """
-    def __init__(self):
+    def __init__(self, on_tool=None):
+        self.on_tool = on_tool
         self.session = None
         self.message = None
         self.parts = set()
@@ -144,6 +145,8 @@ class _TextEvents:
                 self.text.append(text)
         elif kind == "tool_use":
             self.tool_count += 1
+            if self.on_tool is not None:
+                self.on_tool(part)
         elif kind == "step_finish":
             reason = part.get("reason")
             if not isinstance(reason, str) or not reason:
@@ -327,7 +330,7 @@ class OpenCodeCliBackend:
         self.event_diagnostics = ()
         self.event_count = self.tool_count = self.unknown_count = 0
 
-    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None):
+    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None, on_tool=None):
         self._reset_diagnostics()
         if not self.approved:
             raise CliError("EXECUTION_NOT_APPROVED")
@@ -357,7 +360,7 @@ class OpenCodeCliBackend:
         directory = (tempfile.TemporaryDirectory(prefix="mint-opencode-pilot-")
                      if cwd is None else nullcontext(cwd))
         with directory as cwd:
-            events = _TextEvents()
+            events = _TextEvents(on_tool=on_tool)
 
             def feed(raw):
                 previous = len(events.text)

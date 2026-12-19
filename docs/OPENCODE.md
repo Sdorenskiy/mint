@@ -38,7 +38,21 @@ no conversation history, no automated retries, one in-flight request per UI
 session. The CLI keeps its corporate defaults and existing MCP configuration.
 MINT displays streamed text, event counts and reported usage; tool events are
 not independent evidence of Wiki calls, permissions or citation accuracy.
-Validate the actual MCP calls and sources in the corporate OpenCode session.
+The “Which Wiki was used: MCP events” panel separates discovered settings
+from observed tool results. It reads recognizable local JSON project/user
+configuration (including explicit OPENCODE_CONFIG and OPENCODE_CONFIG_DIR)
+without modifying it. Only explicit absolute --kb-dir paths for
+`python -m mint.wiki_mcp` are matched. Configuration precedence, comments
+in JSONC, plugins and remote/dynamic configuration are not resolved.
+The panel shows actual tool identifiers, reported kb_revision, matching local
+snapshot paths and document names/hashes from recognized results. Local
+fingerprints are captured before the request using the existing wiki_mcp
+snapshot formula; no index opening or extra tool calls. Multiple matches,
+missing/unrecognized results or no tool invocation are not treated as proof
+of a selected database. Verify the actual corporate tool event format and
+sources in the OpenCode session; synthetic tests are not live validation.
+No tool inputs, full tool outputs or configuration secrets are added to
+diagnostics; observed metadata is session-local.
 Cancellation kills the local CLI but does not establish background task
 cancellation. Closing the browser does not guarantee cancellation; use the
 explicit cancel button and inspect the corporate runtime if uncertain.

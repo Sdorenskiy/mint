@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `f79a13c9cf1dd52a2ebd8058d215752b516c784d`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `f6363667e8c7e2d9ba618104b59c248c200905a3`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -52,6 +52,8 @@ static/                # статические ресурсы
 UI: app — маршрутизация; tab_* — пользовательские сценарии; draft_*_ui — интерфейс одноимённого ядра; draft_wizard_state — переходы и сброс; draft_review_view — области согласования; document_edit_chat — правки старого Word; graph_*_ui, project_graph_ui, mcp_operator_ui — граф и MCP; common, theme — общие элементы и оформление; sidebar — база и настройки; audit_review — разбор аудита; cards_page — карточки; feedback — обратная связь; prompts_page — промпты; quality — диагностика.
 
 ## OpenCode (эксперимент)
+
+`mint/opencode_trace.py` — только чтение узнаваемых локальных настроек и отпечатков снимков по формуле wiki_mcp, без изменения профиля или базы; метаданные из коррелированных tool_use событий CLI через WikiJob отображаются в ui/opencode_wiki_ui.py отдельно от кандидатов конфигурации. Отсутствие результата, неизвестный формат или неоднозначное совпадение не подтверждают подключение. Регрессии в test_opencode_wiki.py.
 
 PR122: опциональная вкладка через MINT_OPENCODE_UI и операторский MINT_OPENCODE_CWD: ui/app.py → ui/opencode_wiki_ui.py → opencode_wiki.py → opencode_cli.py. OpenCode сам выбирает существующие инструменты wiki_mcp из корпоративного профиля; модель, RAG и MCP не меняются. Сеансовая фоновая задача, поток текста, ручная отмена, полное замещение инструкции, хеш точного промпта. Произвольный разрешённый корпоративными правилами текст передаётся в UTF-8 по stdin, без argv и временных файлов; переменные из .env самого MINT не наследуются CLI. Тесты: test_opencode_wiki.py и test_opencode_cli.py.
 
@@ -154,6 +156,7 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/neo4j_graph_store.py
 - mint/opencode_cli.py
 - mint/opencode_client.py
+- mint/opencode_trace.py
 - mint/opencode_wiki.py
 - mint/parallel.py
 - mint/parsing.py
