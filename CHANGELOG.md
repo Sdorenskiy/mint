@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Agent-neutral diagnostic observations and Wiki result parsing, optional local raw tool-event capture, and exact title/document-revision citation matching. No changes to agent execution.
+
 - Report structured inner tool errors and unrecognized execute results separately; show native running status and independently check recognizable filenames and quotations against one matching local Wiki snapshot and observed source hashes. No agent changes or retries.
 
 - Render OpenCode answers as Markdown with original text available; separate completed text-only final steps from progress without dropping ambiguous text. Recognize structured Wiki results inside execute and label unresolved formats, without changing transport, prompt, model or RAG/MCP.

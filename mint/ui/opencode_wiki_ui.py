@@ -2,6 +2,7 @@
 import streamlit as st
 
 from ..i18n import get_lang, tr
+from ..agent_diagnostics import summarize
 from ..opencode_cli import CliError
 from ..opencode_wiki import WikiJob, wiki_config_candidates
 from ..prompts import default_text
@@ -114,13 +115,13 @@ def _show_verification(verification):
 
 
 def _show(job, snapshot):
-    events, tools, unknown = snapshot.counts
+    summary = summarize(snapshot.counts, snapshot.observations)
+    events, tools, unknown = summary.events, summary.tools, summary.unknown_events
     st.caption(tr("События: {events}; вызовы инструментов: {tools}; неизвестные события: {unknown}",
                   events=events, tools=tools, unknown=unknown))
     st.caption(tr("Прямые вызовы MCP, права инструментов и модель независимо не проверены."))
-    unresolved = sum(item.evidence == "execute_unknown" for item in snapshot.observations)
-    errors = sum(item.state == "error" or item.result_status == "error"
-                 for item in snapshot.observations)
+    unresolved = summary.unresolved_results
+    errors = summary.observed_errors
     st.caption(tr("Нераспознанные результаты execute: {unknown}; признаки ошибок инструментов: {errors}.",
                   unknown=unresolved, errors=errors))
     _show_observations(snapshot)
@@ -159,6 +160,9 @@ def _show(job, snapshot):
 
 
 def render_opencode_wiki():
+    if st.session_state.pop("oc_capture_reset", False):
+        st.session_state.pop("oc_capture", None)
+        st.session_state.pop("oc_export_confirm", None)
     st.subheader(tr("OpenCode — вопросы по Вики (эксперимент)"))
     st.warning(tr("Только доверенный локальный однопользовательский режим. Вопрос передаётся через stdin, не через аргументы CLI. Соблюдайте корпоративные правила: OpenCode может хранить сессию."))
     st.caption(tr("Используется существующий профиль OpenCode и его MCP MINT. MINT не меняет модель, настройки или права и не подтверждает вызовы инструментов автоматически."))
@@ -177,7 +181,20 @@ def render_opencode_wiki():
 
     if current is not None:
         _show(job, current)
+        if job.capture_available():
+            with st.expander(tr("Исходные события инструментов"), expanded=False):
+                st.warning(tr("События могут содержать документы, запросы и секреты. Экспортируйте только разрешённые синтетические данные; не отправляйте рабочие логи в GitHub."))
+                if st.checkbox(tr("Подготовить локальную выгрузку исходных событий"), key="oc_export_confirm"):
+                    data = job.captured_events()
+                    if data is not None:
+                        st.download_button(tr("Скачать события JSONL"), data=data,
+                                           file_name="mint-tool-events.jsonl",
+                                           mime="application/x-ndjson", key="oc_export_raw")
+                if st.button(tr("Удалить собранные события"), key="oc_discard_raw"):
+                    job.discard_capture()
+                    st.rerun()
         if st.button(tr("Очистить результат OpenCode"), key="oc_clear"):
+            job.discard_capture()
             del st.session_state["oc_wiki_job"]
             st.rerun()
 
@@ -215,9 +232,16 @@ def render_opencode_wiki():
         st.text(prompt)
     approved = st.checkbox(tr("Подтверждаю разрешённый профиль OpenCode и доступ к нужной Вики."),
                            key="oc_approved")
+    capture = st.checkbox(tr("Собрать исходные события инструментов для диагностики"), key="oc_capture")
+    if capture:
+        st.warning(tr("Сбор только для текущего запроса, в памяти. Используйте синтетическую Вики: данные не обезличиваются."))
     if st.button(tr("Спросить OpenCode"), key="oc_start", disabled=not (approved and question.strip())):
         try:
-            st.session_state["oc_wiki_job"] = WikiJob(prompt, approved=approved)
+            new_job = WikiJob(prompt, approved=approved, capture_events=capture)
+            if job is not None:
+                job.discard_capture()
+            st.session_state["oc_wiki_job"] = new_job
+            st.session_state["oc_capture_reset"] = True
             st.session_state["oc_wiki_question_saved"] = question
         except CliError as error:
             st.error(tr("OpenCode: запрос не завершён ({code}).", code=error.code))

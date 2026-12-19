@@ -336,7 +336,7 @@ class OpenCodeCliBackend:
         self.event_diagnostics = ()
         self.event_count = self.tool_count = self.unknown_count = 0
 
-    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None, on_tool=None, on_step=None):
+    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None, on_tool=None, on_step=None, on_raw_tool=None):
         self._reset_diagnostics()
         if not self.approved:
             raise CliError("EXECUTION_NOT_APPROVED")
@@ -370,7 +370,12 @@ class OpenCodeCliBackend:
 
             def feed(raw):
                 previous = len(events.text)
+                tool_count = events.tool_count
                 events.feed(raw)
+                if on_raw_tool is not None and events.tool_count != tool_count:
+                    # Diagnostic capture must not interrupt or retry the request.
+                    with suppress(Exception):
+                        on_raw_tool(raw)
                 if on_event is not None:
                     on_event(events.event_count, events.tool_count, events.unknown_count,
                              events.text[-1] if len(events.text) > previous else "")
