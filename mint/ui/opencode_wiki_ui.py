@@ -40,6 +40,14 @@ def _show_observations(snapshot):
         for item in snapshot.observations:
             st.text((item.tool or tr("Имя инструмента не сообщено")) + " · " +
                     (item.state or tr("Статус не сообщён")))
+            if item.operation and (item.servers or item.revision):
+                st.text(tr("Операция MCP:") + " " + item.operation)
+            if item.evidence == "execute_result":
+                st.caption(tr("Результат распознан внутри execute; прямой вызов MCP не подтверждён."))
+            elif item.evidence == "execute_unknown":
+                st.caption(tr("Формат результата execute не распознан: {kind}.", kind=item.output_kind))
+                if item.output_schema:
+                    st.text(" · ".join(item.output_schema))
             if item.servers:
                 st.text(tr("Имя сервера по настройкам:") + " " + ", ".join(item.servers))
             if item.result_status:
@@ -59,6 +67,25 @@ def _show_observations(snapshot):
                     st.text(source.name + (" · SHA-256: " + source.sha256 if source.sha256 else ""))
 
 
+
+def _answer_markdown(text):
+    # Never initiate external image requests or interpret model-provided HTML.
+    # Retain the untouched answer separately; Markdown links remain user-clickable.
+    return text.replace("![", "&#33;[")
+
+
+def _show_answer(text):
+    st.markdown(_answer_markdown(text), unsafe_allow_html=False)
+    with st.expander(tr("Исходный текст ответа")):
+        st.text(text)
+
+
+def _show_progress(text):
+    if text:
+        with st.expander(tr("Ход работы OpenCode"), expanded=True):
+            st.text(text)
+
+
 def _show(job, snapshot):
     events, tools, unknown = snapshot.counts
     st.caption(tr("События: {events}; вызовы инструментов: {tools}; неизвестные события: {unknown}",
@@ -70,12 +97,17 @@ def _show(job, snapshot):
         st.info(tr("OpenCode выполняет запрос."))
         if st.button(tr("Отменить OpenCode"), key="oc_cancel"):
             job.cancel()
-        # Plain text does not interpret model-provided HTML or external images.
-        if snapshot.text:
-            st.text(snapshot.text)
+        # All text is tentative until the final step is complete.
+        _show_progress(snapshot.text)
     elif snapshot.status == "DONE":
         st.success(tr("OpenCode завершил запрос."))
-        st.text(snapshot.text)
+        progress, answer, separated = snapshot.split_answer()
+        if progress:
+            with st.expander(tr("Ход работы OpenCode")):
+                st.text(progress)
+        if snapshot.steps and not separated:
+            st.caption(tr("Финальный шаг не отделён однозначно: показан весь текст."))
+        _show_answer(answer)
         usage = snapshot.result.usage
         st.caption(tr("Вход: {input}; выход: {output}; рассуждения: {reasoning}; кэш чтение/запись: {read}/{write}; мс: {ms}",
                       input=usage.input, output=usage.output, reasoning=usage.reasoning,

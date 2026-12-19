@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Render OpenCode answers as Markdown with original text available; separate completed text-only final steps from progress without dropping ambiguous text. Recognize structured Wiki results inside execute and label unresolved formats, without changing transport, prompt, model or RAG/MCP.
+
 - Show configured Wiki MCP candidates separately from actual OpenCode tool observations, matching reported snapshot fingerprints to local KB paths and displaying source metadata; unknown or ambiguous identity is explicitly labeled. No agent or KB configuration changes.
 
 - Add an operator-enabled experimental OpenCode Wiki tab using the existing corporate CLI and existing MINT MCP project, with editable exact prompt, progress, cancellation and complete plain-text answer. Pass questions via UTF-8 stdin rather than process arguments; remove the test-only question restriction while retaining corporate policies. No model/configuration/RAG/MCP changes, retries or response limits.

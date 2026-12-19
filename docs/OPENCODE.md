@@ -61,7 +61,17 @@ no prompt in process arguments or a temporary file, no fallback to argv.
 A failed pipe write is an explicit error, not a retry. Input writing and output reading
 are concurrent so long prompts and responses do not block each other.
 This removes the earlier test-only restriction, not corporate data/permission rules.
-Plain text results stay in MINT session memory, not automatic MINT logs or feedback;
+Final text-only stop steps are displayed as Markdown; earlier steps are shown
+as progress. Ambiguous step boundaries fall back to the complete text. The
+original answer is available unchanged. Raw HTML is not enabled and Markdown
+image syntax is neutralized to avoid automatic external image requests.
+Completed execute tool outputs may contain JSON Wiki results, including multiple
+results in known envelopes or JSON lines. MINT checks the existing search/list/read
+result signatures and matches revision fingerprints; it does not interpret tool
+input or infer a direct MCP call from wrapper results. Unknown formats show
+only fixed field/type hints, never raw inputs or outputs. The actual corporate
+execute result contract still requires acceptance in the target environment.
+Results stay in MINT session memory, not automatic MINT logs or feedback;
 OpenCode itself may persist its archived session and stdin does not provide process isolation.
 No mandatory deadline or answer cap. Standard chat, RAG, MCP and Word
 remain independent. The synthetic OK pilot also uses stdin; it is not required to use the UI.

@@ -41,6 +41,9 @@ class ToolObservation:
     result_status: str
     sources: tuple[WikiSource, ...]
     matching_paths: tuple[str, ...]
+    evidence: str = "direct"
+    output_kind: str = ""
+    output_schema: tuple[str, ...] = ()
 
 
 def _candidate_files(cwd, env):
@@ -241,3 +244,106 @@ def observe_tool(part, candidates):
             pass
     matches = tuple(dict.fromkeys(c.path for c in candidates if revision and c.revision == revision))
     return ToolObservation(tool, status, op, servers, revision, result_status, sources, matches)
+
+
+def _execute_operation(payload):
+    """Recognize full existing WikiAccess result signatures, not agent prose."""
+    if not _digest(payload.get("kb_revision")):
+        return ""
+    if (isinstance(payload.get("items"), list)
+            and isinstance(payload.get("diagnostics"), dict)
+            and all(type(payload.get(key)) is int for key in
+                    ("requested_top_k", "effective_top_k", "max_top_k"))
+            and isinstance(payload.get("status"), str)
+            and payload["status"] in _STATUSES):
+        return "search"
+    if (isinstance(payload.get("documents"), list)
+            and type(payload.get("total")) is int and "next_offset" in payload):
+        return "list_documents"
+    if (isinstance(payload.get("source"), str)
+            and _digest(payload.get("source_sha256"))
+            and isinstance(payload.get("text"), str)
+            and type(payload.get("offset")) is int and type(payload.get("total_chars")) is int
+            and "next_offset" in payload
+            and payload.get("representation") in ("original_markdown", "extracted_markdown")):
+        return "read_document"
+    return ""
+
+
+def _execute_payloads(value):
+    """Only structured output/known result envelopes, never tool input or prose.
+
+    A JSON document or JSON lines may contain several Wiki results. Iterative
+    traversal inspects envelope values only; no arbitrary substrings of text.
+    """
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            try:
+                parsed = json.loads(item)
+            except (ValueError, RecursionError):
+                # A wrapper can print separate serialized results on lines.
+                for line in reversed(item.splitlines()):
+                    if line.lstrip().startswith(("{", "[")):
+                        try:
+                            stack.append(json.loads(line))
+                        except (ValueError, RecursionError):
+                            continue
+            else:
+                if isinstance(parsed, (dict, list)):
+                    stack.append(parsed)
+        elif isinstance(item, list):
+            stack.extend(reversed(item))
+        elif isinstance(item, dict):
+            if item.get("isError") is True or item.get("is_error") is True or item.get("status") == "error":
+                continue
+            if "kb_revision" in item:
+                # Never descend into a Wiki result's text, sources or diagnostics.
+                yield item
+            elif item.get("type") == "text":
+                stack.append(item.get("text"))
+            else:
+                for key in reversed(("structuredContent", "structured_content", "content",
+                                     "result", "results", "output", "data")):
+                    if key in item:
+                        stack.append(item[key])
+
+
+def observe_tools(part, candidates):
+    """Direct tool observation or zero/multiple structured results from execute.
+
+    A wrapper result is reported evidence, not a verified direct MCP call.
+    Unknown/empty output remains unconfirmed without affecting the response.
+    """
+    base = observe_tool(part, candidates)
+    if base.tool != "execute" or base.state != "completed":
+        return (base,)
+    state = part.get("state", {})
+    output = state.get("output")
+    found = []
+    for payload in _execute_payloads(output):
+        op = _execute_operation(payload)
+        if not op:
+            continue
+        revision = _digest(payload.get("kb_revision"))
+        matches = tuple(dict.fromkeys(c.path for c in candidates if c.revision == revision))
+        reported_status = payload.get("status")
+        reported_status = reported_status if isinstance(reported_status, str) and reported_status in _STATUSES else ""
+        item = ToolObservation(base.tool, base.state, op, (), revision, reported_status,
+                               _sources(payload, op), matches, "execute_result")
+        if item not in found:
+            found.append(item)
+    if found:
+        return tuple(found)
+    kind = ("missing" if output is None else "text" if isinstance(output, str)
+            else "object" if isinstance(output, dict) else "array" if isinstance(output, list) else "other")
+    fields = ("output", "metadata", "result", "results", "data", "content", "structuredContent")
+    schema = tuple(key + ":" + ("object" if isinstance(state[key], dict)
+                                else "array" if isinstance(state[key], list)
+                                else "text" if isinstance(state[key], str)
+                                else "other")
+                   for key in fields if key in state)
+    if isinstance(output, str) and "kb_revision" in output:
+        schema += ("kb_revision:marker",)
+    return (replace(base, evidence="execute_unknown", output_kind=kind, output_schema=schema),)

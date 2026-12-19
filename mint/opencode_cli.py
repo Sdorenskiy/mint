@@ -63,8 +63,10 @@ class _TextEvents:
     Only text contributes to the result. Diagnostics keep the last N metadata
     records; counters include every event, including ones no longer retained.
     """
-    def __init__(self, on_tool=None):
+    def __init__(self, on_tool=None, on_step=None):
         self.on_tool = on_tool
+        self.on_step = on_step
+        self.step_text_start = self.step_tools_start = 0
         self.session = None
         self.message = None
         self.parts = set()
@@ -132,6 +134,7 @@ class _TextEvents:
             self.finished = False
             self.session, self.message = session, message
             self.parts.clear()
+            self.step_text_start, self.step_tools_start = len(self.text), self.tool_count
         elif not self.in_step or message != self.message:
             raise CliError("EVENT_CORRELATION_FAILED")
         if pid in self.parts:
@@ -159,6 +162,9 @@ class _TextEvents:
                                           for field in ("input", "output", "reasoning", "cache_read", "cache_write")))
             self.in_step = False
             self.finished = reason == "stop"
+            if self.on_step is not None:
+                self.on_step(reason, self.tool_count - self.step_tools_start,
+                             "".join(self.text[self.step_text_start:]))
         return "ACCEPTED"
 
     def result(self, elapsed_ms):
@@ -330,7 +336,7 @@ class OpenCodeCliBackend:
         self.event_diagnostics = ()
         self.event_count = self.tool_count = self.unknown_count = 0
 
-    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None, on_tool=None):
+    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None, on_tool=None, on_step=None):
         self._reset_diagnostics()
         if not self.approved:
             raise CliError("EXECUTION_NOT_APPROVED")
@@ -360,7 +366,7 @@ class OpenCodeCliBackend:
         directory = (tempfile.TemporaryDirectory(prefix="mint-opencode-pilot-")
                      if cwd is None else nullcontext(cwd))
         with directory as cwd:
-            events = _TextEvents(on_tool=on_tool)
+            events = _TextEvents(on_tool=on_tool, on_step=on_step)
 
             def feed(raw):
                 previous = len(events.text)

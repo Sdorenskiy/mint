@@ -5,7 +5,7 @@ import os
 from threading import Event, Lock, Thread
 
 from .opencode_cli import CliError, OpenCodeCliBackend
-from .opencode_trace import configured_wikis, observe_tool, with_revisions
+from .opencode_trace import configured_wikis, observe_tools, with_revisions
 
 
 def wiki_ui_enabled():
@@ -33,6 +33,19 @@ class WikiSnapshot:
     candidates: tuple = ()
     config_unavailable: bool = False
     observations: tuple = ()
+    steps: tuple = ()
+
+    def split_answer(self):
+        """Separate a terminal text-only step; never discard ambiguous text."""
+        if self.status != "DONE" or not self.steps:
+            return "", self.text, False
+        i = len(self.steps)
+        while i and self.steps[i - 1][0] == "stop" and self.steps[i - 1][1] == 0:
+            i -= 1
+        answer = "".join(step[2] for step in self.steps[i:])
+        if not answer.strip() or "".join(step[2] for step in self.steps) != self.text:
+            return "", self.text, False
+        return "".join(step[2] for step in self.steps[:i]), answer, True
 
 
 def _corporate_environment():
@@ -67,6 +80,7 @@ class WikiJob:
         self._candidates = ()
         self._config_unavailable = False
         self._observations = []
+        self._steps = []
         self._thread = Thread(target=self._run, args=(prompt, cwd, _corporate_environment()), daemon=True)
         self._thread.start()
 
@@ -76,14 +90,18 @@ class WikiJob:
             if text:
                 self._parts.append(text)
 
+    def _step(self, reason, tools, text):
+        with self._lock:
+            self._steps.append((reason, tools, text))
+
     def _observe(self, part):
         # Observation must never terminate or retry the agent request.
         try:
-            item = observe_tool(part, self._candidates)
+            items = observe_tools(part, self._candidates)
         except Exception:
             return
         with self._lock:
-            self._observations.append(item)
+            self._observations.extend(items)
 
     def _run(self, prompt, cwd, env):
         try:
@@ -97,7 +115,7 @@ class WikiJob:
                 with self._lock:
                     self._config_unavailable = True
             result = OpenCodeCliBackend(approved=True).run(
-                prompt, cwd=cwd, cancel=self._cancel, on_event=self._event, env=env, on_tool=self._observe)
+                prompt, cwd=cwd, cancel=self._cancel, on_event=self._event, env=env, on_tool=self._observe, on_step=self._step)
         except CliError as error:
             with self._lock:
                 self._status = "CANCELLED" if error.code == "CANCELLED" else "ERROR"
@@ -123,4 +141,5 @@ class WikiJob:
             text = self._result.text if self._result is not None else "".join(self._parts)
             return WikiSnapshot(self._status, text, self._counts, self._result,
                                 self._error, self._remote_state_unknown, self._candidates,
-                                self._config_unavailable, tuple(self._observations))
+                                self._config_unavailable, tuple(self._observations),
+                                tuple(self._steps))
