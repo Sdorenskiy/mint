@@ -40,6 +40,8 @@ class DiagnosticSummary:
     low_conf_searches: int = 0
     complete_documents: int = 0
     incomplete_metadata: int = 0
+    incomplete_results: int = 0
+    search_confidence_reported: int = 0
 
 
 def summarize(counts, observations):
@@ -60,4 +62,6 @@ def summarize(counts, observations):
         sum(o.operation == "search" and o.low_conf is True for o in results),
         len({(o.revision, src.name, src.sha256) for o in results
              if o.full_document for src in o.sources if src.sha256}),
-        sum(o.evidence == "execute_metadata_incomplete" for o in observations))
+        sum(o.evidence == "execute_metadata_incomplete" for o in observations),
+        sum(o.evidence == "execute_incomplete_result" for o in observations),
+        sum(o.operation == "search" and o.low_conf is not None for o in results))

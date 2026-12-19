@@ -49,6 +49,8 @@ def _show_observations(snapshot):
                 st.caption(tr("Результат распознан внутри execute; прямой вызов MCP не подтверждён."))
             elif item.evidence == "execute_error":
                 st.warning(tr("Внутри execute обнаружен признак ошибки инструмента; сервер не установлен."))
+            elif item.evidence == "execute_incomplete_result":
+                st.warning(tr("В журнале execute неполный или некорректный JSON; возможна обрезка результата. Операция и статус результата не установлены."))
             elif item.evidence == "execute_unknown":
                 st.caption(tr("Формат результата execute не распознан: {kind}.", kind=item.output_kind))
                 if item.output_schema:
@@ -128,8 +130,13 @@ def _show(job, snapshot):
     st.caption(tr("Прямые вызовы MCP, права инструментов и модель независимо не проверены."))
     unresolved = summary.unresolved_results
     errors = summary.observed_errors
-    st.caption(tr("Событий execute с неполным распознаванием: {unknown}; признаков ошибок результатов: {errors}.",
+    st.caption(tr("Событий execute с неясным составом результатов: {unknown}; обнаруженных ошибок результатов: {errors}.",
                   unknown=unresolved, errors=errors))
+    if summary.incomplete_results:
+        st.warning(tr("Неполных или некорректных JSON-результатов в журнале: {count}.",
+                      count=summary.incomplete_results))
+    if unresolved or summary.incomplete_results or summary.incomplete_metadata:
+        st.caption(tr("Отсутствие обнаруженных ошибок не подтверждает успешность всех вызовов. Неполные результаты не используются для сверки источников."))
     if summary.reported_calls:
         st.caption(tr("Вложенные обращения по метаданным OpenCode: {count}; статусы error: {errors}.",
                       count=sum(n for _, n in summary.reported_calls), errors=summary.reported_failures))
@@ -143,8 +150,9 @@ def _show(job, snapshot):
         for op, count, errors in summary.result_groups:
             st.text(tr("{operation}: результатов {count}, ошибок {errors}",
                        operation=op or tr("Операция не установлена"), count=count, errors=errors))
-        st.caption(tr("Поисков с низкой уверенностью: {low}; различных полностью полученных документов: {docs}.",
-                      low=summary.low_conf_searches, docs=summary.complete_documents))
+        st.caption(tr("Поисков с низкой уверенностью: {low} из {known} с сообщённой уверенностью; различных полностью полученных документов: {docs}.",
+                      low=summary.low_conf_searches, known=summary.search_confidence_reported,
+                      docs=summary.complete_documents))
     _show_observations(snapshot)
     st.caption("SHA-256: " + job.prompt_hash)
     if snapshot.status == "VERIFYING":

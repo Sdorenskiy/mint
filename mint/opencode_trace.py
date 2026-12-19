@@ -212,6 +212,36 @@ def _execute_payloads(output, named_map):
     yield from result_payloads(output)
 
 
+def _console_payloads(output, has_meta):
+    """Recognize the observed null-return + Logs framing, not arbitrary prose.
+
+    Each labelled line is an independent JSON candidate. Never repair incomplete
+    JSON, recover its fields or infer which call produced it. The agent may
+    print shortened or malformed JSON even when wrapper metadata says otherwise.
+    """
+    if not has_meta or not isinstance(output, str):
+        return None
+    normalized = output.replace("\r\n", "\n")
+    header = "null\n\nLogs:\n"
+    if not normalized.startswith(header):
+        return None
+    payloads = []
+    incomplete = 0
+    for line in normalized[len(header):].split("\n"):
+        label, sep, raw = line.partition(":")
+        raw = raw.lstrip()
+        if (not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_. -]*", label)
+                or not raw.startswith(("{", "["))):
+            continue
+        try:
+            value = json.loads(raw)
+        except (ValueError, RecursionError):
+            incomplete += 1
+        else:
+            payloads.extend(result_payloads(value))
+    return payloads, incomplete
+
+
 def observe_tools(part, candidates):
     """Keep reported calls separate from returned payloads; no positional join."""
     base = observe_tool(part, candidates)
@@ -221,7 +251,10 @@ def observe_tools(part, candidates):
     output = state.get("output")
     calls, has_meta, incomplete = _reported_calls(state, candidates)
     found = []
-    for payload in _execute_payloads(output, has_meta):
+    console = _console_payloads(output, has_meta)
+    payloads, incomplete_results = console if console is not None else (
+        _execute_payloads(output, has_meta), 0)
+    for payload in payloads:
         if _result_error(payload):
             found.append(replace(base, evidence="execute_error", result_status="error",
                                  error_code=_safe_error_code(payload)))
@@ -244,8 +277,13 @@ def observe_tools(part, candidates):
     prefix = list(calls)
     if incomplete:
         prefix.append(replace(base, evidence="execute_metadata_incomplete"))
-    if found and (not has_meta or len(found) == len(calls)):
-        return tuple(prefix + found)
+    # Broken log candidates are observations, not verified Wiki results or
+    # tool errors. Their raw labels, text and partial fields are never retained.
+    partials = [replace(base, evidence="execute_incomplete_result")
+                for _ in range(incomplete_results)]
+    slots = len(found) + len(partials)
+    if slots and (not has_meta or slots == len(calls)):
+        return tuple(prefix + found + partials)
     kind = ("missing" if output is None else "text" if isinstance(output, str)
             else "object" if isinstance(output, dict) else "array" if isinstance(output, list) else "other")
     fields = ("output", "metadata", "result", "results", "data", "content", "structuredContent")
@@ -256,4 +294,4 @@ def observe_tools(part, candidates):
                    for key in fields if key in state)
     if isinstance(output, str) and "kb_revision" in output:
         schema += ("kb_revision:marker",)
-    return tuple(prefix + found + [replace(base, evidence="execute_unknown", output_kind=kind, output_schema=schema)])
+    return tuple(prefix + found + partials + [replace(base, evidence="execute_unknown", output_kind=kind, output_schema=schema)])
