@@ -40,7 +40,7 @@ def _show_observations(snapshot):
         for item in snapshot.observations:
             st.text((item.tool or tr("Имя инструмента не сообщено")) + " · " +
                     (item.state or tr("Статус не сообщён")))
-            if item.operation:
+            if item.operation and (item.servers or item.revision):
                 st.text(tr("Операция MCP:") + " " + item.operation)
             if item.evidence == "execute_result":
                 st.caption(tr("Результат распознан внутри execute; прямой вызов MCP не подтверждён."))
