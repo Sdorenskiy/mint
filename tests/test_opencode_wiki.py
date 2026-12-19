@@ -225,6 +225,98 @@ class WikiTests(unittest.TestCase):
         self.assertEqual([row[0] for row in refs], ["", "x.md", ""])
         self.assertEqual(verify_answer("x.md", ()).status, "unconfirmed")
 
+    def test_normalized_diagnostics_and_mcp_parser_without_opencode(self):
+        from mint.agent_diagnostics import ToolObservation, summarize
+        from mint.mcp_diagnostics import result_payloads
+        payload = {"kb_revision": "a" * 64, "status": "ok", "items": []}
+        self.assertEqual(list(result_payloads({"content": [
+            {"type": "text", "text": json.dumps(payload)}]})), [payload])
+        observation = ToolObservation("other", "completed", "search", (), "", "error", (), ())
+        self.assertEqual(summarize((3, 1, 0), (observation,)).observed_errors, 1)
+
+    def test_raw_capture_opt_in_only_and_discard(self):
+        start, _, finish = sample()
+        tool = event("tool_use", 5, tool="execute", state={"status": "completed",
+                     "output": "synthetic raw output", "input": {"query": "synthetic input"}})
+        def process(argv, **kwargs):
+            for raw in [start, tool, event("text", 6, text="answer"), finish]:
+                kwargs["on_line"](raw)
+        with tempfile.TemporaryDirectory() as cwd, \
+             patch.dict(os.environ, {"MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd}), \
+             patch.object(cli.shutil, "which", return_value="opencode.exe"), \
+             patch.object(cli, "_run_process", side_effect=process):
+            default = wiki.WikiJob("synthetic question", approved=True)
+            default._thread.join(5)
+            self.assertEqual(default.snapshot().status, "DONE")
+            self.assertFalse(default.capture_available())
+            self.assertIsNone(default.captured_events())
+            capture = wiki.WikiJob("synthetic question", approved=True, capture_events=True)
+            capture._thread.join(5)
+            self.assertEqual(capture.snapshot().status, "DONE")
+            self.assertTrue(capture.capture_available())
+            self.assertEqual([json.loads(line) for line in capture.captured_events().splitlines()],
+                             [json.loads(tool)])
+            self.assertNotIn("synthetic raw output", repr(capture.snapshot().observations))
+            capture.discard_capture()
+            self.assertFalse(capture.capture_available())
+            self.assertIsNone(capture.captured_events())
+
+    def test_exact_titles_and_revisions_do_not_guess(self):
+        from mint.source_verification import _aliases, _identity, _references, _norm
+        docs = {
+            "new.md": _identity("# Точный заголовок документа\n\nДокумент: ABC-01 · редакция 2.0\n"),
+            "old.md": _identity("# Точный заголовок документа\n\nДокумент: ABC-01 · редакция 1.0\n"),
+            "other.md": _identity("# Другой уникальный заголовок\n\nДокумент: DEF-02 · редакция 3.0\n"),
+        }
+        resolve = lambda line: _aliases(docs, line)
+        for line, expected in [
+            ("ABC-01 ред. 2.0: «One quote with four words.»", "new.md"),
+            ("ABC-01: «One quote with four words.»", ""),
+            ("ABC-01 ред. 9.0: «One quote with four words.»", ""),
+            ("old.md ABC-01 ред. 2.0: «One quote with four words.»", ""),
+            ("old.md ред. 2.0: «One quote with four words.»", ""),
+            ("new.md ред. 2.0: «One quote with four words.»", "new.md"),
+            ("missing.md ред. 2.0: «One quote with four words.»", ""),
+            ("Другой уникальный заголовок: «One quote with four words.»", "other.md"),
+            ("ABC-01 ред. 2.0\n> «One quote with four words.»", "new.md"),
+            ("ABC-01 ред. 2.0. DEF-02 ред. 3.0: «One quote with four words.»", ""),
+            ("ABC-01 ред. 2.0: «One quote with four words.»\n> continued quotation with four words", "new.md"),
+        ]:
+            with self.subTest(line=line):
+                self.assertEqual(list(_references(line, resolve))[-1][0], expected)
+        self.assertEqual(_norm('**Текст** «цитата»'), _norm('Текст "цитата"'))
+        self.assertNotEqual(_norm('пять повторов'), _norm('шесть повторов'))
+
+    def test_title_reference_verified_against_real_wiki_original(self):
+        from mint.source_verification import verify_answer
+        from hashlib import sha256
+        try:
+            from mint.wiki_mcp import KB_MANIFEST, KB_SOURCES_DIR
+        except ImportError:
+            self.skipTest("Wiki dependencies unavailable")
+        with tempfile.TemporaryDirectory() as cwd:
+            root = Path(cwd)
+            (root / KB_SOURCES_DIR).mkdir()
+            docs = {}
+            for name, version in [("v1.md", "1.0"), ("v2.md", "2.0"), ("unobserved.md", "3.0")]:
+                raw = ("# Тестовое описание механизма\n\nДокумент: ABC-01 · редакция " + version
+                       + "\n\nПодлинная фраза из исходного документа.").encode("utf-8")
+                (root / KB_SOURCES_DIR / name).write_bytes(raw)
+                docs[name] = {"source_sha256": sha256(raw).hexdigest()}
+            (root / KB_MANIFEST).write_text(json.dumps({"documents": docs}))
+            revision = trace.local_revision(cwd)
+            candidate = trace.WikiCandidate("mint", cwd, "/config", True, revision)
+            obs = tuple(item for name in ("v1.md", "v2.md") for item in trace.observe_tools(
+                {"tool":"mint_read_document","state":{"status":"completed","output":{
+                    "kb_revision":revision,"source":name,"source_sha256":docs[name]["source_sha256"]}}},
+                (candidate,)))
+            answer = ("ABC-01 ред. 2.0: «Подлинная фраза из исходного документа.»\n"
+                      "ABC-01 ред. 1.0: «Вымышленная фраза из исходного документа.»\n"
+                      "ABC-01 ред. 3.0: «Подлинная фраза из исходного документа.»")
+            result = verify_answer(answer, obs)
+            self.assertEqual([row[2] for row in result.quotes], ["match", "not_matched", "unchecked"])
+            self.assertNotIn("unobserved.md", dict(result.sources))
+
     def test_step_separation_actual_backend_and_lossless_fallback(self):
         start, _, finish = sample()
         tokens = json.loads(finish)["part"]["tokens"]
@@ -291,6 +383,7 @@ class WikiTests(unittest.TestCase):
             at.run()
             self.assertFalse(at.exception)
             self.assertTrue(at.button(key="oc_start").disabled)
+            self.assertFalse(at.checkbox(key="oc_capture").value)
             at.text_area(key="oc_wiki_prompt_ru").set_value("Full replacement").run()
             at.text_area(key="oc_wiki_question").set_value("Wiki question").run()
             at.checkbox(key="oc_approved").check().run()
@@ -306,6 +399,8 @@ class WikiTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0], "Full replacement\n\nWiki question")
             self.assertEqual(run.call_args.kwargs["cwd"], cwd)
             self.assertNotIn("timeout", run.call_args.kwargs)
+            self.assertIsNone(run.call_args.kwargs["on_raw_tool"])
+            self.assertFalse(at.checkbox(key="oc_capture").value)
 
 
 if __name__ == "__main__":

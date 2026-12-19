@@ -6,7 +6,7 @@ from threading import Event, Lock, Thread
 
 from .opencode_cli import CliError, OpenCodeCliBackend
 from .opencode_trace import configured_wikis, observe_tools, with_revisions
-from .opencode_verify import Verification, verify_answer
+from .source_verification import Verification, verify_answer
 
 
 def wiki_ui_enabled():
@@ -66,7 +66,7 @@ def wiki_config_candidates():
 
 class WikiJob:
     """One explicitly submitted question; worker never calls Streamlit."""
-    def __init__(self, prompt, *, approved=False):
+    def __init__(self, prompt, *, approved=False, capture_events=False):
         if approved is not True:
             raise CliError("EXECUTION_NOT_APPROVED")
         cwd = wiki_work_directory()
@@ -84,6 +84,8 @@ class WikiJob:
         self._observations = []
         self._steps = []
         self._verification = Verification()
+        self._capture_events = capture_events is True
+        self._raw_events = []
         self._thread = Thread(target=self._run, args=(prompt, cwd, _corporate_environment()), daemon=True)
         self._thread.start()
 
@@ -106,6 +108,29 @@ class WikiJob:
         with self._lock:
             self._observations.extend(items)
 
+    def _capture(self, raw):
+        # Only correlated tool events; no prompt, environment or stderr collection.
+        with self._lock:
+            if self._capture_events:
+                self._raw_events.append(raw if isinstance(raw, bytes) else raw.encode("utf-8"))
+
+    def capture_available(self):
+        with self._lock:
+            return bool(self._capture_events and self._raw_events)
+
+    def captured_events(self):
+        """Explicit local export; may contain confidential tool data."""
+        with self._lock:
+            if self._status in ("RUNNING", "VERIFYING") or not self._capture_events:
+                return None
+            return b"".join(line if line.endswith(b"\n") else line + b"\n"
+                            for line in self._raw_events)
+
+    def discard_capture(self):
+        with self._lock:
+            self._capture_events = False
+            self._raw_events.clear()
+
     def _run(self, prompt, cwd, env):
         try:
             try:
@@ -118,7 +143,8 @@ class WikiJob:
                 with self._lock:
                     self._config_unavailable = True
             result = OpenCodeCliBackend(approved=True).run(
-                prompt, cwd=cwd, cancel=self._cancel, on_event=self._event, env=env, on_tool=self._observe, on_step=self._step)
+                prompt, cwd=cwd, cancel=self._cancel, on_event=self._event, env=env, on_tool=self._observe, on_step=self._step,
+                on_raw_tool=self._capture if self._capture_events else None)
         except CliError as error:
             with self._lock:
                 self._status = "CANCELLED" if error.code == "CANCELLED" else "ERROR"
