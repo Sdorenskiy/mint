@@ -34,11 +34,18 @@ class WikiTests(unittest.TestCase):
             def process(argv, **kwargs):
                 self.assertEqual(kwargs["cwd"], cwd)
                 self.assertIsNone(kwargs["deadline"])
+                self.assertNotIn("MINT_CONFIG", kwargs["env"])
+                self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
+                self.assertNotIn("_MINT_DOTENV_KEYS", kwargs["env"])
+                self.assertEqual(kwargs["env"]["OPENCODE_CONFIG"], "corporate-fixture")
                 self.assertEqual(argv[1:], ["run", "--format", "json", "--archived", "Wiki question"])
                 for raw in [start, event("tool_use", 5, tool="mint_search"),
                             event("text", 6, text=text), finish]:
                     kwargs["on_line"](raw)
-            with patch.dict(os.environ, {"MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd}), \
+            with patch.dict(os.environ, {"MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd,
+                                         "_MINT_DOTENV_KEYS": "OPENAI_API_KEY,MINT_CONFIG",
+                                         "OPENAI_API_KEY": "mint-only-fixture", "MINT_CONFIG": "mint-only-fixture",
+                                         "OPENCODE_CONFIG": "corporate-fixture"}), \
                  patch.object(cli.shutil, "which", return_value="opencode.exe"), \
                  patch.object(cli, "_run_process", side_effect=process) as run:
                 job = wiki.WikiJob("Wiki question", approved=True)

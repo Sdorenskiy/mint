@@ -31,6 +31,15 @@ class WikiSnapshot:
     remote_state_unknown: bool
 
 
+def _corporate_environment():
+    """Do not inject MINT-local .env values into the previously approved CLI."""
+    env = dict(os.environ)
+    owned = env.pop("_MINT_DOTENV_KEYS", "").split(",")
+    for key in filter(None, owned):
+        env.pop(key, None)
+    return env
+
+
 class WikiJob:
     """One explicitly submitted question; worker never calls Streamlit."""
     def __init__(self, prompt, *, approved=False):
@@ -46,7 +55,7 @@ class WikiJob:
         self._result = None
         self._error = ""
         self._remote_state_unknown = False
-        self._thread = Thread(target=self._run, args=(prompt, cwd), daemon=True)
+        self._thread = Thread(target=self._run, args=(prompt, cwd, _corporate_environment()), daemon=True)
         self._thread.start()
 
     def _event(self, events, tools, unknown, text):
@@ -55,10 +64,10 @@ class WikiJob:
             if text:
                 self._parts.append(text)
 
-    def _run(self, prompt, cwd):
+    def _run(self, prompt, cwd, env):
         try:
             result = OpenCodeCliBackend(approved=True).run(
-                prompt, cwd=cwd, cancel=self._cancel, on_event=self._event)
+                prompt, cwd=cwd, cancel=self._cancel, on_event=self._event, env=env)
         except CliError as error:
             with self._lock:
                 self._status = "CANCELLED" if error.code == "CANCELLED" else "ERROR"

@@ -29,7 +29,7 @@ Use an existing separate local MINT instance for the pilot. Open http://127.0.0.
 same two environment variables before running run_mint.bat. No change to
 opencode.json, model selection or KB is required. The process must find the
 approved native CLI on PATH; project and tool configuration remain wholly
-operator-owned. The variable MINT_OPENCODE_CWD is mandatory and cannot be
+operator-owned. Values loaded by MINT from its own .env are excluded from the CLI child environment; existing shell variables are retained. MCP uses its approved project configuration and its own MINT environment. The variable MINT_OPENCODE_CWD is mandatory and cannot be
 provided by the browser. Without the opt-in the tab is absent.
 
 Open **OpenCode (experimental)**, enter an approved non-sensitive Wiki

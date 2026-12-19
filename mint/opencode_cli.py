@@ -176,7 +176,7 @@ def _kill_local(proc):
         proc.wait(timeout=2)
 
 
-def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
+def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False, env=None):
     """Stream stdout without answer limits or automatic retries."""
     if cancel is not None and cancel.is_set():
         raise CliError("CANCELLED")
@@ -185,7 +185,7 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
     try:
         proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                shell=False, start_new_session=os.name == "posix")
+                                shell=False, start_new_session=os.name == "posix", env=env)
     except OSError:
         raise CliError("CLI_START_FAILED") from None
     chunks = queue.Queue(maxsize=8)
@@ -286,7 +286,7 @@ class OpenCodeCliBackend:
         self.event_diagnostics = ()
         self.event_count = self.tool_count = self.unknown_count = 0
 
-    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None):
+    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None):
         self._reset_diagnostics()
         if not self.approved:
             raise CliError("EXECUTION_NOT_APPROVED")
@@ -300,7 +300,8 @@ class OpenCodeCliBackend:
             raise CliError("CANCELLED")
         if cwd is not None and (not os.path.isabs(cwd) or not os.path.isdir(cwd)):
             raise CliError("INVALID_WORK_DIRECTORY")
-        executable = shutil.which("opencode")
+        executable = (shutil.which("opencode") if env is None else
+                      shutil.which("opencode", path=env.get("PATH", os.defpath)))
         if not executable:
             raise CliError("CLI_NOT_FOUND")
         executable = os.path.abspath(executable)
@@ -321,7 +322,7 @@ class OpenCodeCliBackend:
                              events.text[-1] if len(events.text) > previous else "")
             try:
                 _run_process([executable, "run", "--format", "json", "--archived", prompt],
-                             cwd=cwd, deadline=deadline, cancel=cancel, on_line=feed, live=True)
+                             cwd=cwd, deadline=deadline, cancel=cancel, on_line=feed, live=True, env=env)
                 try:
                     return events.result(round((monotonic() - start) * 1000))
                 except CliError as error:
