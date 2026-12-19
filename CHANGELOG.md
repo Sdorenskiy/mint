@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Report structured inner tool errors and unrecognized execute results separately; show native running status and independently check recognizable filenames and quotations against one matching local Wiki snapshot and observed source hashes. No agent changes or retries.
+
 - Render OpenCode answers as Markdown with original text available; separate completed text-only final steps from progress without dropping ambiguous text. Recognize structured Wiki results inside execute and label unresolved formats, without changing transport, prompt, model or RAG/MCP.
 
 - Show configured Wiki MCP candidates separately from actual OpenCode tool observations, matching reported snapshot fingerprints to local KB paths and displaying source metadata; unknown or ambiguous identity is explicitly labeled. No agent or KB configuration changes.
