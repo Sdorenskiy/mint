@@ -6,6 +6,7 @@ from threading import Event, Lock, Thread
 
 from .opencode_cli import CliError, OpenCodeCliBackend
 from .opencode_trace import configured_wikis, observe_tools, with_revisions
+from .opencode_verify import Verification, verify_answer
 
 
 def wiki_ui_enabled():
@@ -34,6 +35,7 @@ class WikiSnapshot:
     config_unavailable: bool = False
     observations: tuple = ()
     steps: tuple = ()
+    verification: Verification = Verification()
 
     def split_answer(self):
         """Separate a terminal text-only step; never discard ambiguous text."""
@@ -81,6 +83,7 @@ class WikiJob:
         self._config_unavailable = False
         self._observations = []
         self._steps = []
+        self._verification = Verification()
         self._thread = Thread(target=self._run, args=(prompt, cwd, _corporate_environment()), daemon=True)
         self._thread.start()
 
@@ -128,7 +131,14 @@ class WikiJob:
                 self._error = "INTERNAL_ERROR"
                 self._remote_state_unknown = True
         else:
+            # Retain the agent answer even if the optional local check fails.
             with self._lock:
+                self._status = "VERIFYING"
+                interim = WikiSnapshot("DONE", result.text, self._counts, result, "", False,
+                                       observations=tuple(self._observations), steps=tuple(self._steps))
+            verification = verify_answer(interim.split_answer()[1], interim.observations, self._cancel)
+            with self._lock:
+                self._verification = verification
                 self._result = result
                 self._parts.clear()
                 self._status = "DONE"
@@ -142,4 +152,4 @@ class WikiJob:
             return WikiSnapshot(self._status, text, self._counts, self._result,
                                 self._error, self._remote_state_unknown, self._candidates,
                                 self._config_unavailable, tuple(self._observations),
-                                tuple(self._steps))
+                                tuple(self._steps), self._verification)

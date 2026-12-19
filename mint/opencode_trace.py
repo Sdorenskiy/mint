@@ -44,6 +44,7 @@ class ToolObservation:
     evidence: str = "direct"
     output_kind: str = ""
     output_schema: tuple[str, ...] = ()
+    error_code: str = ""
 
 
 def _candidate_files(cwd, env):
@@ -270,6 +271,21 @@ def _execute_operation(payload):
     return ""
 
 
+def _result_error(value):
+    return (value.get("isError") is True or value.get("is_error") is True
+            or value.get("status") == "error")
+
+
+def _safe_error_code(value):
+    error = value.get("error")
+    code = error.get("code") if isinstance(error, dict) else None
+    # Only existing WikiAccess codes; arbitrary remote error text is private.
+    return code if code in ("wiki_error", "source_unavailable", "source_changed",
+                            "source_too_large", "conversion_failed", "invalid_source",
+                            "invalid_argument", "kb_changed", "scope_violation",
+                            "internal_error") else ""
+
+
 def _execute_payloads(value):
     """Only structured output/known result envelopes, never tool input or prose.
 
@@ -296,7 +312,8 @@ def _execute_payloads(value):
         elif isinstance(item, list):
             stack.extend(reversed(item))
         elif isinstance(item, dict):
-            if item.get("isError") is True or item.get("is_error") is True or item.get("status") == "error":
+            if _result_error(item):
+                yield item
                 continue
             if "kb_revision" in item:
                 # Never descend into a Wiki result's text, sources or diagnostics.
@@ -318,11 +335,22 @@ def observe_tools(part, candidates):
     """
     base = observe_tool(part, candidates)
     if base.tool != "execute" or base.state != "completed":
+        if base.state == "completed" and base.operation:
+            for payload in _execute_payloads(part.get("state", {}).get("output")):
+                if _result_error(payload):
+                    return (replace(base, revision="", matching_paths=(), sources=(),
+                                    result_status="error", error_code=_safe_error_code(payload)),)
         return (base,)
     state = part.get("state", {})
     output = state.get("output")
     found = []
     for payload in _execute_payloads(output):
+        if _result_error(payload):
+            item = replace(base, evidence="execute_error", result_status="error",
+                           error_code=_safe_error_code(payload))
+            if item not in found:
+                found.append(item)
+            continue
         op = _execute_operation(payload)
         if not op:
             continue

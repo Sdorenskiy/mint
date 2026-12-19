@@ -44,6 +44,8 @@ def _show_observations(snapshot):
                 st.text(tr("Операция MCP:") + " " + item.operation)
             if item.evidence == "execute_result":
                 st.caption(tr("Результат распознан внутри execute; прямой вызов MCP не подтверждён."))
+            elif item.evidence == "execute_error":
+                st.warning(tr("Внутри execute обнаружен признак ошибки инструмента; сервер не установлен."))
             elif item.evidence == "execute_unknown":
                 st.caption(tr("Формат результата execute не распознан: {kind}.", kind=item.output_kind))
                 if item.output_schema:
@@ -52,6 +54,8 @@ def _show_observations(snapshot):
                 st.text(tr("Имя сервера по настройкам:") + " " + ", ".join(item.servers))
             if item.result_status:
                 st.text(tr("Статус результата:") + " " + item.result_status)
+            if item.error_code:
+                st.text(item.error_code)
             if item.revision:
                 st.text("kb_revision: " + item.revision)
                 if item.matching_paths:
@@ -86,15 +90,47 @@ def _show_progress(text):
             st.text(text)
 
 
+def _show_verification(verification):
+    with st.expander(tr("Локальная проверка источников и цитат"), expanded=True):
+        st.caption(tr("Сверка только по одному совпавшему снимку и оригиналам с хешами из событий. Не проверяет смысл, разделы и полноту ответа; нераспознанные ссылки не проверены."))
+        if verification.status != "checked":
+            st.info(tr("Проверка недоступна или не завершена: {status}.", status=verification.status))
+            return
+        labels = {
+            "not_indexed": tr("Нет имени в манифесте снимка"),
+            "not_observed": tr("Нет однозначного хеша в событиях"),
+            "unavailable": tr("Оригинал не подтверждён"),
+            "verified": tr("Оригинал и хеш совпали"),
+            "match": tr("Текст найден в оригинале"),
+            "not_matched": tr("Точное совпадение не найдено"),
+            "unchecked": tr("Не проверено"),
+        }
+        if not verification.sources and not verification.quotes:
+            st.info(tr("Распознаваемых имён файлов и цитат нет."))
+        for name, state in verification.sources:
+            st.text(name + " — " + labels[state])
+        for name, quote, state in verification.quotes:
+            st.text((name + " — " if name else "") + labels[state] + ": " + quote)
+
+
 def _show(job, snapshot):
     events, tools, unknown = snapshot.counts
     st.caption(tr("События: {events}; вызовы инструментов: {tools}; неизвестные события: {unknown}",
                   events=events, tools=tools, unknown=unknown))
-    st.caption(tr("MCP Вики, права инструментов, модель и ссылки независимо не проверены."))
+    st.caption(tr("Прямые вызовы MCP, права инструментов и модель независимо не проверены."))
+    unresolved = sum(item.evidence == "execute_unknown" for item in snapshot.observations)
+    errors = sum(item.state == "error" or item.result_status == "error"
+                 for item in snapshot.observations)
+    st.caption(tr("Нераспознанные результаты execute: {unknown}; признаки ошибок инструментов: {errors}.",
+                  unknown=unresolved, errors=errors))
     _show_observations(snapshot)
     st.caption("SHA-256: " + job.prompt_hash)
-    if snapshot.status == "RUNNING":
-        st.info(tr("OpenCode выполняет запрос."))
+    if snapshot.status == "VERIFYING":
+        st.status(tr("Локальная проверка источников и цитат"), state="running", expanded=False)
+        if st.button(tr("Отменить проверку"), key="oc_cancel_verify"):
+            job.cancel()
+    elif snapshot.status == "RUNNING":
+        st.status(tr("OpenCode выполняет запрос."), state="running", expanded=False)
         if st.button(tr("Отменить OpenCode"), key="oc_cancel"):
             job.cancel()
         # All text is tentative until the final step is complete.
@@ -108,6 +144,7 @@ def _show(job, snapshot):
         if snapshot.steps and not separated:
             st.caption(tr("Финальный шаг не отделён однозначно: показан весь текст."))
         _show_answer(answer)
+        _show_verification(snapshot.verification)
         usage = snapshot.result.usage
         st.caption(tr("Вход: {input}; выход: {output}; рассуждения: {reasoning}; кэш чтение/запись: {read}/{write}; мс: {ms}",
                       input=usage.input, output=usage.output, reasoning=usage.reasoning,
@@ -127,12 +164,12 @@ def render_opencode_wiki():
     st.caption(tr("Используется существующий профиль OpenCode и его MCP MINT. MINT не меняет модель, настройки или права и не подтверждает вызовы инструментов автоматически."))
     job = st.session_state.get("oc_wiki_job")
     current = job.snapshot() if job is not None else None
-    running = current is not None and current.status == "RUNNING"
+    running = current is not None and current.status in ("RUNNING", "VERIFYING")
     if running:
         @st.fragment(run_every=1)
         def progress():
             snapshot = job.snapshot()
-            if snapshot.status != "RUNNING":
+            if snapshot.status not in ("RUNNING", "VERIFYING"):
                 st.rerun()
             _show(job, snapshot)
         progress()

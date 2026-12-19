@@ -163,13 +163,67 @@ class WikiTests(unittest.TestCase):
         self.assertTrue(all(r.evidence == "execute_result" and not r.servers for r in results))
         self.assertNotIn("PRIVATE", repr(results))
         self.assertEqual(len(execute(json.dumps(search) + "\n" + json.dumps(listing))), 2)
+        errors = execute({"results": [search, {"status": "error", "error": {
+            "code": "source_unavailable", "message": "PRIVATE_CONTENT"}},
+            {"isError": True, "content": [reading]}]})
+        self.assertEqual([r.evidence for r in errors],
+                         ["execute_result", "execute_error", "execute_error"])
+        self.assertEqual(errors[1].error_code, "source_unavailable")
+        self.assertEqual(errors[2].result_status, "error")
+        self.assertFalse(errors[2].revision)
+        self.assertNotIn("PRIVATE", repr(errors))
+        self.assertEqual(execute({"status": "error", "error": {"code": "PRIVATE"}})[0].error_code, "")
+
         for output in ("model claims " + json.dumps(search), {"kb_revision": "a" * 64},
-                       {"isError": True, "content": [search]}, {"input": search}, "PRIVATE_RAW"):
+                       {"input": search}, "PRIVATE_RAW"):
             result = execute(output)
             self.assertEqual(len(result), 1)
             self.assertEqual(result[0].evidence, "execute_unknown")
             self.assertFalse(result[0].revision)
             self.assertNotIn("PRIVATE", repr(result))
+
+    def test_local_verification_checks_only_matched_hash_bound_sources(self):
+        from mint.opencode_verify import verify_answer
+        import hashlib
+        try:
+            from mint.wiki_mcp import KB_MANIFEST, KB_SOURCES_DIR
+        except ImportError:
+            self.skipTest("Wiki dependencies unavailable")
+        with tempfile.TemporaryDirectory() as cwd:
+            root = Path(cwd)
+            (root / KB_SOURCES_DIR).mkdir()
+            raw = "The original contains a genuine quotation.".encode()
+            (root / KB_SOURCES_DIR / "test.md").write_bytes(raw)
+            digest = hashlib.sha256(raw).hexdigest()
+            (root / KB_MANIFEST).write_text(json.dumps({"documents": {
+                "test.md": {"source_sha256": digest},
+                "other.md": {"source_sha256": digest}}}))
+            revision = trace.local_revision(cwd)
+            candidate = trace.WikiCandidate("mint", cwd, "/config", True, revision)
+            obs = trace.observe_tools({"tool": "mint_read_document", "state": {
+                "status": "completed", "output": {"kb_revision": revision,
+                "source": "test.md", "source_sha256": digest}}}, (candidate,))
+            answer = ("test.md: «The original contains a genuine quotation.»\n"
+                      "test.md: «The original contains a fabricated quotation.»\n"
+                      "other.md: «The original contains a genuine quotation.»\n"
+                      "missing.md: «This is a missing source.»")
+            result = verify_answer(answer, obs)
+            self.assertEqual(result.status, "checked")
+            self.assertEqual(dict(result.sources), {"test.md": "verified",
+                             "other.md": "not_observed", "missing.md": "not_indexed"})
+            self.assertEqual([row[2] for row in result.quotes],
+                             ["match", "not_matched", "unchecked", "unchecked"])
+            self.assertEqual(verify_answer(answer, ()).status, "unconfirmed")
+            (root / KB_SOURCES_DIR / "test.md").write_text("changed")
+            self.assertEqual(dict(verify_answer(answer, obs).sources)["test.md"], "unavailable")
+
+    def test_verification_never_guesses_quote_source(self):
+        from mint.opencode_verify import _references, verify_answer
+        refs = tuple(_references("x.md y.md «One quote has multiple sources.»\n"
+                                 "x.md\n> «One quote has explicit source.»\n"
+                                 "No file «One quote has no source.»"))
+        self.assertEqual([row[0] for row in refs], ["", "x.md", ""])
+        self.assertEqual(verify_answer("x.md", ()).status, "unconfirmed")
 
     def test_step_separation_actual_backend_and_lossless_fallback(self):
         start, _, finish = sample()
