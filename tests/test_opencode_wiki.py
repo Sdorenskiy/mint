@@ -38,7 +38,8 @@ class WikiTests(unittest.TestCase):
                 self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
                 self.assertNotIn("_MINT_DOTENV_KEYS", kwargs["env"])
                 self.assertEqual(kwargs["env"]["OPENCODE_CONFIG"], "corporate-fixture")
-                self.assertEqual(argv[1:], ["run", "--format", "json", "--archived", "Wiki question"])
+                self.assertEqual(argv[1:], ["run", "--format", "json", "--archived"])
+                self.assertEqual(kwargs["input_data"], b"Wiki question")
                 for raw in [start, event("tool_use", 5, tool="mint_search"),
                             event("text", 6, text=text), finish]:
                     kwargs["on_line"](raw)

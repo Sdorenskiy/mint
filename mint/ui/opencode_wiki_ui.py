@@ -38,7 +38,7 @@ def _show(job, snapshot):
 
 def render_opencode_wiki():
     st.subheader(tr("OpenCode — вопросы по Вики (эксперимент)"))
-    st.warning(tr("Только доверенный локальный однопользовательский режим. Вопрос виден в аргументах CLI; используйте только разрешённые несекретные тексты. OpenCode может хранить сессию."))
+    st.warning(tr("Только доверенный локальный однопользовательский режим. Вопрос передаётся через stdin, не через аргументы CLI. Соблюдайте корпоративные правила: OpenCode может хранить сессию."))
     st.caption(tr("Используется существующий профиль OpenCode и его MCP MINT. MINT не меняет модель, настройки или права и не подтверждает вызовы инструментов автоматически."))
     job = st.session_state.get("oc_wiki_job")
     current = job.snapshot() if job is not None else None
@@ -87,7 +87,7 @@ def render_opencode_wiki():
     prompt = instruction + "\n\n" + question if instruction else question
     with st.expander(tr("Точный текст запроса OpenCode")):
         st.text(prompt)
-    approved = st.checkbox(tr("Подтверждаю разрешённый профиль OpenCode, доступ к нужной Вики и несекретный вопрос."),
+    approved = st.checkbox(tr("Подтверждаю разрешённый профиль OpenCode и доступ к нужной Вики."),
                            key="oc_approved")
     if st.button(tr("Спросить OpenCode"), key="oc_start", disabled=not (approved and question.strip())):
         try:

@@ -5,7 +5,7 @@ string has a translation with the same {placeholders}."""
 
 EN = {
     "Спросить OpenCode": "Ask OpenCode",
-    "Подтверждаю разрешённый профиль OpenCode, доступ к нужной Вики и несекретный вопрос.": "I confirm the approved OpenCode profile, access to the intended Wiki and non-sensitive question.",
+    "Подтверждаю разрешённый профиль OpenCode и доступ к нужной Вики.": "I confirm the approved OpenCode profile and access to the intended Wiki.",
     "Точный текст запроса OpenCode": "Exact OpenCode prompt",
     "Вопрос по Вики": "Wiki question",
     "Инструкция для OpenCode": "OpenCode instruction",
@@ -13,7 +13,7 @@ EN = {
     "OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.": "OpenCode unavailable ({code}). Check MINT_OPENCODE_CWD in the launch environment.",
     "Очистить результат OpenCode": "Clear OpenCode result",
     "Используется существующий профиль OpenCode и его MCP MINT. MINT не меняет модель, настройки или права и не подтверждает вызовы инструментов автоматически.": "Uses the existing OpenCode profile and its MINT MCP. MINT does not change the model, settings or permissions, or auto-approve tool calls.",
-    "Только доверенный локальный однопользовательский режим. Вопрос виден в аргументах CLI; используйте только разрешённые несекретные тексты. OpenCode может хранить сессию.": "Trusted local single-user mode only. The question is visible in CLI arguments; use only approved non-sensitive text. OpenCode may retain the session.",
+    "Только доверенный локальный однопользовательский режим. Вопрос передаётся через stdin, не через аргументы CLI. Соблюдайте корпоративные правила: OpenCode может хранить сессию.": "Trusted local single-user mode only. The question is passed through stdin, not CLI arguments. Follow corporate policy: OpenCode may retain the session.",
     "OpenCode — вопросы по Вики (эксперимент)": "OpenCode — Wiki questions (experimental)",
     "Неполный ответ": "Incomplete answer",
     "Остановка фоновой задачи OpenCode не подтверждена. Проверьте её перед новым запросом.": "OpenCode background cancellation is unconfirmed. Check it before another request.",
