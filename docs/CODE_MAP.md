@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `f57f086da637842927cf21c42b1fef4240f531c7`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `df54a87b1a02f1259fdca46c8761dd75141075a9`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -52,6 +52,8 @@ static/                # статические ресурсы
 UI: app — маршрутизация; tab_* — пользовательские сценарии; draft_*_ui — интерфейс одноимённого ядра; draft_wizard_state — переходы и сброс; draft_review_view — области согласования; document_edit_chat — правки старого Word; graph_*_ui, project_graph_ui, mcp_operator_ui — граф и MCP; common, theme — общие элементы и оформление; sidebar — база и настройки; audit_review — разбор аудита; cards_page — карточки; feedback — обратная связь; prompts_page — промпты; quality — диагностика.
 
 ## OpenCode (эксперимент)
+
+PR122: опциональная вкладка через MINT_OPENCODE_UI и операторский MINT_OPENCODE_CWD: ui/app.py → ui/opencode_wiki_ui.py → opencode_wiki.py → opencode_cli.py. OpenCode сам выбирает существующие инструменты wiki_mcp из корпоративного профиля; модель, RAG и MCP не меняются. Сеансовая фоновая задача, поток текста, ручная отмена, полное замещение инструкции, хеш точного промпта. Только несекретные вопросы через argv. Тесты: test_opencode_wiki.py и test_opencode_cli.py.
 
 `mint/agent_backend.py` — минимальный контракт результата и расхода (таймаут необязателен); `mint/opencode_cli.py` — экспериментальный opt-in CLI через штатную конфигурацию без лимитов объёма, строки, числа событий и шагов, с потоковым чтением, корреляцией, суммой заявленного расхода, ручной отменой (без гарантии остановки фоновой задачи). Не является рабочим интерфейсом для приватных данных: аргументы командной строки видимы локально. `tools/opencode_smoke.py --cli-pilot` — отдельный публичный синтетический запрос OK и проверка результата; обезличенный отчёт хранит последние 64 записи и общие счётчики, не прерывая агент; замеченные неизвестные события и инструменты делают пилот неподтверждённым. `tests/test_opencode_cli.py` — длинные и многошаговые синтетические потоки, отмена, отчёты; HTTP V1 независим.
 
@@ -152,6 +154,7 @@ UI: app — маршрутизация; tab_* — пользовательски
 - mint/neo4j_graph_store.py
 - mint/opencode_cli.py
 - mint/opencode_client.py
+- mint/opencode_wiki.py
 - mint/parallel.py
 - mint/parsing.py
 - mint/passages.py
@@ -199,6 +202,7 @@ UI: app — маршрутизация; tab_* — пользовательски
 - mint/ui/graph_operator_ui.py
 - mint/ui/graph_search_ui.py
 - mint/ui/mcp_operator_ui.py
+- mint/ui/opencode_wiki_ui.py
 - mint/ui/project_graph_ui.py
 - mint/ui/prompts_page.py
 - mint/ui/quality.py

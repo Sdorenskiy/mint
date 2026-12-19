@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import threading
 from collections import deque
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from math import isfinite
 from time import monotonic
 
@@ -275,7 +275,8 @@ class OpenCodeCliBackend:
 
     The caller must explicitly approve the corporate CLI and permissions.
     Prompts are command-line arguments: use only approved non-sensitive input
-    until a private-input transport is validated. No UI is enabled by this PR.
+    until a private-input transport is validated. An explicit operator-owned
+    project directory may be selected to reuse its existing MCP settings.
     """
     def __init__(self, *, approved=False):
         self.approved = approved is True
@@ -285,7 +286,7 @@ class OpenCodeCliBackend:
         self.event_diagnostics = ()
         self.event_count = self.tool_count = self.unknown_count = 0
 
-    def run(self, prompt, *, timeout=None, cancel=None):
+    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None):
         self._reset_diagnostics()
         if not self.approved:
             raise CliError("EXECUTION_NOT_APPROVED")
@@ -297,6 +298,8 @@ class OpenCodeCliBackend:
             raise CliError("INVALID_CANCEL")
         if cancel is not None and cancel.is_set():
             raise CliError("CANCELLED")
+        if cwd is not None and (not os.path.isabs(cwd) or not os.path.isdir(cwd)):
+            raise CliError("INVALID_WORK_DIRECTORY")
         executable = shutil.which("opencode")
         if not executable:
             raise CliError("CLI_NOT_FOUND")
@@ -305,11 +308,20 @@ class OpenCodeCliBackend:
             raise CliError("NATIVE_EXE_REQUIRED")
         start = monotonic()
         deadline = None if timeout is None else start + timeout
-        with tempfile.TemporaryDirectory(prefix="mint-opencode-pilot-") as cwd:
+        directory = (tempfile.TemporaryDirectory(prefix="mint-opencode-pilot-")
+                     if cwd is None else nullcontext(cwd))
+        with directory as cwd:
             events = _TextEvents()
+
+            def feed(raw):
+                previous = len(events.text)
+                events.feed(raw)
+                if on_event is not None:
+                    on_event(events.event_count, events.tool_count, events.unknown_count,
+                             events.text[-1] if len(events.text) > previous else "")
             try:
                 _run_process([executable, "run", "--format", "json", "--archived", prompt],
-                             cwd=cwd, deadline=deadline, cancel=cancel, on_line=events.feed, live=True)
+                             cwd=cwd, deadline=deadline, cancel=cancel, on_line=feed, live=True)
                 try:
                     return events.result(round((monotonic() - start) * 1000))
                 except CliError as error:

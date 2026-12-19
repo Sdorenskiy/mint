@@ -1066,3 +1066,7 @@ draft_direct_review: |-
   First compare every source section, table row and appendix with the draft: find omissions, distortions, unsupported details and obligations of other systems. Needs establish goals; design decisions refine responsibility and technical solutions. Also check the reverse direction: every obligation in the draft must have a source.
   Check AND/OR/ONLY/NOT, obligation, conditions, exceptions, prohibitions, operating windows, numbers, units and measurement conditions, directions, package types, formats, fields and data categories. Do not turn examples or open questions into requirements. Restore omissions, correct distortions, remove unsupported content; preserve everything already correct and exact selected section headings. Do not change scope.
   Return only the complete revised Markdown, not findings, patches or a shortened summary. Preserve source references (document ID and exact section or table). Do not add unrequested sections or claim completeness is proven.
+
+# OpenCode Wiki experiment
+opencode_wiki_instruction: |-
+  Use the connected MINT MCP to answer the Wiki question. Choose list_documents, search and read_document as needed. Check result status. Support facts with document names, sections and quotations. Do not treat missing search results as absence of a fact. If evidence is missing or MCP is unavailable, state this explicitly.
