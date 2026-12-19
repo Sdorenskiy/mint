@@ -89,6 +89,13 @@ def _aliases(identities, line):
     clean = _norm(line)
     unquoted = _norm(re.sub(r'«[^«»]*»', ' ', line))
     revisions = set(_REV.findall(unquoted))
+    # Explicit filenames must also agree with an explicitly cited revision.
+    # A missing revision in the verified original cannot establish agreement.
+    explicit = _names(line)
+    if revisions and explicit and (len(revisions) != 1 or any(
+            name not in identities or identities[name][2] not in revisions
+            for name in explicit)):
+        return ("",)
     by_id = []
     titles = []
     seen_codes = set()
