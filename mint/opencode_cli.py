@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import threading
 from collections import deque
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from math import isfinite
 from time import monotonic
 
@@ -176,20 +176,46 @@ def _kill_local(proc):
         proc.wait(timeout=2)
 
 
-def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
-    """Stream stdout without answer limits or automatic retries."""
+def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False, env=None, input_data=None):
+    """Send UTF-8 input via a pipe while reading stdout; no limits or retries."""
     if cancel is not None and cancel.is_set():
         raise CliError("CANCELLED")
     if deadline is not None and monotonic() >= deadline:
         raise CliError("TIMEOUT")
     try:
-        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL,
+        proc = subprocess.Popen(argv, cwd=cwd,
+                                stdin=subprocess.PIPE if input_data is not None else subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                shell=False, start_new_session=os.name == "posix")
+                                shell=False, start_new_session=os.name == "posix", env=env)
     except OSError:
         raise CliError("CLI_START_FAILED") from None
     chunks = queue.Queue(maxsize=8)
     stopped = threading.Event()
+    input_done = threading.Event()
+    input_failed = threading.Event()
+
+    def writer():
+        # Write concurrently: the agent can emit events before consuming all
+        # input. A synchronous write could deadlock on two full OS pipes.
+        try:
+            with proc.stdin:
+                remaining = memoryview(input_data)
+                while remaining and not stopped.is_set():
+                    count = os.write(proc.stdin.fileno(), remaining[:65536])
+                    if count <= 0:
+                        raise OSError("stdin write did not progress")
+                    remaining = remaining[count:]
+        except (OSError, ValueError):
+            input_failed.set()
+        finally:
+            input_done.set()
+
+    input_thread = None
+    if input_data is not None:
+        input_thread = threading.Thread(target=writer, daemon=True)
+        input_thread.start()
+    else:
+        input_done.set()
 
     def put(value):
         while not stopped.is_set():
@@ -217,6 +243,8 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
         while True:
             if cancel is not None and cancel.is_set():
                 raise CliError("CANCELLED")
+            if input_failed.is_set():
+                raise CliError("CLI_STDIN_WRITE_FAILED")
             left = 0.05 if deadline is None else deadline - monotonic()
             if left <= 0:
                 raise CliError("TIMEOUT")
@@ -246,6 +274,8 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
         while proc.poll() is None:
             if cancel is not None and cancel.is_set():
                 raise CliError("CANCELLED")
+            if input_failed.is_set():
+                raise CliError("CLI_STDIN_WRITE_FAILED")
             left = 0.05 if deadline is None else deadline - monotonic()
             if left <= 0:
                 raise CliError("TIMEOUT")
@@ -253,6 +283,15 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
                 proc.wait(timeout=min(0.05, left))
         if proc.returncode != 0:
             raise CliError("CLI_EXIT_FAILED")
+        # A successful exit is not sufficient if the request could not be
+        # written completely. Keep cancellation operative even here.
+        while not input_done.wait(0.05):
+            if cancel is not None and cancel.is_set():
+                raise CliError("CANCELLED")
+            if deadline is not None and monotonic() >= deadline:
+                raise CliError("TIMEOUT")
+        if input_failed.is_set():
+            raise CliError("CLI_STDIN_WRITE_FAILED")
         if cancel is not None and cancel.is_set():
             raise CliError("CANCELLED")
         if deadline is not None and monotonic() >= deadline:
@@ -267,6 +306,8 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False):
         if not success:
             _kill_local(proc)
         thread.join(timeout=1)
+        if input_thread is not None:
+            input_thread.join(timeout=1)
         proc.stdout.close()
 
 
@@ -274,8 +315,9 @@ class OpenCodeCliBackend:
     """Experimental transport, not a production permission boundary.
 
     The caller must explicitly approve the corporate CLI and permissions.
-    Prompts are command-line arguments: use only approved non-sensitive input
-    until a private-input transport is validated. No UI is enabled by this PR.
+    Prompts are sent over stdin, never included in argv. OpenCode retains its
+    own session and permission policies. An explicit operator-owned project
+    directory may be selected to reuse its existing MCP settings.
     """
     def __init__(self, *, approved=False):
         self.approved = approved is True
@@ -285,19 +327,26 @@ class OpenCodeCliBackend:
         self.event_diagnostics = ()
         self.event_count = self.tool_count = self.unknown_count = 0
 
-    def run(self, prompt, *, timeout=None, cancel=None):
+    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None):
         self._reset_diagnostics()
         if not self.approved:
             raise CliError("EXECUTION_NOT_APPROVED")
-        if not isinstance(prompt, str) or not prompt.strip() or prompt.lstrip().startswith("-") or "\0" in prompt:
+        if not isinstance(prompt, str) or not prompt.strip():
             raise CliError("INVALID_PROMPT")
+        try:
+            input_data = prompt.encode("utf-8")
+        except UnicodeEncodeError:
+            raise CliError("INVALID_PROMPT") from None
         if timeout is not None and (type(timeout) not in (int, float) or timeout <= 0 or not isfinite(timeout)):
             raise CliError("INVALID_TIMEOUT")
         if cancel is not None and not isinstance(cancel, threading.Event):
             raise CliError("INVALID_CANCEL")
         if cancel is not None and cancel.is_set():
             raise CliError("CANCELLED")
-        executable = shutil.which("opencode")
+        if cwd is not None and (not os.path.isabs(cwd) or not os.path.isdir(cwd)):
+            raise CliError("INVALID_WORK_DIRECTORY")
+        executable = (shutil.which("opencode") if env is None else
+                      shutil.which("opencode", path=env.get("PATH", os.defpath)))
         if not executable:
             raise CliError("CLI_NOT_FOUND")
         executable = os.path.abspath(executable)
@@ -305,11 +354,21 @@ class OpenCodeCliBackend:
             raise CliError("NATIVE_EXE_REQUIRED")
         start = monotonic()
         deadline = None if timeout is None else start + timeout
-        with tempfile.TemporaryDirectory(prefix="mint-opencode-pilot-") as cwd:
+        directory = (tempfile.TemporaryDirectory(prefix="mint-opencode-pilot-")
+                     if cwd is None else nullcontext(cwd))
+        with directory as cwd:
             events = _TextEvents()
+
+            def feed(raw):
+                previous = len(events.text)
+                events.feed(raw)
+                if on_event is not None:
+                    on_event(events.event_count, events.tool_count, events.unknown_count,
+                             events.text[-1] if len(events.text) > previous else "")
             try:
-                _run_process([executable, "run", "--format", "json", "--archived", prompt],
-                             cwd=cwd, deadline=deadline, cancel=cancel, on_line=events.feed, live=True)
+                _run_process([executable, "run", "--format", "json", "--archived"],
+                             cwd=cwd, deadline=deadline, cancel=cancel, on_line=feed, live=True,
+                             env=env, input_data=input_data)
                 try:
                     return events.result(round((monotonic() - start) * 1000))
                 except CliError as error:

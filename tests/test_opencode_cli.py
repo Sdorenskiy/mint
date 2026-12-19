@@ -167,7 +167,7 @@ class AdapterTest(unittest.TestCase):
             with self.assertRaisesRegex(cli.CliError, "EXECUTION_NOT_APPROVED"):
                 cli.OpenCodeCliBackend().run(PILOT_PROMPT)
             with self.assertRaisesRegex(cli.CliError, "INVALID_PROMPT"):
-                cli.OpenCodeCliBackend(approved=True).run("--auto")
+                cli.OpenCodeCliBackend(approved=True).run("  ")
             which.assert_not_called()
 
     def test_exact_command_default_model_no_auto_no_server(self):
@@ -182,11 +182,20 @@ class AdapterTest(unittest.TestCase):
             self.assertEqual(result.text, "\n\nOK")
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0][1:],
-                             ["run", "--format", "json", "--archived", "synthetic task"])
+                             ["run", "--format", "json", "--archived"])
+            self.assertEqual(run.call_args.kwargs["input_data"], b"synthetic task")
             self.assertTrue(run.call_args.kwargs["live"])
 
+    def test_flag_like_and_multiline_prompt_is_data_not_arguments(self):
+        prompt = "--auto\nПривет, 世界!\n  trailing spaces  "
+        with patch.object(cli.shutil, "which", return_value="opencode.exe"), \
+                patch.object(cli, "_run_process", side_effect=lambda argv, **kw: [kw["on_line"](x) for x in sample()]) as run:
+            cli.OpenCodeCliBackend(approved=True).run(prompt)
+            self.assertEqual(run.call_args.args[0][1:], ["run", "--format", "json", "--archived"])
+            self.assertEqual(run.call_args.kwargs["input_data"], prompt.encode("utf-8"))
+
     def test_no_retry_on_incompatible_output_or_timeout(self):
-        for failure in ("INVALID_JSON", "TIMEOUT", "CLI_EXIT_FAILED"):
+        for failure in ("INVALID_JSON", "TIMEOUT", "CLI_EXIT_FAILED", "CLI_STDIN_WRITE_FAILED"):
             with self.subTest(failure=failure):
                 with patch.object(cli.shutil, "which", return_value="opencode.exe"), \
                         patch.object(cli, "_run_process",
@@ -240,7 +249,7 @@ class PilotReportTest(unittest.TestCase):
                 def fake(argv, **kwargs):
                     data = b"\n".join(lines) + b"\n"
                     real_run([sys.executable, "-B", "-c",
-                              "import sys; sys.stdout.buffer.write(" + repr(data) + ")"], **kwargs)
+                              "import sys; sys.stdin.buffer.read(); sys.stdout.buffer.write(" + repr(data) + ")"], **kwargs)
 
                 with patch.object(cli.shutil, "which", return_value="opencode.exe"), \
                         patch.object(cli, "_run_process", side_effect=fake) as run, \
@@ -269,11 +278,11 @@ class PilotReportTest(unittest.TestCase):
 
 
 class ProcessTest(unittest.TestCase):
-    def run_child(self, code, *, timeout=None, cancel=None, on_line=lambda line: None):
+    def run_child(self, code, *, timeout=None, cancel=None, on_line=lambda line: None, input_data=None):
         with tempfile.TemporaryDirectory() as cwd:
             cli._run_process([sys.executable, "-B", "-c", code], cwd=cwd,
                              deadline=None if timeout is None else monotonic() + timeout, cancel=cancel,
-                             on_line=on_line, live=True)
+                             on_line=on_line, live=True, input_data=input_data)
 
     def test_real_pipe_partial_line_and_exit(self):
         lines = []
@@ -300,6 +309,32 @@ class ProcessTest(unittest.TestCase):
         finally:
             timer.cancel()
             timer.join()
+
+    def test_large_utf8_stdin_and_stdout_concurrently(self):
+        from hashlib import sha256
+        payload = ("--auto\nПривет, 世界\n " * 30000).encode("utf-8")
+        lines = []
+        code = ("import sys, hashlib; "
+                "sys.stdout.buffer.write(b'x'*300000+b'\\n'); sys.stdout.buffer.flush(); "
+                "data=sys.stdin.buffer.read(); print(hashlib.sha256(data).hexdigest())")
+        self.run_child(code, input_data=payload, on_line=lines.append, timeout=15)
+        self.assertEqual(lines, [b"x"*300000, sha256(payload).hexdigest().encode("ascii")])
+
+    def test_cancel_while_stdin_pipe_is_full(self):
+        cancel = threading.Event()
+        timer = threading.Timer(0.3, cancel.set)
+        timer.start()
+        try:
+            with self.assertRaisesRegex(cli.CliError, "CANCELLED"):
+                self.run_child("import time; time.sleep(10)", cancel=cancel, input_data=b"x"*1000000)
+        finally:
+            timer.cancel()
+            timer.join()
+
+    def test_closed_input_pipe_fails_without_success(self):
+        with self.assertRaisesRegex(cli.CliError, "CLI_STDIN_WRITE_FAILED"):
+            self.run_child("import sys; sys.stdin.close(); print('fake answer')",
+                           input_data=b"x"*1000000, timeout=10)
 
     def test_large_stdout_blank_lines_and_many_events(self):
         parser = cli._TextEvents()

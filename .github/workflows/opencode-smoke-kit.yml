@@ -28,7 +28,7 @@ jobs:
       - name: Build source-only diagnostic kit
         shell: python
         run: |
-          import os, pathlib, shutil
+          import os, pathlib
           kit = pathlib.Path(os.environ['RUNNER_TEMP']) / 'mint-opencode-existing'
           sources = {
               'mint/__init__.py': 'mint/__init__.py',
@@ -47,7 +47,12 @@ jobs:
           for source, target in sources.items():
               dest = kit / target
               dest.parent.mkdir(parents=True, exist_ok=True)
-              shutil.copyfile(source, dest)
+              # The allowlisted files are text. Keep the source kit byte size
+              # independent of Git's checkout line endings on Windows.
+              data = pathlib.Path(source).read_bytes().replace(b'\r\n', b'\n')
+              if dest.suffix.lower() == '.bat':
+                  data = data.replace(b'\n', b'\r\n')
+              dest.write_bytes(data)
           (kit / 'BUILD.txt').write_text('MINT commit: ' + os.environ['GITHUB_SHA'] + '\n', encoding='utf-8')
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
               env.write(f'MINT_KIT={kit}\nPYTHONDONTWRITEBYTECODE=1\n')

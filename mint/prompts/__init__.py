@@ -558,6 +558,7 @@ def render(key, lang=None, **values):
 # набора чата, аудита и контроля исправлений — результаты, полученные до консультанта, остаются сравнимыми.
 CONSULT_PREFIX = "consult_"
 DRAFT_PREFIX = "draft_"
+OPENCODE_PREFIX = "opencode_"
 
 
 def _digest(texts):
@@ -566,9 +567,9 @@ def _digest(texts):
 
 def prompts_version(lang=None):
     """Версия набора промптов чата, аудита и контроля исправлений: «<язык>-<8 знаков хэша>» действующих текстов
-    (без текстов консультанта и составления черновиков)."""
+    (без текстов консультанта, составления черновиков и OpenCode)."""
     lang = _lang(lang)
-    texts = {k: v for k, v in effective_prompts(lang).items() if not k.startswith((CONSULT_PREFIX, DRAFT_PREFIX))}
+    texts = {k: v for k, v in effective_prompts(lang).items() if not k.startswith((CONSULT_PREFIX, DRAFT_PREFIX, OPENCODE_PREFIX))}
     return f"{lang}-{_digest(texts)}"
 
 

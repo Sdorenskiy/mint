@@ -4,9 +4,53 @@
 
 The operator's installed CLI returned JSON-lines step_start, text, step_finish with reason=stop and usage for a public OK prompt. The experimental `OpenCodeCliBackend` now processes arbitrarily many correlated steps, text, reasoning and tool events; the actual corporate multi-step contract still needs live validation. OpenCode owns its agent loop. MINT does not set model, token, answer, line, event or step limits. The transport reads stdout incrementally, preserves all text (including whitespace), and aggregates reported per-step usage; reasoning and tool payloads are not included in the answer. Unknown event types are counted and do not interrupt transport; malformed known events, incompatible IDs, CLI errors, nonzero exits and incomplete terminal steps still fail explicitly. No time limit is imposed unless the caller sets a positive timeout; manual cancellation remains available. A complete result is kept in memory, so available host RAM and OS input limits still apply. No automatic retries.
 
-The public diagnostic is separate: `bash Проверка.sh --cli-pilot` opts in to exactly one synthetic OK request. It uses the approved existing corporate CLI without version/help preflight, model selection, configuration changes, extra server, `--auto`, `--standalone`, `--file` or credential flags. The fixed prompt and OK comparison live in the smoke tool, not the transport. Observed tools or unknown events make the pilot unverified even if the answer is OK; they do not terminate the process. This is observation, not a permission boundary. The temporary directory is not a sandbox. The CLI can retain an archived session, and local cancellation does not establish remote cancellation. Only approved non-sensitive prompts may be used; the experimental adapter accepts caller text via argv, which can be visible locally. No production UI, private input or MCP connection is enabled.
+The public diagnostic is separate: `bash Проверка.sh --cli-pilot` opts in to exactly one synthetic OK request. It uses the approved existing corporate CLI without version/help preflight, model selection, configuration changes, extra server, `--auto`, `--standalone`, `--file` or credential flags. The fixed prompt and OK comparison live in the smoke tool, not the transport. Observed tools or unknown events make the pilot unverified even if the answer is OK; they do not terminate the process. This is observation, not a permission boundary. The temporary directory is not a sandbox. The CLI can retain an archived session, and local cancellation does not establish remote cancellation. The diagnostic remains synthetic and public. The same CLI adapter passes the exact UTF-8 prompt through stdin (not argv); this was confirmed with a synthetic OK prompt on the corporate Astra Linux host. The separate experimental Wiki UI is described below.
 
 The terminal report retains the last 64 sanitized event records with absolute ordinal, phase, fixed type and status, plus total/omitted/tool/unknown counts. These report limits never stop execution. Raw text/reasoning, IDs, arbitrary labels, arguments and error payloads are not exported. Review the JSON before sharing. Token counters represent the sum of reported step components (overlap unknown), not independent billing. Model identity and tool permissions remain unverified. Default offline diagnosis and legacy HTTP V1 are unchanged. Tests use fictional IDs and local Python child processes, not corporate runtime. The original unexpected event remains unidentified.
+
+## Experimental Wiki questions in ordinary MINT (PR122)
+
+Update MINT as usual, without new dependencies or a separate diagnostic kit.
+On the trusted single-user local host, use the **existing** approved OpenCode
+project where [MINT Wiki MCP](MCP.md#optional-mint-wiki-server-e61a) has already been
+configured and tested. Confirm the intended indexed KB and corporate tool
+permissions outside MINT. MINT cannot verify the project configuration, model,
+provider or MCP permissions. Do not enable on a shared web server.
+
+From the existing MINT installation directory on Linux (substitute the real
+absolute OpenCode project directory used in the previous MCP test):
+
+```sh
+MINT_OPENCODE_UI=1 MINT_OPENCODE_CWD=/absolute/approved/project \
+  bash run_mint.sh --server.address 127.0.0.1 --server.port 8503
+```
+
+Use an existing separate local MINT instance for the pilot. Open http://127.0.0.1:8503 (or choose another free port; the launcher may open its default URL). On Windows set the
+same two environment variables before running run_mint.bat. No change to
+opencode.json, model selection or KB is required. The process must find the
+approved native CLI on PATH; project and tool configuration remain wholly
+operator-owned. Values loaded by MINT from its own .env are excluded from the CLI child environment; existing shell variables are retained. MCP uses its approved project configuration and its own MINT environment. The variable MINT_OPENCODE_CWD is mandatory and cannot be
+provided by the browser. Without the opt-in the tab is absent.
+
+Open **OpenCode (experimental)**, enter a Wiki question permitted by corporate policy, optionally edit/reset the instruction, inspect the exact prompt,
+confirm the profile and submit. One fresh archived CLI session per question,
+no conversation history, no automated retries, one in-flight request per UI
+session. The CLI keeps its corporate defaults and existing MCP configuration.
+MINT displays streamed text, event counts and reported usage; tool events are
+not independent evidence of Wiki calls, permissions or citation accuracy.
+Validate the actual MCP calls and sources in the corporate OpenCode session.
+Cancellation kills the local CLI but does not establish background task
+cancellation. Closing the browser does not guarantee cancellation; use the
+explicit cancel button and inspect the corporate runtime if uncertain.
+MINT sends the prompt as UTF-8 bytes through an anonymous stdin pipe (EOF after the full prompt);
+no prompt in process arguments or a temporary file, no fallback to argv.
+A failed pipe write is an explicit error, not a retry. Input writing and output reading
+are concurrent so long prompts and responses do not block each other.
+This removes the earlier test-only restriction, not corporate data/permission rules.
+Plain text results stay in MINT session memory, not automatic MINT logs or feedback;
+OpenCode itself may persist its archived session and stdin does not provide process isolation.
+No mandatory deadline or answer cap. Standard chat, RAG, MCP and Word
+remain independent. The synthetic OK pilot also uses stdin; it is not required to use the UI.
 
 ## Legacy HTTP V1 route (E6.2e)
 
