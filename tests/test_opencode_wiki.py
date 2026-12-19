@@ -141,6 +141,64 @@ class WikiTests(unittest.TestCase):
             self.assertEqual(sorted(Path(cwd).iterdir()), before)
             self.assertEqual(revision, WikiAccess(Settings(kb_dir=cwd)).revision)
 
+    def test_execute_multiple_verified_shapes_and_unknown(self):
+        candidates = (trace.WikiCandidate("mint", "/test", "/config", True, "a" * 64),
+                      trace.WikiCandidate("mint_real", "/real", "/config", True, "b" * 64))
+        search = {"kb_revision": "a" * 64, "items": [{"source": "x.md", "source_sha256": "c" * 64}],
+                  "status": "ok", "diagnostics": {}, "requested_top_k": 4, "effective_top_k": 4,
+                  "max_top_k": 4}
+        listing = {"kb_revision": "b" * 64, "documents": [{"source": "y.md"}],
+                   "total": 1, "next_offset": None}
+        reading = {"kb_revision": "a" * 64, "source": "z.md", "source_sha256": "d" * 64,
+                   "text": "PRIVATE_BODY", "offset": 0, "total_chars": 12,
+                   "next_offset": None, "representation": "original_markdown"}
+        wrapped = {"results": [{"content": [{"type": "text", "text": json.dumps(search)}]},
+                               {"result": listing}, {"output": reading}]}
+        def execute(output, status="completed"):
+            return trace.observe_tools({"tool": "execute", "state": {"status": status,
+                                       "output": output, "input": {"query": "PRIVATE_QUERY"}}}, candidates)
+        results = execute(json.dumps(wrapped))
+        self.assertEqual([r.operation for r in results], ["search", "list_documents", "read_document"])
+        self.assertEqual([r.matching_paths for r in results], [("/test",), ("/real",), ("/test",)])
+        self.assertTrue(all(r.evidence == "execute_result" and not r.servers for r in results))
+        self.assertNotIn("PRIVATE", repr(results))
+        self.assertEqual(len(execute(json.dumps(search) + "\n" + json.dumps(listing))), 2)
+        for output in ("model claims " + json.dumps(search), {"kb_revision": "a" * 64},
+                       {"isError": True, "content": [search]}, {"input": search}, "PRIVATE_RAW"):
+            result = execute(output)
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0].evidence, "execute_unknown")
+            self.assertFalse(result[0].revision)
+            self.assertNotIn("PRIVATE", repr(result))
+
+    def test_step_separation_actual_backend_and_lossless_fallback(self):
+        start, _, finish = sample()
+        tokens = json.loads(finish)["part"]["tokens"]
+        def process(argv, **kwargs):
+            for raw in [start, event("text", 4, text="looking"),
+                        event("tool_use", 5, tool="execute", state={"status": "completed", "output": "unknown"}),
+                        event("step_finish", 6, reason="tool-calls", tokens=tokens),
+                        event("step_start", 7, messageID="msg_final"),
+                        event("text", 8, messageID="msg_final", text="# Final\n"),
+                        event("text", 9, messageID="msg_final", text="**answer**"),
+                        event("step_finish", 10, messageID="msg_final", reason="stop", tokens=tokens)]:
+                kwargs["on_line"](raw)
+        with tempfile.TemporaryDirectory() as cwd, \
+             patch.dict(os.environ, {"MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd}), \
+             patch.object(cli.shutil, "which", return_value="opencode.exe"), \
+             patch.object(cli, "_run_process", side_effect=process):
+            job = wiki.WikiJob("test", approved=True)
+            job._thread.join(5)
+            snap = job.snapshot()
+        self.assertEqual(snap.status, "DONE", snap.error)
+        self.assertEqual(snap.text, "looking# Final\n**answer**")
+        self.assertEqual(snap.split_answer(), ("looking", "# Final\n**answer**", True))
+        self.assertEqual(snap.result.text, snap.text)
+        from dataclasses import replace
+        ambiguous = replace(snap, steps=(("stop", 1, snap.text),))
+        self.assertEqual(ambiguous.split_answer(), ("", snap.text, False))
+        self.assertEqual(replace(snap, text="unaccounted").split_answer(), ("", "unaccounted", False))
+
     def test_progress_cancel_and_error_no_retry(self):
         entered = Event()
         def process(argv, **kwargs):
@@ -169,7 +227,7 @@ class WikiTests(unittest.TestCase):
             from streamlit.testing.v1 import AppTest
         except ImportError:
             self.skipTest("Real Streamlit unavailable")
-        result = AgentResult("Synthetic answer", AgentUsage(10, 4, 0, 0, 0), 100, "fixture")
+        result = AgentResult("# Synthetic answer\n\n| A | B |\n|---|---|\n| x | y |\n\n![x](https://example.invalid/image.png)", AgentUsage(10, 4, 0, 0, 0), 100, "fixture")
         with tempfile.TemporaryDirectory() as cwd, \
              patch.dict(os.environ, {"MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd}), \
              patch.object(cli.OpenCodeCliBackend, "run", return_value=result) as run:
@@ -187,7 +245,8 @@ class WikiTests(unittest.TestCase):
             job._thread.join(5)
             at.run()
             self.assertFalse(at.exception)
-            self.assertTrue(any(t.value == "Synthetic answer" for t in at.text))
+            self.assertTrue(any(t.value.startswith("# Synthetic answer") and "| x | y |" in t.value and "&#33;[" in t.value for t in at.markdown))
+            self.assertTrue(any(t.value == result.text for t in at.text))
             self.assertTrue(any("Использованная база не подтверждена" in t.value for t in at.info))
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0], "Full replacement\n\nWiki question")
