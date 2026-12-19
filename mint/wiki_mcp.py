@@ -269,19 +269,22 @@ def create_wiki_server(access):
 
     @server.tool()
     def list_documents(offset: int = 0, limit: int = 50) -> dict:
-        """List permitted Wiki documents, optionally continuing with next_offset. Check status=error for an error code and message."""
+        """Return documents[] (source, source_sha256, format), total, kb_revision, next_offset. Use exact source names. Page limit 1–100, continue from next_offset until null. Check status=error for an error code and message."""
         return safe_call(access.list_documents, offset, limit)
 
     @server.tool()
     def read_document(source: str, offset: int = 0, limit: int = _MAX_READ_CHARS) -> dict:
-        """Read original document text including tables. Use next_offset to continue. Check status=error for an error code and message."""
+        """Use exact source from documents[]. Returns text, source, source_sha256, kb_revision, representation, offset, total_chars and next_offset. Character limit per page 1–20000. Continue at next_offset until null. Check status=error for an error code and message."""
         return safe_call(access.read_document, source, offset, limit)
 
     def search(query: str, top_k: int | None = None) -> dict:
         return safe_call(access.search, query, top_k)
 
     search.__doc__ = (
-        "Find relevant Wiki passages using MINT. Results are indexed excerpts; use read_document to verify details. "
+        "Find relevant Wiki passages using MINT. Read items[] (rank, source, source_sha256, section, "
+        "indexed_context, label, parent_ids). Passage text is items[i].indexed_context. "
+        "There is no results field. Missing items is not an empty search. Check status and diagnostics. "
+        "no_matches differs from search_unavailable or no_searchable_index. Verify with read_document. "
         f"Omit top_k for the operator default ({access.top_k}); larger requests are capped at {access.top_k}. "
         "Check status, effective_top_k and warnings; status=error includes an actionable error code and message."
     )

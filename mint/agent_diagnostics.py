@@ -25,6 +25,7 @@ class ToolObservation:
     error_code: str = ""
     low_conf: bool | None = None
     full_document: bool = False
+    empty_search: bool = False
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,12 @@ class DiagnosticSummary:
     incomplete_metadata: int = 0
     incomplete_results: int = 0
     search_confidence_reported: int = 0
+    server_calls: tuple[tuple[str, int, int], ...] = ()
+    truncated_outputs: int = 0
+    rejected: int = 0
+    projected_reads: int = 0
+    empty_searches: int = 0
+    unverified_search_batches: int = 0
 
 
 def summarize(counts, observations):
@@ -53,6 +60,9 @@ def summarize(counts, observations):
         return o.state == "error" or o.result_status == "error"
     groups = Counter(o.operation for o in results)
     failures = Counter(o.operation for o in results if error(o))
+    evidence = Counter(o.evidence for o in observations)
+    servers = Counter(c.tool.rsplit(".", 1)[0] for c in calls if "." in c.tool)
+    server_errors = Counter(c.tool.rsplit(".", 1)[0] for c in calls if "." in c.tool and error(c))
     return DiagnosticSummary(
         *counts, sum(o.evidence.endswith("_unknown") for o in observations),
         sum(error(o) for o in results),
@@ -64,4 +74,10 @@ def summarize(counts, observations):
              if o.full_document for src in o.sources if src.sha256}),
         sum(o.evidence == "execute_metadata_incomplete" for o in observations),
         sum(o.evidence == "execute_incomplete_result" for o in observations),
-        sum(o.operation == "search" and o.low_conf is not None for o in results))
+        sum(o.operation == "search" and o.low_conf is not None for o in results),
+        server_calls=tuple((s, n, server_errors[s]) for s, n in sorted(servers.items())),
+        truncated_outputs=evidence["execute_truncated"],
+        rejected=evidence["execute_rejected"],
+        projected_reads=evidence["execute_projected_read"],
+        empty_searches=sum(o.empty_search for o in results),
+        unverified_search_batches=evidence["execute_unverified_search"])

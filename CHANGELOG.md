@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Clarify Wiki MCP result fields and distinguish settled, truncated and transformed OpenCode outputs from verified pages and empty searches.
+
 - Recognize corporate execute console logs with complete labelled JSON results, report invalid or incomplete JSON separately without treating partial payloads as evidence, and show reported search confidence coverage.
 
 - Recognize reported nested corporate OpenCode tool calls and named return maps, count distinct result slots and structured errors without assuming a call/result ordering, and show search confidence and full-document result counts.

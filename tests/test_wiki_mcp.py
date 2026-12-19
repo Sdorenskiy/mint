@@ -63,6 +63,9 @@ def test_tool_errors():
         access = wiki_mcp.WikiAccess(cfg, sources=["register.md"])
         with patch.dict(sys.modules, {"mcp.server": sdk}):
             server = wiki_mcp.create_wiki_server(access)
+        assert "items[i].indexed_context" in server.tools["search"].__doc__
+        assert "documents[]" in server.tools["list_documents"].__doc__
+        assert "next_offset until null" in server.tools["read_document"].__doc__
         assert "capped at 4" in server.tools["search"].__doc__
         for name, args, code in (
                 ("search", {"query": "", "top_k": 4}, "invalid_argument"),
