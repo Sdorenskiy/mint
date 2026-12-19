@@ -39,9 +39,11 @@ def _show_observations(snapshot):
         if len(revisions) > 1:
             st.warning(tr("В ответах инструментов обнаружены разные снимки Вики."))
         for item in snapshot.observations:
+            if item.evidence in ("execute_call", "execute_metadata_incomplete"):
+                continue  # Summarized separately from the returned evidence above.
             st.text((item.tool or tr("Имя инструмента не сообщено")) + " · " +
                     (item.state or tr("Статус не сообщён")))
-            if item.operation and (item.servers or item.revision):
+            if item.operation:
                 st.text(tr("Операция MCP:") + " " + item.operation)
             if item.evidence == "execute_result":
                 st.caption(tr("Результат распознан внутри execute; прямой вызов MCP не подтверждён."))
@@ -57,6 +59,10 @@ def _show_observations(snapshot):
                 st.text(tr("Статус результата:") + " " + item.result_status)
             if item.error_code:
                 st.text(item.error_code)
+            if item.low_conf is True:
+                st.warning(tr("Поиск сообщил низкую уверенность."))
+            if item.full_document:
+                st.caption(tr("Получена полная страница документа (от начала до конца)."))
             if item.revision:
                 st.text("kb_revision: " + item.revision)
                 if item.matching_paths:
@@ -122,8 +128,23 @@ def _show(job, snapshot):
     st.caption(tr("Прямые вызовы MCP, права инструментов и модель независимо не проверены."))
     unresolved = summary.unresolved_results
     errors = summary.observed_errors
-    st.caption(tr("Нераспознанные результаты execute: {unknown}; признаки ошибок инструментов: {errors}.",
+    st.caption(tr("Событий execute с неполным распознаванием: {unknown}; признаков ошибок результатов: {errors}.",
                   unknown=unresolved, errors=errors))
+    if summary.reported_calls:
+        st.caption(tr("Вложенные обращения по метаданным OpenCode: {count}; статусы error: {errors}.",
+                      count=sum(n for _, n in summary.reported_calls), errors=summary.reported_failures))
+        for name, count in summary.reported_calls:
+            st.text(f"{name}: {count}")
+        st.caption(tr("Это отчёт OpenCode, а не независимая трассировка MCP. Не складывайте число вложенных обращений с внешними событиями."))
+    if summary.incomplete_metadata:
+        st.warning(tr("Метаданные вложенных вызовов неполны или не распознаны."))
+    if summary.result_groups:
+        st.caption(tr("Распознанные результаты (не сопоставлены с отдельными вызовами):"))
+        for op, count, errors in summary.result_groups:
+            st.text(tr("{operation}: результатов {count}, ошибок {errors}",
+                       operation=op or tr("Операция не установлена"), count=count, errors=errors))
+        st.caption(tr("Поисков с низкой уверенностью: {low}; различных полностью полученных документов: {docs}.",
+                      low=summary.low_conf_searches, docs=summary.complete_documents))
     _show_observations(snapshot)
     st.caption("SHA-256: " + job.prompt_hash)
     if snapshot.status == "VERIFYING":
