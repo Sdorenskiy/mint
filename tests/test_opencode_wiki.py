@@ -182,6 +182,55 @@ class WikiTests(unittest.TestCase):
             self.assertFalse(result[0].revision)
             self.assertNotIn("PRIVATE", repr(result))
 
+    def test_corporate_return_map_observes_calls_and_results_separately(self):
+        from mint.agent_diagnostics import summarize
+        candidate = trace.WikiCandidate("wiki", "/fixture", "/config", True, "a" * 64)
+        search = {"kb_revision": "a" * 64, "status": "ok", "items": [],
+                  "diagnostics": {"low_conf": True}, "requested_top_k": 4,
+                  "effective_top_k": 4, "max_top_k": 4}
+        read = {"kb_revision": "a" * 64, "source": "fixture.md", "source_sha256": "b" * 64,
+                "offset": 0, "next_offset": None, "total_chars": 4, "text": "demo",
+                "representation": "original_markdown"}
+        error = {"status": "error", "error": {"code": "invalid_argument", "message": "PRIVATE"}}
+        names = ["wiki.search", "wiki.read_document", "wiki.search", "expert.review",
+                 "wiki.read_document", "wiki.read_document"]
+        def execute(output, names=names, truncated=False):
+            raw = json.dumps(output)
+            return trace.observe_tools({"tool": "execute", "state": {"status": "completed",
+                "output": raw, "metadata": {
+                    "content": [{"type": "text", "text": raw}],
+                    "metadata": {"toolCalls": [{"tool": n, "status": "completed",
+                                              "input": {"query": "PRIVATE"}} for n in names],
+                                 "truncated": truncated}}}}, (candidate,))
+        # Returned order does not match calls, duplicate errors and searches
+        # are distinct result slots, content is a duplicate of output.
+        obs = execute({"other": error, "beta": search, "first": read,
+                       "second": error, "more": search, "extra": {"opaque": True}})
+        summary = summarize((1, 1, 0), obs)
+        self.assertEqual(dict(summary.reported_calls), {
+            "wiki.search": 2, "wiki.read_document": 3, "expert.review": 1})
+        self.assertEqual(summary.observed_errors, 2)
+        self.assertEqual(summary.reported_failures, 0)
+        self.assertEqual(dict((op, n) for op, n, _ in summary.result_groups),
+                         {"": 2, "read_document": 1, "search": 2})
+        self.assertEqual(summary.low_conf_searches, 2)
+        self.assertEqual(summary.complete_documents, 1)
+        self.assertEqual(summary.unresolved_results, 1)
+        self.assertTrue(all(not r.operation and not r.servers for r in obs
+                            if r.evidence == "execute_error"))
+        self.assertEqual([r.matching_paths for r in obs if r.evidence == "execute_result"],
+                         [("/fixture",)] * 3)
+        self.assertNotIn("PRIVATE", repr(obs))
+        self.assertEqual(summarize((1, 1, 0), execute({"x": search}, ["wiki.search"], True))
+                         .incomplete_metadata, 1)
+        self.assertEqual(summarize((1, 1, 0), execute({"input": search}, ["wiki.search"]))
+                         .result_groups, ())
+        partial = dict(read, next_offset=4)
+        self.assertEqual(summarize((1, 1, 0), execute({"x": partial}, ["wiki.read_document"]))
+                         .complete_documents, 0)
+        self.assertEqual(summarize((1, 1, 0), execute({"x": search}, ["wiki.search"]))
+                         .unresolved_results, 0)
+
     def test_local_verification_checks_only_matched_hash_bound_sources(self):
         from mint.opencode_verify import verify_answer
         import hashlib
@@ -208,6 +257,15 @@ class WikiTests(unittest.TestCase):
                       "other.md: «The original contains a genuine quotation.»\n"
                       "missing.md: «This is a missing source.»")
             result = verify_answer(answer, obs)
+            nested_payload = {"kb_revision": revision, "source": "test.md",
+                              "source_sha256": digest, "offset": 0, "next_offset": None,
+                              "text": raw.decode(), "total_chars": len(raw.decode()),
+                              "representation": "original_markdown"}
+            nested = trace.observe_tools({"tool": "execute", "state": {"status": "completed",
+                "output": json.dumps({"arbitrary": nested_payload}), "metadata": {"metadata": {
+                    "toolCalls": [{"tool": "mint.read_document", "status": "completed"}],
+                    "truncated": False}}}}, (candidate,))
+            self.assertEqual(verify_answer(answer, nested), result)
             self.assertEqual(result.status, "checked")
             self.assertEqual(dict(result.sources), {"test.md": "verified",
                              "other.md": "not_observed", "missing.md": "not_indexed"})

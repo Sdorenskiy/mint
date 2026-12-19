@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Recognize reported nested corporate OpenCode tool calls and named return maps, count distinct result slots and structured errors without assuming a call/result ordering, and show search confidence and full-document result counts.
+
 - Agent-neutral diagnostic observations and Wiki result parsing, optional local raw tool-event capture, and exact title/document-revision citation matching. No changes to agent execution.
 
 - Report structured inner tool errors and unrecognized execute results separately; show native running status and independently check recognizable filenames and quotations against one matching local Wiki snapshot and observed source hashes. No agent changes or retries.

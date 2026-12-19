@@ -132,3 +132,15 @@ def result_payloads(value):
                                      "result", "results", "output", "data")):
                     if key in item:
                         stack.append(item[key])
+
+
+def result_quality(payload, operation):
+    """Reported search confidence and complete single-page document reads."""
+    diag = payload.get("diagnostics")
+    confidence = diag.get("low_conf") if isinstance(diag, dict) else None
+    text = payload.get("text")
+    full = (operation == "read_document" and isinstance(text, str)
+            and type(payload.get("offset")) is int and payload["offset"] == 0
+            and "next_offset" in payload and payload["next_offset"] is None
+            and type(payload.get("total_chars")) is int and len(text) == payload["total_chars"])
+    return confidence if operation == "search" and type(confidence) is bool else None, full

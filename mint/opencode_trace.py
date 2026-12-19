@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from .agent_diagnostics import WikiSource, ToolObservation
 from .mcp_diagnostics import (_digest, _sources, _execute_operation,
-                              result_payloads, _result_error, _safe_error_code, _STATUSES, local_revision)
+                              result_payloads, result_quality, _result_error, _safe_error_code, _STATUSES, local_revision)
 import re
 
 _OPERATIONS = ("list_documents", "read_document", "search")
@@ -133,6 +133,7 @@ def observe_tool(part, candidates):
     op = _operation(tool)
     servers = _named_servers(tool, op, candidates)
     revision, result_status, sources = "", "", ()
+    confidence, full = None, False
     if op and status == "completed":
         try:
             payloads = list(result_payloads(state.get("output")))
@@ -151,32 +152,79 @@ def observe_tool(part, candidates):
                 result_status = next(iter(states)) if len(states) == 1 else ""
                 if "error" not in states:
                     sources = tuple(dict.fromkeys(source for p in relevant for source in _sources(p, op)))
+                    if len(relevant) == 1:
+                        confidence, full = result_quality(relevant[0], op)
             elif not revisions and any(p.get("status") == "error" for p in payloads):
                 result_status = "error"
         except (TypeError, ValueError, RecursionError):
             pass
     matches = tuple(dict.fromkeys(c.path for c in candidates if revision and c.revision == revision))
-    return ToolObservation(tool, status, op, servers, revision, result_status, sources, matches)
+    return ToolObservation(tool, status, op, servers, revision, result_status, sources, matches,
+                           low_conf=confidence, full_document=full)
+
+
+def _reported_calls(state, candidates):
+    """Corporate execute metadata, not independent MCP tracing. No inputs retained."""
+    outer = state.get("metadata")
+    meta = outer.get("metadata") if isinstance(outer, dict) else None
+    if not isinstance(meta, dict) or "toolCalls" not in meta:
+        return (), False, False
+    rows = meta["toolCalls"]
+    incomplete = meta.get("truncated") is not False or not isinstance(rows, list)
+    calls = []
+    for row in rows if isinstance(rows, list) else ():
+        name = row.get("tool") if isinstance(row, dict) else None
+        if not isinstance(name, str) or not _ID.fullmatch(name):
+            incomplete = True
+            continue
+        status = row.get("status")
+        if status not in ("pending", "running", "completed", "error"):
+            status = ""
+            incomplete = True
+        op = _operation(name)
+        calls.append(ToolObservation(name, status, op, _named_servers(name, op, candidates),
+                                     "", "", (), (), "execute_call"))
+    return tuple(calls), True, incomplete
+
+
+def _execute_payloads(output, named_map):
+    # Only the observed corporate return-map boundary is special. Do not scan
+    # arbitrary nested objects, tool inputs, or text for matching signatures.
+    if named_map:
+        try:
+            obj = json.loads(output) if isinstance(output, str) else output
+        except (ValueError, RecursionError):
+            obj = None
+        if isinstance(obj, dict) and not _result_error(obj) and "kb_revision" not in obj:
+            # Existing standard envelopes still work. In the corporate format
+            # each top-level member represents one returned value.
+            for key, value in obj.items():
+                if key in ("input", "metadata", "rawInput", "providerCall", "providerResult"):
+                    continue
+                if key in ("structuredContent", "structured_content", "content", "result",
+                           "results", "output", "data"):
+                    yield from result_payloads(value)
+                elif isinstance(value, dict) and (_result_error(value) or _execute_operation(value)):
+                    yield value
+            if obj.get("type") == "text":
+                yield from result_payloads(obj)
+            return
+    yield from result_payloads(output)
 
 
 def observe_tools(part, candidates):
-    """Direct tool observation or zero/multiple structured results from execute.
-
-    A wrapper result is reported evidence, not a verified direct MCP call.
-    Unknown/empty output remains unconfirmed without affecting the response.
-    """
+    """Keep reported calls separate from returned payloads; no positional join."""
     base = observe_tool(part, candidates)
     if base.tool != "execute" or base.state != "completed":
         return (base,)
     state = part.get("state", {})
     output = state.get("output")
+    calls, has_meta, incomplete = _reported_calls(state, candidates)
     found = []
-    for payload in result_payloads(output):
+    for payload in _execute_payloads(output, has_meta):
         if _result_error(payload):
-            item = replace(base, evidence="execute_error", result_status="error",
-                           error_code=_safe_error_code(payload))
-            if item not in found:
-                found.append(item)
+            found.append(replace(base, evidence="execute_error", result_status="error",
+                                 error_code=_safe_error_code(payload)))
             continue
         op = _execute_operation(payload)
         if not op:
@@ -185,12 +233,19 @@ def observe_tools(part, candidates):
         matches = tuple(dict.fromkeys(c.path for c in candidates if c.revision == revision))
         reported_status = payload.get("status")
         reported_status = reported_status if isinstance(reported_status, str) and reported_status in _STATUSES else ""
-        item = ToolObservation(base.tool, base.state, op, (), revision, reported_status,
-                               _sources(payload, op), matches, "execute_result")
-        if item not in found:
-            found.append(item)
-    if found:
-        return tuple(found)
+        confidence, full = result_quality(payload, op)
+        found.append(ToolObservation(base.tool, base.state, op, (), revision, reported_status,
+                                     _sources(payload, op), matches, "execute_result",
+                                     low_conf=confidence,
+                                     full_document=full))
+    # Do not infer error attribution from return order or matching counts:
+    # execute may discard, duplicate, or synthesize results. Report errors
+    # separately unless an operation is evidenced by the payload itself.
+    prefix = list(calls)
+    if incomplete:
+        prefix.append(replace(base, evidence="execute_metadata_incomplete"))
+    if found and (not has_meta or len(found) == len(calls)):
+        return tuple(prefix + found)
     kind = ("missing" if output is None else "text" if isinstance(output, str)
             else "object" if isinstance(output, dict) else "array" if isinstance(output, list) else "other")
     fields = ("output", "metadata", "result", "results", "data", "content", "structuredContent")
@@ -201,4 +256,4 @@ def observe_tools(part, candidates):
                    for key in fields if key in state)
     if isinstance(output, str) and "kb_revision" in output:
         schema += ("kb_revision:marker",)
-    return (replace(base, evidence="execute_unknown", output_kind=kind, output_schema=schema),)
+    return tuple(prefix + found + [replace(base, evidence="execute_unknown", output_kind=kind, output_schema=schema)])
