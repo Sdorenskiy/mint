@@ -6,7 +6,7 @@ from .opencode_trace import local_revision
 
 # A backtick-delimited filename can contain spaces; bare filenames must be
 # unambiguous tokens. Never interpret paths, URLs or document titles as names.
-_FILE = re.compile(r"`([^\n`/\\:]+\.(?:md|txt|pdf|docx))`|(?<![\w/\\:])([\w.-]+\.(?:md|txt|pdf|docx))(?![\w/\\:])", re.I)
+_FILE = re.compile(r"`([^\n`/\\:]+\.(?:md|txt|pdf|docx))`|(?<![\w/\\:])([\w.-]+\.(?:md|txt|pdf|docx))(?![\w/\\])", re.I)
 
 
 def _names(text):
