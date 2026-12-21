@@ -174,3 +174,9 @@ for _ in range(2):
     print(page["timing_ms"], "elapsed_ms", round((perf_counter()-start)*1000, 3))
 PY
 ```
+
+### Aggregate diagnostic report (PR131)
+
+After completion, failure or cancellation, download `mint-diagnostics.json` from the OpenCode tab. Technical details and local source checks are collapsed by default; actionable warnings and the answer remain visible. The report uses a versioned allowlist of aggregate numeric metrics and fixed categories, without prompts, answers, document names, paths, hashes, session IDs, tool/server/model names or arbitrary error messages. Nothing is written to disk automatically. Review the report and corporate disclosure rules before sharing; even aggregate metrics may be sensitive. Raw synthetic event export remains separate and opt-in.
+
+Reported nested call counts, transport tool events and recognized result counts are separate and must not be added. Timings are grouped by recognized operation, with a reported-value count and sum (null if absent or not representable); sums may overlap, do not represent end-to-end time and are not independent MCP tracing. Cache hits/misses and missing cache metadata are separate; zero hits with no metadata does not prove no caching. Model token/cache totals and agent time are from the completed agent result, null when unavailable. Job time includes setup and local verification. Source/quote verification counts are not semantic quality scores. The report contains no proof of actual model or runtime permissions. No prompt, model, RAG, MCP or execution policy changes.

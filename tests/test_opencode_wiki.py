@@ -582,7 +582,73 @@ class WikiTests(unittest.TestCase):
             job._thread.join(5)
             self.assertEqual(job.snapshot().status, "CANCELLED")
             self.assertTrue(job.snapshot().remote_state_unknown)
+            report = json.loads(wiki.export_diagnostics(job.snapshot()))
+            self.assertEqual(report["status"], "CANCELLED")
+            self.assertEqual(report["error"], "CANCELLED")
+            self.assertTrue(report["remote_state_unknown"])
+            self.assertIsNone(report["agent_reported_usage"])
+            self.assertGreaterEqual(report["job_elapsed_ms"], 0)
             run.assert_called_once()
+
+    def test_export_report_only_aggregates_and_separates_evidence(self):
+        from dataclasses import replace
+        from mint.agent_diagnostics import ToolObservation, WikiSource
+        from mint.source_verification import Verification
+        marker = "PRIVATE_FIXTURE"
+        base = ToolObservation(marker, "completed", "read_document", (marker,), marker,
+                               "ok", (WikiSource(marker + ".docx", marker),),
+                               ("/" + marker,), "execute_result",
+                               output_kind=marker, output_schema=(marker,),
+                               timing_ms=(("total_ms", 7.5), ("verify_original_ms", 0),
+                                          ("conversion_ms", 2), (marker, 9)), cache_hit=True)
+        rows = (base, replace(base, cache_hit=False, timing_ms=(("total_ms", 3),)),
+                replace(base, cache_hit=None, timing_ms=(("total_ms", float("inf")),
+                                                         ("conversion_ms", -1))),
+                replace(base, operation="search", cache_hit=None, low_conf=True,
+                        timing_ms=(("retrieval_ms", 5),)),
+                replace(base, evidence="execute_call", state="error"),
+                replace(base, evidence="execute_error", operation=marker, result_status="error",
+                        error_code=marker, cache_hit=None, timing_ms=()),
+                replace(base, evidence="execute_truncated", timing_ms=()),
+                replace(base, evidence="execute_projected_read", timing_ms=()))
+        snap = wiki.WikiSnapshot("DONE", marker, (10, 4, 1),
+                                 AgentResult(marker, AgentUsage(10, 20, 30, 0, 0), 100, marker),
+                                 "", False, observations=rows, job_elapsed_ms=120,
+                                 candidates=(trace.WikiCandidate(marker, marker, marker, True),),
+                                 verification=Verification("checked", ((marker, "verified"),),
+                                                            ((marker, marker, "not_matched"),)))
+        raw = wiki.export_diagnostics(snap)
+        self.assertNotIn(marker, raw)
+        report = json.loads(raw)
+        self.assertEqual(report["agent_elapsed_ms"], 100)
+        self.assertEqual(report["job_elapsed_ms"], 120)
+        self.assertEqual(report["agent_reported_usage"]["cache_read"], 0)
+        self.assertEqual(report["verification"]["quotes"], {"not_matched": 1})
+        d = report["diagnostics"]
+        self.assertFalse(d["independently_traced"])
+        self.assertEqual(d["reported_calls"]["count"], 1)
+        self.assertEqual(d["reported_calls"]["errors"], 1)
+        r = d["recognized_results"]
+        self.assertEqual(r["count"], 5)
+        self.assertEqual(r["errors"], 1)
+        self.assertEqual(r["error_codes"], {"unknown": 1})
+        self.assertEqual(r["truncated"], 1)
+        self.assertEqual(r["projected_reads"], 1)
+        self.assertEqual(r["low_confidence_searches"], 1)
+        group = r["by_operation"]["read_document"]
+        self.assertEqual(group["results"], 3)
+        self.assertEqual(group["cache"], {"hits": 1, "misses": 1, "not_reported": 1})
+        self.assertEqual(group["timing"]["total_ms"], {"reported": 2, "sum_ms": 10.5})
+        self.assertEqual(group["timing"]["verify_original_ms"], {"reported": 1, "sum_ms": 0})
+        self.assertEqual(group["timing"]["retrieval_ms"], {"reported": 0, "sum_ms": None})
+        self.assertIsNone(wiki.export_diagnostics(replace(snap, status="RUNNING")))
+        self.assertIsNone(wiki.export_diagnostics(replace(snap, status="VERIFYING")))
+        failure = json.loads(wiki.export_diagnostics(replace(snap, status="ERROR", error=marker,
+                                                             result=None)))
+        self.assertEqual(failure["error"], "unknown")
+        self.assertIsNone(failure["agent_reported_usage"])
+        self.assertNotIn(marker, json.dumps(failure))
+
 
     def test_ui_submit_exact_prompt_and_render_result(self):
         try:
@@ -608,6 +674,8 @@ class WikiTests(unittest.TestCase):
             job._thread.join(5)
             at.run()
             self.assertFalse(at.exception)
+            self.assertTrue(any(e.label == "Техническая диагностика OpenCode" for e in at.expander))
+            self.assertTrue(any(b.proto.label == "Скачать отчёт диагностики" for b in at.get("download_button")))
             self.assertTrue(any(t.value.startswith("# Synthetic answer") and "| x | y |" in t.value and "&#33;[" in t.value for t in at.markdown))
             self.assertTrue(any(t.value == result.text for t in at.text))
             self.assertTrue(any("Использованная база не подтверждена" in t.value for t in at.info))

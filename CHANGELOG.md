@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Keep the OpenCode answer and actionable warnings visible; collapse technical details and offer a content-free JSON diagnostic report for completed, failed or cancelled jobs, with timing coverage, cache counts and separate reported calls/recognized results. No changes to execution.
+
 - Cache Wiki Markdown conversions in MCP process memory while rechecking the full original hash on every page; expose per-operation timing and warn about manifest documents missing source hashes. No agent, retrieval or response limits changed.
 
 - Clarify Wiki MCP result fields and distinguish settled, truncated and transformed OpenCode outputs from verified pages and empty searches.

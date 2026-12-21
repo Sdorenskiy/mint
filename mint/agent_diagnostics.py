@@ -1,6 +1,7 @@
 """Normalized agent observations. Independent of the transport and UI."""
 from collections import Counter
 from dataclasses import dataclass
+import math
 
 
 @dataclass(frozen=True)
@@ -53,11 +54,15 @@ class DiagnosticSummary:
     unverified_search_batches: int = 0
 
 
+def _results(observations):
+    return [o for o in observations if o.evidence in ("execute_result", "execute_error")
+            or (o.evidence == "direct" and (o.revision or o.result_status or o.state == "error"))]
+
+
 def summarize(counts, observations):
     """Counts are transport-reported; zero observed errors does not prove success."""
     calls = [o for o in observations if o.evidence == "execute_call"]
-    results = [o for o in observations if o.evidence in ("execute_result", "execute_error")
-               or (o.evidence == "direct" and (o.revision or o.result_status or o.state == "error"))]
+    results = _results(observations)
     def error(o):
         return o.state == "error" or o.result_status == "error"
     groups = Counter(o.operation for o in results)
@@ -83,3 +88,91 @@ def summarize(counts, observations):
         projected_reads=evidence["execute_projected_read"],
         empty_searches=sum(o.empty_search for o in results),
         unverified_search_batches=evidence["execute_unverified_search"])
+
+# Export is an allowlist, not redaction of arbitrary agent-controlled text.
+_OPERATIONS = ("list_documents", "search", "read_document")
+_TIMINGS = ("total_ms", "verify_original_ms", "conversion_ms", "snapshot_ms", "retrieval_ms")
+_RESULT_ERRORS = ("invalid_argument", "invalid_source", "source_unavailable",
+                  "source_too_large", "source_changed", "conversion_failed",
+                  "kb_changed", "scope_violation")
+
+
+def _nonnegative(value):
+    try:
+        return type(value) in (int, float) and math.isfinite(value) and value >= 0
+    except OverflowError:
+        return False
+
+
+def _bucket(value, allowed):
+    return value if isinstance(value, str) and value in allowed else "unknown"
+
+
+def _timings(results):
+    output = {}
+    for key in _TIMINGS:
+        values = []
+        for row in results:
+            value = dict(row.timing_ms).get(key)
+            if _nonnegative(value):
+                values.append(value)
+        total = sum(values)
+        output[key] = {"reported": len(values), "sum_ms": total if values and _nonnegative(total) else None}
+    return output
+
+
+def diagnostic_report(counts, observations):
+    """Content-free counts of recognized evidence. Timings may overlap."""
+    summary = summarize(counts, observations)
+    results = _results(observations)
+    groups = {}
+    for operation in (*_OPERATIONS, "unknown"):
+        rows = [o for o in results if _bucket(o.operation, _OPERATIONS) == operation]
+        hits = sum(o.cache_hit is True for o in rows)
+        misses = sum(o.cache_hit is False for o in rows)
+        groups[operation] = {
+            "results": len(rows),
+            "errors": sum(o.state == "error" or o.result_status == "error" for o in rows),
+            "timing": _timings(rows),
+            "cache": {"hits": hits, "misses": misses, "not_reported": len(rows) - hits - misses},
+        }
+    return {
+        "independently_traced": False,
+        "transport": {"events": summary.events, "tool_events": summary.tools,
+                      "unknown_events": summary.unknown_events},
+        "reported_calls": {"count": sum(n for _, n in summary.reported_calls),
+                           "errors": summary.reported_failures,
+                           "incomplete_metadata": summary.incomplete_metadata},
+        "recognized_results": {
+            "count": len(results), "errors": summary.observed_errors,
+            "by_operation": groups,
+            "error_codes": dict(Counter(_bucket(o.error_code, _RESULT_ERRORS)
+                                        for o in results if o.state == "error" or o.result_status == "error")),
+            "unresolved": summary.unresolved_results, "incomplete": summary.incomplete_results,
+            "truncated": summary.truncated_outputs, "rejected": summary.rejected,
+            "projected_reads": summary.projected_reads,
+            "unverified_search_batches": summary.unverified_search_batches,
+            "empty_searches": summary.empty_searches,
+            "low_confidence_searches": summary.low_conf_searches,
+            "search_confidence_reported": summary.search_confidence_reported,
+            "distinct_complete_documents": summary.complete_documents,
+        },
+        "snapshot_evidence": {
+            "distinct_reported_revisions": len({o.revision for o in observations if o.revision}),
+            "results_with_revision": sum(bool(o.revision) for o in results),
+            "results_with_local_match": sum(bool(o.matching_paths) for o in results),
+            "distinct_matching_local_paths": len({p for o in observations for p in o.matching_paths}),
+        },
+    }
+
+
+def verification_report(verification):
+    """Only aggregate local verification statuses, never names or quotations."""
+    return {
+        "status": _bucket(verification.status, ("checked", "unconfirmed", "changed", "cancelled", "unavailable")),
+        "sources": dict(Counter(_bucket(state, ("not_indexed", "not_observed", "unavailable", "verified"))
+                                for _, state in verification.sources)),
+        "quotes": dict(Counter(_bucket(state, ("match", "not_matched", "unchecked"))
+                               for _, _, state in verification.quotes)),
+        "semantic_correctness_checked": False,
+    }

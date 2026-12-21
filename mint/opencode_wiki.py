@@ -2,11 +2,15 @@
 from dataclasses import dataclass
 from hashlib import sha256
 import os
+import json
+from time import monotonic
 from threading import Event, Lock, Thread
 
 from .opencode_cli import CliError, OpenCodeCliBackend
 from .opencode_trace import configured_wikis, observe_tools, with_revisions
 from .source_verification import Verification, verify_answer
+from .agent_diagnostics import diagnostic_report, verification_report
+from .version import MINT_VERSION
 
 
 def wiki_ui_enabled():
@@ -36,6 +40,7 @@ class WikiSnapshot:
     observations: tuple = ()
     steps: tuple = ()
     verification: Verification = Verification()
+    job_elapsed_ms: int | None = None
 
     def split_answer(self):
         """Separate a terminal text-only step; never discard ambiguous text."""
@@ -48,6 +53,53 @@ class WikiSnapshot:
         if not answer.strip() or "".join(step[2] for step in self.steps) != self.text:
             return "", self.text, False
         return "".join(step[2] for step in self.steps[:i]), answer, True
+
+
+# All strings in the report are fixed schema categories. No raw data is serialized.
+_REPORT_ERRORS = (
+    "CANCELLED", "TIMEOUT", "INTERNAL_ERROR", "INVALID_JSON", "INVALID_EVENT_OBJECT",
+    "CLI_ERROR_EVENT", "INVALID_EVENT_TYPE", "INVALID_EVENT_PART", "EVENT_PART_TYPE_MISMATCH",
+    "INVALID_EVENT_ID", "EVENT_CORRELATION_FAILED", "UNEXPECTED_STEP_START", "INVALID_TEXT",
+    "INVALID_FINISH_REASON", "INCOMPLETE_STEP", "CLI_START_FAILED", "CLI_STDIN_WRITE_FAILED",
+    "CLI_READ_FAILED", "CLI_EXIT_FAILED", "EXECUTION_NOT_APPROVED", "INVALID_PROMPT",
+    "INVALID_TIMEOUT", "INVALID_CANCEL", "INVALID_WORK_DIRECTORY", "CLI_NOT_FOUND",
+    "NATIVE_EXE_REQUIRED", "INVALID_USAGE",
+)
+
+
+def _metric(value):
+    return value if type(value) is int and value >= 0 else None
+
+
+def export_diagnostics(snapshot):
+    """Build a versioned aggregate report only for terminal jobs."""
+    if snapshot.status not in ("DONE", "ERROR", "CANCELLED"):
+        return None
+    result = snapshot.result
+    usage = result.usage if result is not None else None
+    report = {
+        "schema_version": 1,
+        "mint_version": MINT_VERSION,
+        "adapter": "opencode",
+        "status": snapshot.status,
+        "error": (snapshot.error if snapshot.error in _REPORT_ERRORS else "unknown")
+                 if snapshot.error or snapshot.status != "DONE" else None,
+        "remote_state_unknown": snapshot.remote_state_unknown,
+        "job_elapsed_ms": _metric(snapshot.job_elapsed_ms),
+        "agent_elapsed_ms": _metric(result.elapsed_ms) if result is not None else None,
+        "agent_reported_usage": {key: _metric(getattr(usage, key)) for key in
+                                 ("input", "output", "reasoning", "cache_read", "cache_write")}
+                                if usage is not None else None,
+        "local_config": {
+            "candidate_count": len(snapshot.candidates),
+            "candidates_with_missing_hashes": sum(bool(c.missing_hash) for c in snapshot.candidates),
+            "candidate_hash_counts_unknown": sum(c.missing_hash is None for c in snapshot.candidates),
+            "config_unavailable": snapshot.config_unavailable,
+        },
+        "diagnostics": diagnostic_report(snapshot.counts, snapshot.observations),
+        "verification": verification_report(snapshot.verification),
+    }
+    return json.dumps(report, ensure_ascii=True, allow_nan=False, indent=2, sort_keys=True)
 
 
 def _corporate_environment():
@@ -73,6 +125,8 @@ class WikiJob:
         cwd = wiki_work_directory()
         self.prompt_hash = sha256(prompt.encode("utf-8")).hexdigest()
         self._lock = Lock()
+        self._started = monotonic()
+        self._finished = None
         self._cancel = Event()
         self._status = "RUNNING"
         self._parts = []
@@ -151,12 +205,14 @@ class WikiJob:
                 self._status = "CANCELLED" if error.code == "CANCELLED" else "ERROR"
                 self._error = error.code
                 self._remote_state_unknown = error.remote_state_unknown
+                self._finished = monotonic()
         except Exception:
             # Never expose raw exceptions, argv, paths or tool payloads.
             with self._lock:
                 self._status = "ERROR"
                 self._error = "INTERNAL_ERROR"
                 self._remote_state_unknown = True
+                self._finished = monotonic()
         else:
             # Retain the agent answer even if the optional local check fails.
             with self._lock:
@@ -169,6 +225,7 @@ class WikiJob:
                 self._result = result
                 self._parts.clear()
                 self._status = "DONE"
+                self._finished = monotonic()
 
     def cancel(self):
         self._cancel.set()
@@ -179,4 +236,6 @@ class WikiJob:
             return WikiSnapshot(self._status, text, self._counts, self._result,
                                 self._error, self._remote_state_unknown, self._candidates,
                                 self._config_unavailable, tuple(self._observations),
-                                tuple(self._steps), self._verification)
+                                tuple(self._steps), self._verification,
+                                round((self._finished - self._started) * 1000)
+                                if self._finished is not None else None)
