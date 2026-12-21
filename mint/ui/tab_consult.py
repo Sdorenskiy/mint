@@ -11,8 +11,10 @@ from ..consult import HISTORY_ANSWER_CHARS, answer_consult
 from ..feedback import new_feedback_id
 from ..i18n import tr
 from ..kb import list_kb_documents
+from ..opencode_wiki import wiki_ui_enabled
 from .common import CONSULT_SETTINGS, _expert_widget, btn_w, columns_center, dl_w
 from .feedback import render_feedback
+from .opencode_wiki_ui import render_opencode_wiki
 from .theme import consult_empty_html, consult_found_html
 
 MESSAGES = "consult_messages"
@@ -83,6 +85,38 @@ def _previous_context(messages, turns):
 
 
 def render_consult_tab(cfg, gl):
+    """Choose the executor explicitly, with independent conversation state."""
+    job = st.session_state.get("oc_wiki_job")
+    snapshot = job.snapshot() if job is not None else None
+    active = snapshot is not None and snapshot.status in ("RUNNING", "VERIFYING")
+    # Keep a started job/result reachable even if opt-in is disabled later.
+    # WikiJob still checks the current opt-in before accepting another request.
+    if wiki_ui_enabled() or job is not None:
+        # Widget state may be discarded when another full-page tool is opened.
+        # Keep the user's choice separately in the browser session.
+        key = "consult_executor"
+        saved = "consult_executor_saved"
+        if active:
+            st.session_state[key] = "opencode"
+            st.session_state[saved] = "opencode"
+        elif key not in st.session_state:
+            st.session_state[key] = st.session_state.get(saved, "mint")
+        labels = {"mint": tr("MINT (RAG)"), "opencode": tr("OpenCode (эксперимент)")}
+
+        def save_executor():
+            st.session_state[saved] = st.session_state[key]
+
+        executor = st.radio(tr("Исполнитель запроса"), list(labels), format_func=labels.get,
+                            key=key, horizontal=True, disabled=active, on_change=save_executor)
+        if executor == "opencode":
+            st.subheader(tr("Консультант: проблемы, схемы, объяснения"))
+            render_opencode_wiki(mint_kb_path=cfg.kb_path, snapshot=snapshot)
+            return
+        st.caption(tr("База MINT: {path}", path=str(cfg.kb_path)))
+    _render_mint_consult(cfg, gl)
+
+
+def _render_mint_consult(cfg, gl):
     head, new_chat = st.columns([0.74, 0.26], **columns_center())
     head.subheader(tr("Консультант: проблемы, схемы, объяснения"))
     new_chat.button(tr("➕ Новый разговор"), key="consult_clear_btn", on_click=_clear, **btn_w,

@@ -264,17 +264,21 @@ def _show(job, snapshot):
                            key="oc_export_report")
 
 
-def render_opencode_wiki():
+def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
     if st.session_state.pop("oc_capture_reset", False):
         st.session_state.pop("oc_capture", None)
         st.session_state.pop("oc_measure_wiki", None)
         st.session_state.pop("oc_export_confirm", None)
         st.session_state.pop("oc_wiki_question", None)
-    st.subheader(tr("OpenCode — вопросы по Вики (эксперимент)"))
+    if mint_kb_path is None:
+        st.subheader(tr("OpenCode — вопросы по Вики (эксперимент)"))
+    else:
+        st.caption(tr("База MINT: {path}", path=str(mint_kb_path)))
+        st.caption(tr("OpenCode использует Вики из своего профиля MCP, а не базу в боковой панели MINT."))
     st.warning(tr("Только доверенный локальный однопользовательский режим. Вопрос передаётся через stdin, не через аргументы CLI. Соблюдайте корпоративные правила: OpenCode может хранить сессию."))
     st.caption(tr("Используется существующий профиль OpenCode и его MCP MINT. MINT не меняет модель, настройки или права и не подтверждает вызовы инструментов автоматически."))
     job = st.session_state.get("oc_wiki_job")
-    current = job.snapshot() if job is not None else None
+    current = snapshot if snapshot is not None else job.snapshot() if job is not None else None
     running = current is not None and current.status in ("RUNNING", "VERIFYING")
     for question, answer in st.session_state.get("oc_history", []):
         with st.chat_message("user"):
@@ -328,7 +332,18 @@ def render_opencode_wiki():
         st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=error.code))
         return
 
-    if current is None:
+    if mint_kb_path is not None:
+        # A candidate is NOT an active connection or a selector that changes tools.
+        enabled_paths = sorted({c.path for c in candidates if c.enabled})
+        if enabled_paths:
+            st.caption(tr("Настроенные базы OpenCode (не подтверждение использования):"))
+            for path in enabled_paths:
+                st.text(path)
+        else:
+            st.info(tr("В доступных файлах настроек не найдены явные пути MCP MINT."))
+        with st.expander(tr("Настроенные MCP Вики")):
+            _show_candidates(candidates, unavailable)
+    elif current is None:
         with st.expander(tr("Настроенные MCP Вики"), expanded=True):
             _show_candidates(candidates, unavailable)
 
@@ -347,20 +362,21 @@ def render_opencode_wiki():
         st.session_state[key] = default
         save()
 
-    st.button(tr("Восстановить инструкцию OpenCode"), key="oc_reset", on_click=reset)
-    instruction = st.text_area(tr("Инструкция для OpenCode"), key=key, on_change=save)
+    with st.expander(tr("Настройки OpenCode")):
+        st.button(tr("Восстановить инструкцию OpenCode"), key="oc_reset", on_click=reset)
+        instruction = st.text_area(tr("Инструкция для OpenCode"), key=key, on_change=save)
+        measure = st.checkbox(tr("Измерить операции Wiki MCP в контролируемом интервале"), key="oc_measure_wiki")
+        if measure:
+            st.caption(tr("Только локальный Unix. Не запускайте параллельные задачи с этой установкой MCP. Измерения могут включать их обращения; данные остаются в памяти."))
+        capture = st.checkbox(tr("Собрать исходные события инструментов для диагностики"), key="oc_capture")
+        if capture:
+            st.warning(tr("Сбор только для текущего запроса, в памяти. Используйте синтетическую Вики: данные не обезличиваются."))
     question = st.text_area(tr("Вопрос по Вики") if current is None else tr("Уточнение"), key="oc_wiki_question")
     prompt = instruction + "\n\n" + question if instruction else question
     with st.expander(tr("Точный текст запроса OpenCode")):
         st.text(prompt)
     approved = st.checkbox(tr("Подтверждаю разрешённый профиль OpenCode и доступ к нужной Вики."),
                            key="oc_approved")
-    measure = st.checkbox(tr("Измерить операции Wiki MCP в контролируемом интервале"), key="oc_measure_wiki")
-    if measure:
-        st.caption(tr("Только локальный Unix. Не запускайте параллельные задачи с этой установкой MCP. Измерения могут включать их обращения; данные остаются в памяти."))
-    capture = st.checkbox(tr("Собрать исходные события инструментов для диагностики"), key="oc_capture")
-    if capture:
-        st.warning(tr("Сбор только для текущего запроса, в памяти. Используйте синтетическую Вики: данные не обезличиваются."))
     if st.button(tr("Спросить OpenCode"), key="oc_start", disabled=not (approved and question.strip())):
         try:
             new_job = WikiJob(prompt, approved=approved, capture_events=capture, measure_wiki=measure, previous=job)

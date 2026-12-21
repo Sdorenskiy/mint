@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `c8fe5a7c73bd8504f0dff880a5c071c414a8a80e`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `aa39fe4ac2a2efa1fa63c35151df0291f87e6d33`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -28,7 +28,7 @@ static/                # статические ресурсы
 | Задача | Маршрут | Проверки |
 |---|---|---|
 | Чат | ui/tab_chat.py → chat.py → search.py, citations.py | test_app.py, test_answer_evaluation.py |
-| Консультант | ui/tab_consult.py → consult.py | test_consult.py |
+| Консультант | ui/tab_consult.py → consult.py или ui/opencode_wiki_ui.py → opencode_wiki.py | test_consult.py, test_opencode_wiki.py |
 | Аудит | ui/tab_audit.py → audit.py, deep_checks.py, audit_store.py | test_audit_quality.py, test_deep_checks.py, test_audit_noise.py |
 | Контроль исправлений | ui/tab_review.py → review.py | test_app.py |
 | Word (по умолчанию полный контекст) | ui/tab_template_draft.py → ui/draft_full_context_ui.py → draft_full_context.py, draft_direct_experiment.py | test_draft_full_context.py, test_draft_direct_experiment.py |
@@ -52,6 +52,8 @@ static/                # статические ресурсы
 UI: app — маршрутизация; tab_* — пользовательские сценарии; draft_*_ui — интерфейс одноимённого ядра; draft_wizard_state — переходы и сброс; draft_review_view — области согласования; document_edit_chat — правки старого Word; graph_*_ui, project_graph_ui, mcp_operator_ui — граф и MCP; common, theme — общие элементы и оформление; sidebar — база и настройки; audit_review — разбор аудита; cards_page — карточки; feedback — обратная связь; prompts_page — промпты; quality — диагностика.
 
 ## OpenCode (эксперимент)
+
+PR134: ui/app.py больше не создаёт отдельную вкладку OpenCode; ui/tab_consult.py выбирает исполнителя MINT по умолчанию или OpenCode при явном opt-in MINT_OPENCODE_UI. Переиспользует render_opencode_wiki и его состояние, не смешивая consult_messages с oc_history. Переключение заблокировано во время исполнения/сверки; после завершения сохраняются оба диалога, без автоматического fallback. База MINT и найденные пути MCP показаны отдельно; выбор исполнителя не меняет профиль или базу OpenCode, фактическое совпадение снимка проверяется только по событиям. Регрессии test_consult.py, test_opencode_wiki.py (AppTest).
 
 PR133: agent_backend.run принимает необязательный session_id; opencode_cli передаёт --session только для проверенного идентификатора OpenCode вместо --archived, коррелирует поток с запрошенной сессией с первого события. WikiJob разрешает один следующий ход только после DONE в том же рабочем каталоге и при неизменных селекторах окружения агента. UI хранит завершённые пары вопрос–ответ в памяти Streamlit, диагностику — для последнего хода; новый чат очищает локальное состояние, не удаляя серверную сессию. Содержимое сессии восстанавливает OpenCode, не MINT; совпадение ID не доказывает сохранность истории. Тесты test_opencode_cli.py, test_opencode_wiki.py.
 
