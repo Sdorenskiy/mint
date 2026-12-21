@@ -7,8 +7,6 @@ from ..config import _load_env_files, config_file_path, env_file_candidates
 from ..i18n import LANGS, default_lang, normalize_lang, set_lang, tr
 from ..logs import setup_logging
 from ..mcp_operator import mcp_ui_enabled
-from ..opencode_wiki import wiki_ui_enabled
-from .opencode_wiki_ui import render_opencode_wiki
 from .mcp_operator_ui import render_mcp_operator
 from .graph_operator_ui import render_graph_operator
 from ..prompts import PROFILES, normalize_profile, set_profile, set_session_prompts
@@ -94,9 +92,6 @@ def main():
     if mcp_tab_enabled:
         tab_labels.append(tr("🔌 MCP"))
     tab_labels.append(tr("🕸 Граф систем"))
-    opencode_enabled = wiki_ui_enabled()
-    if opencode_enabled:
-        tab_labels.append(tr("OpenCode (эксперимент)"))
     tab_chat, tab_consult, tab_audit, tab_review, tab_draft, *extra_tabs = st.tabs(tab_labels)
 
     with tab_chat:
@@ -116,7 +111,3 @@ def main():
             render_mcp_operator()
     with extra_tabs[int(mcp_tab_enabled)]:
         render_graph_operator(cfg)
-
-    if opencode_enabled:
-        with extra_tabs[-1]:
-            render_opencode_wiki()

@@ -4,6 +4,12 @@ Generated from the tr() / N_() calls in the code and edited by hand. tests/test_
 string has a translation with the same {placeholders}."""
 
 EN = {
+    "Исполнитель запроса": "Request executor",
+    "Настройки OpenCode": "OpenCode settings",
+    "Настроенные базы OpenCode (не подтверждение использования):": "Configured OpenCode databases (not proof of use):",
+    "OpenCode использует Вики из своего профиля MCP, а не базу в боковой панели MINT.": "OpenCode uses the Wiki from its MCP profile, not the database in the MINT sidebar.",
+    "База MINT: {path}": "MINT knowledge base: {path}",
+    "MINT (RAG)": "MINT (RAG)",
     "Настроенные MCP Вики": "Configured Wiki MCPs",
     "Имена документов из результата инструмента (не проверка цитат)": "Document names from tool result (not citation verification)",
     "База не подтверждена: отпечаток в результате не распознан.": "Knowledge base unconfirmed: no recognizable result fingerprint.",

@@ -789,6 +789,107 @@ class WikiTests(unittest.TestCase):
             self.assertEqual(run.call_count, 3)
             self.assertIsNone(run.call_args.kwargs["session_id"])
 
+    def test_consult_executor_switch_is_explicit_and_histories_are_independent(self):
+        try:
+            from streamlit.testing.v1 import AppTest
+        except ImportError:
+            self.skipTest("Real Streamlit unavailable")
+        import streamlit as st
+        from mint.ui import tab_consult
+        result = AgentResult("Agent reply", AgentUsage(1, 2, 0, 0, 0), 10, "ses_fixture")
+        entered, release = Event(), Event()
+        def native(cfg, gl):
+            st.session_state.setdefault("consult_messages", [{"role": "user", "content": "Native history"}])
+            st.text("NATIVE_VIEW")
+
+        def continued(*args, **kwargs):
+            entered.set()
+            if not release.wait(10):
+                raise AssertionError("Test did not release worker")
+            raise cli.CliError("CLI_EXIT_FAILED", remote_state_unknown=True)
+
+        with tempfile.TemporaryDirectory() as cwd, \
+             patch.dict(os.environ, {"MINT_OPENCODE_UI": "0", "MINT_OPENCODE_CWD": cwd,
+                                     "HOME": cwd, "XDG_CONFIG_HOME": cwd}), \
+             patch.object(tab_consult, "_render_mint_consult", side_effect=native) as mint_run, \
+             patch.object(cli.OpenCodeCliBackend, "run", return_value=result) as agent:
+            native_path = str(Path(cwd) / "native")
+            agent_path = str(Path(cwd) / "agent")
+            config = Path(cwd) / "opencode.json"
+            contents = json.dumps({"mcp": {"mint": {"command": ["python", "-m", "mint.wiki_mcp",
+                                                                  "--kb-dir", agent_path]}}})
+            config.write_text(contents, encoding="utf-8")
+            at = AppTest.from_string(
+                "from mint.config import Settings\nfrom mint.i18n import set_lang\nset_lang('ru')\n"
+                "from mint.ui.tab_consult import render_consult_tab\n"
+                f"render_consult_tab(Settings(kb_dir={native_path!r}), None)")
+            at.run()
+            self.assertFalse(at.exception)
+            self.assertFalse(any(w.key == "consult_executor" for w in at.radio))
+            self.assertTrue(any(t.value == "NATIVE_VIEW" for t in at.text))
+            agent.assert_not_called()
+            os.environ["MINT_OPENCODE_UI"] = "1"
+            at.run()
+            self.assertEqual(at.radio(key="consult_executor").value, "mint")
+            at.radio(key="consult_executor").set_value("opencode").run()
+            self.assertFalse(at.exception)
+            self.assertFalse(any(t.value == "NATIVE_VIEW" for t in at.text))
+            self.assertTrue(any(t.value == agent_path for t in at.text))
+            self.assertTrue(any(native_path in c.value for c in at.caption))
+            agent.assert_not_called()
+            at.text_area(key="oc_wiki_prompt_ru").set_value("Exact instruction").run()
+            at.text_area(key="oc_wiki_question").set_value("Agent question").run()
+            at.checkbox(key="oc_approved").check().run()
+            at.button(key="oc_start").click().run()
+            first = at.session_state["oc_wiki_job"]
+            first._thread.join(5)
+            at.run()
+            self.assertFalse(at.exception)
+            agent.assert_called_once()
+            self.assertEqual(agent.call_args.args[0], "Exact instruction\n\nAgent question")
+            self.assertEqual(agent.call_args.kwargs["cwd"], cwd)
+            self.assertIsNone(agent.call_args.kwargs["session_id"])
+            at.radio(key="consult_executor").set_value("mint").run()
+            self.assertTrue(any(t.value == "NATIVE_VIEW" for t in at.text))
+            self.assertEqual(at.session_state["consult_messages"][0]["content"], "Native history")
+            self.assertIs(at.session_state["oc_wiki_job"], first)
+            agent.assert_called_once()
+            at.radio(key="consult_executor").set_value("opencode").run()
+            self.assertFalse(at.exception)
+            self.assertTrue(any(t.value == "Agent question" for t in at.text))
+            self.assertEqual(at.text_area(key="oc_wiki_prompt_ru").value, "Exact instruction")
+            agent.assert_called_once()
+            native_calls = mint_run.call_count
+            agent.side_effect = continued
+            try:
+                at.text_area(key="oc_wiki_question").set_value("Follow-up").run()
+                at.checkbox(key="oc_approved").check().run()
+                at.button(key="oc_start").click().run()
+                self.assertTrue(entered.wait(5))
+                self.assertTrue(at.radio(key="consult_executor").disabled)
+                self.assertEqual(agent.call_args.kwargs["session_id"], "ses_fixture")
+                # Even removing the opt-in cannot hide cancellation for an active worker.
+                os.environ["MINT_OPENCODE_UI"] = "0"
+                at.run()
+                self.assertFalse(at.exception)
+                self.assertTrue(at.radio(key="consult_executor").disabled)
+                self.assertTrue(any(b.key == "oc_cancel" for b in at.button))
+                os.environ["MINT_OPENCODE_UI"] = "1"
+            finally:
+                release.set()
+            at.session_state["oc_wiki_job"]._thread.join(5)
+            at.run()
+            self.assertFalse(at.exception)
+            self.assertFalse(at.radio(key="consult_executor").disabled)
+            self.assertEqual(at.radio(key="consult_executor").value, "opencode")
+            self.assertEqual(mint_run.call_count, native_calls)
+            self.assertEqual(agent.call_count, 2)
+            self.assertTrue(any("CLI_EXIT_FAILED" in e.value for e in at.error))
+            at.button(key="oc_clear").click().run()
+            self.assertNotIn("oc_wiki_job", at.session_state)
+            self.assertEqual(at.session_state["consult_messages"][0]["content"], "Native history")
+            self.assertEqual(config.read_text(encoding="utf-8"), contents)
+
 
 if __name__ == "__main__":
     unittest.main()

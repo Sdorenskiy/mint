@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Move the experimental OpenCode conversation into Consultant with an explicit executor switch, isolated chat histories, distinct MINT and configured MCP base information, and collapsed OpenCode options. Default MINT unchanged; no automatic fallback or profile changes.
+
 - Keep a session-local OpenCode chat with explicit session-ID continuation, distinct new chats, and per-turn diagnostics. Never replay history or automatically retry. No agent configuration or prompt changes.
 
 - Add optional local Wiki MCP interval metrics independent of agent output, with operation timings, cache counts, page coverage, and explicit attribution limitations. Keep OpenCode-reported call counts separate.
