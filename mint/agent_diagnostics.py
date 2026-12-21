@@ -116,7 +116,10 @@ def _timings(results):
             value = dict(row.timing_ms).get(key)
             if _nonnegative(value):
                 values.append(value)
-        total = sum(values)
+        try:
+            total = math.fsum(values)
+        except OverflowError:
+            total = None  # Valid individual values can overflow when aggregated.
         output[key] = {"reported": len(values), "sum_ms": total if values and _nonnegative(total) else None}
     return output
 

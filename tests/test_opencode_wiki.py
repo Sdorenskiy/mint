@@ -649,6 +649,13 @@ class WikiTests(unittest.TestCase):
         self.assertIsNone(failure["agent_reported_usage"])
         self.assertNotIn(marker, json.dumps(failure))
 
+        # Finite individual timings can still overflow their aggregate.
+        huge = replace(base, timing_ms=(("total_ms", 1e308),))
+        overflow = json.loads(wiki.export_diagnostics(replace(snap, observations=(huge, huge))))
+        self.assertEqual(overflow["diagnostics"]["recognized_results"]["by_operation"]
+                         ["read_document"]["timing"]["total_ms"],
+                         {"reported": 2, "sum_ms": None})
+
 
     def test_ui_submit_exact_prompt_and_render_result(self):
         try:
