@@ -698,12 +698,42 @@ class WikiTests(unittest.TestCase):
             self.assertEqual(job.snapshot().status, "DONE")
             self.assertEqual(job.snapshot().wiki_mcp_interval, {"status": "unavailable"})
 
+    def test_continuation_uses_only_successful_predecessor_in_same_profile(self):
+        with tempfile.TemporaryDirectory() as cwd, \
+             patch.dict(os.environ, {"MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd}), \
+             patch.object(cli.shutil, "which", return_value="opencode.exe"), \
+             patch.object(cli, "_run_process",
+                          side_effect=lambda argv, **kw: [kw["on_line"](x) for x in sample()]) as run:
+            first = wiki.WikiJob("first question", approved=True)
+            first._thread.join(5)
+            self.assertTrue(first.can_continue())
+            with patch.dict(os.environ, {"OPENCODE_CONFIG": "different"}):
+                with self.assertRaisesRegex(cli.CliError, "SESSION_NOT_CONTINUABLE"):
+                    wiki.WikiJob("second", approved=True, previous=first)
+            self.assertTrue(first.can_continue())
+            second = wiki.WikiJob("second question", approved=True, previous=first)
+            second._thread.join(5)
+            self.assertFalse(first.can_continue())
+            self.assertTrue(second.can_continue())
+            self.assertEqual(run.call_args.args[0][-2:], ["--session", "ses_fixture"])
+            self.assertEqual(run.call_args.kwargs["input_data"], b"second question")
+            self.assertNotIn("ses_fixture", wiki.export_diagnostics(second.snapshot()))
+            with self.assertRaisesRegex(cli.CliError, "SESSION_NOT_CONTINUABLE"):
+                wiki.WikiJob("duplicate", approved=True, previous=first)
+            run.side_effect = cli.CliError("CANCELLED", remote_state_unknown=True)
+            failed = wiki.WikiJob("third", approved=True, previous=second)
+            failed._thread.join(5)
+            self.assertFalse(failed.can_continue())
+            with self.assertRaisesRegex(cli.CliError, "SESSION_NOT_CONTINUABLE"):
+                wiki.WikiJob("fourth", approved=True, previous=failed)
+            self.assertEqual(run.call_count, 3)
+
     def test_ui_submit_exact_prompt_and_render_result(self):
         try:
             from streamlit.testing.v1 import AppTest
         except ImportError:
             self.skipTest("Real Streamlit unavailable")
-        result = AgentResult("# Synthetic answer\n\n| A | B |\n|---|---|\n| x | y |\n\n![x](https://example.invalid/image.png)", AgentUsage(10, 4, 0, 0, 0), 100, "fixture")
+        result = AgentResult("# Synthetic answer\n\n| A | B |\n|---|---|\n| x | y |\n\n![x](https://example.invalid/image.png)", AgentUsage(10, 4, 0, 0, 0), 100, "ses_fixture")
         with tempfile.TemporaryDirectory() as cwd, \
              patch.dict(os.environ, {"MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd}), \
              patch.object(cli.OpenCodeCliBackend, "run", return_value=result) as run:
@@ -735,6 +765,29 @@ class WikiTests(unittest.TestCase):
             self.assertIsNone(run.call_args.kwargs["on_raw_tool"])
             self.assertFalse(at.checkbox(key="oc_capture").value)
             self.assertFalse(at.checkbox(key="oc_measure_wiki").value)
+            self.assertEqual(at.text_area(key="oc_wiki_question").value, "")
+            at.text_area(key="oc_wiki_question").set_value("Follow-up only").run()
+            at.checkbox(key="oc_approved").check().run()
+            at.button(key="oc_start").click().run()
+            at.session_state["oc_wiki_job"]._thread.join(5)
+            at.run()
+            self.assertFalse(at.exception)
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_args.kwargs["session_id"], "ses_fixture")
+            self.assertEqual(run.call_args.args[0], "Full replacement\n\nFollow-up only")
+            self.assertEqual(at.session_state["oc_history"][0][0], "Wiki question")
+            self.assertTrue(any(t.value == "Wiki question" for t in at.text))
+            at.button(key="oc_clear").click().run()
+            self.assertFalse(at.exception)
+            self.assertNotIn("oc_history", at.session_state)
+            self.assertNotIn("oc_wiki_job", at.session_state)
+            at.text_area(key="oc_wiki_question").set_value("Fresh question").run()
+            at.checkbox(key="oc_approved").check().run()
+            at.button(key="oc_start").click().run()
+            at.session_state["oc_wiki_job"]._thread.join(5)
+            at.run()
+            self.assertEqual(run.call_count, 3)
+            self.assertIsNone(run.call_args.kwargs["session_id"])
 
 
 if __name__ == "__main__":

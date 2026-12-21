@@ -83,7 +83,24 @@ jobs:
               'tests/test_opencode_client.py', 'tools/opencode_smoke.py',
               'Проверка.bat', 'Проверка.sh', 'README.txt', 'MINT-LICENSE', 'BUILD.txt'
           }
-          assert sum(p.stat().st_size for p in files) <= 102400
+          # Verify exact allowlisted source bytes, not an arbitrary total size.
+          # This keeps growing test code from breaking the source-only package
+          # while detecting any files modified by the offline self-test.
+          aliases = {
+              'Проверка.bat': 'tools/opencode_smoke/Проверка.bat',
+              'Проверка.sh': 'tools/opencode_smoke/Проверка.sh',
+              'README.txt': 'tools/opencode_smoke/README.txt',
+              'MINT-LICENSE': 'LICENSE',
+          }
+          for path in files:
+              name = path.relative_to(kit).as_posix()
+              if name == 'BUILD.txt':
+                  assert path.read_text(encoding='utf-8') == 'MINT commit: ' + os.environ['GITHUB_SHA'] + '\n'
+                  continue
+              expected = pathlib.Path(aliases.get(name, name)).read_bytes().replace(b'\r\n', b'\n')
+              if path.suffix.lower() == '.bat':
+                  expected = expected.replace(b'\n', b'\r\n')
+              assert path.read_bytes() == expected, f'Unexpected content: {name}'
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:

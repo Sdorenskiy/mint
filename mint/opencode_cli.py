@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -57,17 +58,22 @@ def _type_label(obj, allowed):
     return kind if kind in allowed else "OTHER"
 
 
+def valid_session_id(value):
+    """Accept only an OpenCode session identifier, never options or arbitrary text."""
+    return isinstance(value, str) and re.fullmatch(r"ses_[A-Za-z0-9_-]+", value) is not None
+
+
 class _TextEvents:
     """Correlate a single CLI invocation, allowing any number of agent steps.
 
     Only text contributes to the result. Diagnostics keep the last N metadata
     records; counters include every event, including ones no longer retained.
     """
-    def __init__(self, on_tool=None, on_step=None):
+    def __init__(self, on_tool=None, on_step=None, session_id=None):
         self.on_tool = on_tool
         self.on_step = on_step
         self.step_text_start = self.step_tools_start = 0
-        self.session = None
+        self.session = session_id
         self.message = None
         self.parts = set()
         self.text = []
@@ -336,7 +342,7 @@ class OpenCodeCliBackend:
         self.event_diagnostics = ()
         self.event_count = self.tool_count = self.unknown_count = 0
 
-    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None, on_tool=None, on_step=None, on_raw_tool=None):
+    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None, on_tool=None, on_step=None, on_raw_tool=None, session_id=None):
         self._reset_diagnostics()
         if not self.approved:
             raise CliError("EXECUTION_NOT_APPROVED")
@@ -354,6 +360,11 @@ class OpenCodeCliBackend:
             raise CliError("CANCELLED")
         if cwd is not None and (not os.path.isabs(cwd) or not os.path.isdir(cwd)):
             raise CliError("INVALID_WORK_DIRECTORY")
+        if session_id is not None:
+            if not valid_session_id(session_id):
+                raise CliError("INVALID_SESSION_ID")
+            if cwd is None:
+                raise CliError("INVALID_WORK_DIRECTORY")
         executable = (shutil.which("opencode") if env is None else
                       shutil.which("opencode", path=env.get("PATH", os.defpath)))
         if not executable:
@@ -366,7 +377,7 @@ class OpenCodeCliBackend:
         directory = (tempfile.TemporaryDirectory(prefix="mint-opencode-pilot-")
                      if cwd is None else nullcontext(cwd))
         with directory as cwd:
-            events = _TextEvents(on_tool=on_tool, on_step=on_step)
+            events = _TextEvents(on_tool=on_tool, on_step=on_step, session_id=session_id)
 
             def feed(raw):
                 previous = len(events.text)
@@ -380,7 +391,9 @@ class OpenCodeCliBackend:
                     on_event(events.event_count, events.tool_count, events.unknown_count,
                              events.text[-1] if len(events.text) > previous else "")
             try:
-                _run_process([executable, "run", "--format", "json", "--archived"],
+                argv = [executable, "run", "--format", "json"]
+                argv += ["--archived"] if session_id is None else ["--session", session_id]
+                _run_process(argv,
                              cwd=cwd, deadline=deadline, cancel=cancel, on_line=feed, live=True,
                              env=env, input_data=input_data)
                 try:
