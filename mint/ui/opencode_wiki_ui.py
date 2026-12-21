@@ -69,7 +69,7 @@ def _show_observations(snapshot):
                 st.caption(tr("Время по сообщённому результату MCP (мс, без времени OpenCode):"))
                 st.text(" · ".join(f"{key}: {value}" for key, value in item.timing_ms))
             if item.cache_hit is not None:
-                st.caption(tr("Преобразованный текст: из кэша" if item.cache_hit else "Преобразованный текст: без попадания в кэш"))
+                st.caption(tr("Преобразованный текст: из кэша") if item.cache_hit else tr("Преобразованный текст: без попадания в кэш"))
             if item.low_conf is True:
                 st.warning(tr("Поиск сообщил низкую уверенность."))
             if item.full_document:
