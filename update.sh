@@ -65,6 +65,13 @@ SRC=$(cd "$SRC" && pwd)
 [ "$SRC" = "$HERE" ] && fail "This is the same folder / это та же папка"
 [ -z "$NEO4J" ] || [ -z "$SKIP_INSTALL" ] || fail "--neo4j cannot be combined with SKIP_INSTALL."
 
+if [ -z "$WHEELS" ] && [ -d "$SRC/wheels" ]; then
+    WHEELS="$SRC/wheels"
+fi
+if [ -n "$WHEELS" ] && { [ -e "$WHEELS/MINT-PILOT.json" ] || [ -e "$WHEELS/MINT-PILOT.lock" ]; }; then
+    "$PY" "$SRC/tools/offline_bundle.py" verify "$WHEELS" || fail "Invalid pilot bundle / неверный офлайн-комплект"
+fi
+
 ver() { sed -n 's/^MINT_VERSION = "\(.*\)"/\1/p' "$1" 2>/dev/null; }
 OLD=$(ver mint/version.py)
 NEW=$(ver "$SRC/mint/version.py")
@@ -99,9 +106,6 @@ if [ -n "$SKIP_INSTALL" ]; then
     cleanup
     echo "Packages not installed (SKIP_INSTALL). / Пакеты не устанавливались (SKIP_INSTALL)."
     exit 0
-fi
-if [ -z "$WHEELS" ] && [ -d "$SRC/wheels" ]; then
-    WHEELS="$SRC/wheels"                           # новая версия с офлайн-комплектом — пакеты из него
 fi
 if [ -n "$NEO4J" ] && [ -n "$WHEELS" ]; then
     if [ -d "$SRC/neo4j-offline" ]; then

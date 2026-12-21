@@ -56,7 +56,17 @@ check(code == 0 and "LLM ответила" not in out and "разбор .docx" n
 code, out = run("--skip-docling")
 check(code == 1 and "нет соединения" in out, "недоступный сервер — ошибка с подсказкой", out[-1500:])
 
+code, out = run("--local-only", "--skip-docling")
+check(code == 0 and "нет соединения" not in out and "Локальная установка проверена" in out,
+      "локальная проверка проходит с недоступным шлюзом", out[-1500:])
+check("LLM: сервер отвечает" not in out and "Пробный запуск страницы" not in out,
+      "локальная проверка не запускает сервисы и страницу", out[-1500:])
+
 (W / ".env").unlink()
+code, out = run("--local-only", "--skip-docling")
+check(code == 0 and ".env не найден" in out and "Локальная установка проверена" in out,
+      "локальная проверка до заполнения .env", out[-1500:])
+
 (W / "env.txt").write_text("LLM_API_URL=x\n", encoding="utf-8")
 code, out = run("--skip-docling")
 check(code == 1 and ".env не найден" in out and "LLM_API_URL" in out, "нет .env — подсказка, где искал", out[-1500:])

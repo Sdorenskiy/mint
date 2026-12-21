@@ -2,6 +2,7 @@
 
     python check_install.py              # всё, включая короткий запрос к языковой модели
     python check_install.py --no-llm     # без запроса к языковой модели
+    python check_install.py --local-only # локальная установка, без обращения к шлюзу или запуска страницы
     python check_install.py --skip-docling --skip-page
 
 Проверяет версию Python, пакеты, разбор тестового .docx (Docling), файл .env, связь с языковой моделью,
@@ -195,7 +196,7 @@ def _nearest_existing(p):
     return p
 
 
-def check_settings_and_dirs():
+def check_settings_and_dirs(local_only=False):
     section(tr("Настройки (.env, config.yaml)"))
     try:
         from mint.config import check_settings, config_file_path, env_file_candidates, load_settings
@@ -215,7 +216,7 @@ def check_settings_and_dirs():
     for n in notes:
         say("warn", f"config.yaml: {n}")
     for level, msg in check_settings(cfg):
-        say("fail" if level == "error" else "warn", msg)
+        say("fail" if level == "error" and not local_only else "warn", msg)
     say("info", tr("LLM: {v}  модель: {v2}", v=cfg.llm_url or '—', v2=cfg.llm_model or tr("(первая из списка сервера)")))
     say("info", tr("Эмбеддинги: {v}  модель: {embed_model}", v=cfg.embed_url or '—', embed_model=cfg.embed_model))
     say("info", tr("Реранкер: {v}", v=cfg.rerank_url or tr("не подключён")) + (tr("  модель: {rerank_model}", rerank_model=cfg.rerank_model) if cfg.rerank_url else ""))
@@ -354,6 +355,8 @@ def main():
     set_lang(default_lang())
     ap = argparse.ArgumentParser(description=tr("Самопроверка установки MINT"))
     ap.add_argument("--no-llm", action="store_true", help=tr("не отправлять тестовый запрос языковой модели"))
+    ap.add_argument("--local-only", action="store_true", help=tr("проверить установку без запросов к сервисам и открытия страницы"))
+    ap.add_argument("--with-mcp", action="store_true", help=tr("проверить установленный MCP SDK"))
     ap.add_argument("--skip-docling", action="store_true", help=tr("не проверять разбор .docx"))
     ap.add_argument("--skip-page", action="store_true", help=tr("не открывать страницу MINT для проверки"))
     args = ap.parse_args()
@@ -372,16 +375,24 @@ def main():
         pkgs_ok = check_packages()
         if not args.skip_docling:
             check_docling()
-        cfg, kb_dim = check_settings_and_dirs() if pkgs_ok else (None, None)
-        if cfg is not None and (cfg.llm_url or cfg.embed_url):
+        if args.with_mcp:
+            try:
+                from mcp.server import MCPServer  # noqa: F401
+                say("ok", f"MCP SDK {_version('mcp')}")
+            except Exception as e:
+                say("fail", tr("MCP SDK не загружается"), f"{type(e).__name__}: {e}")
+        cfg, kb_dim = check_settings_and_dirs(local_only=args.local_only) if pkgs_ok else (None, None)
+        if not args.local_only and cfg is not None and (cfg.llm_url or cfg.embed_url):
             check_services(cfg, ask=not args.no_llm, kb_dim=kb_dim)
         check_streamlit_config()
-        if pkgs_ok and cfg is not None and not args.skip_page:
+        if not args.local_only and pkgs_ok and cfg is not None and not args.skip_page:
             check_page()
     print(tr("\nИтог: в порядке {ok}, предупреждений {warn}, ошибок {fail}.", ok=COUNTS['ok'], warn=COUNTS['warn'], fail=COUNTS['fail']))
     if COUNTS["fail"]:
         print(tr("Исправьте ошибки по подсказкам выше. Если непонятно — перешлите этот вывод разработчику "
                  "(ключей в нём нет)."))
+    elif args.local_only:
+        print(tr("Локальная установка проверена. Настройте .env и отдельно проверьте сервисы через check_install.py."))
     else:
         print(tr("Можно запускать: run_mint.sh (Linux) или run_mint.bat (Windows)."))
     sys.exit(1 if COUNTS["fail"] else 0)

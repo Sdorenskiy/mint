@@ -20,6 +20,31 @@ No administrator rights are needed — everything is installed into a `.venv` fo
 > explicitly, set `MINT_LANG=en` (or `ru`) in `.env` — the self-check uses it too. The interface language can
 > also be switched in the sidebar.
 
+## Ready-made offline Linux pilot bundle
+
+Reference target: **Linux x86_64, CPython 3.11**. CI uses Debian 12 without network access,
+system pip or ensurepip, as an unprivileged user. Actual Astra compatibility and any execution
+restrictions must still be checked on the target laptop.
+
+1. Download `mint-offline-pilot-linux-x86_64-py311` from a successful main-branch run of
+   [offline-pilot-wheels](https://github.com/Sdorenskiy/mint/actions/workflows/offline-pilot.yml).
+2. Transfer it using approved procedures, extract into a writable directory, and from the MINT folder run
+   `python3 --version`, `uname -m`, then `bash install.sh wheels`.
+3. Fill in `.env` with the approved service configuration and paths. Check services separately with
+   `.venv/bin/python check_install.py --no-llm` (embeddings and configured reranker are still probed);
+   omit `--no-llm` to include a test LLM request. Linux installation itself only checks local components.
+4. If needed, install/configure the corporate OpenCode separately per [OPENCODE.md](OPENCODE.md)
+   and the organization's instructions. Start with `bash run_mint.sh`.
+
+The explicitly selected pilot bundle contains the jointly resolved core Wheels and MCP SDK 2.0.0,
+not OpenCode, models, private configuration or knowledge bases. Its checksums verify wheel integrity,
+not authenticity. The usual core requirements and manually assembled Wheels remain unchanged.
+
+For an update, stop MINT, make a backup and run `bash update.sh /path/to/mint-offline-pilot-linux-x86_64-py311.zip`
+from the existing MINT folder. The configuration and knowledge base are retained, but no transactional
+rollback is promised if installation fails. Older updaters check the wheel bundle only after copying code.
+Keep the ZIP separately; its wheel folder is not copied into the working directory.
+
 ## What install.sh and run_mint.sh are for
 
 MINT is a Python program that needs third-party packages: Streamlit (the web page), Docling (.docx parsing),

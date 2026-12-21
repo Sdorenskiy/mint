@@ -1788,6 +1788,12 @@ EN = {
         '{titles}; tabs: {n_tabs}',
     'Самопроверка установки MINT':
         'MINT installation self-check',
+    'проверить установку без запросов к сервисам и открытия страницы':
+        'check the installation without service requests or opening the page',
+    'проверить установленный MCP SDK': 'check the installed MCP SDK',
+    'MCP SDK не загружается': 'MCP SDK failed to import',
+    'Локальная установка проверена. Настройте .env и отдельно проверьте сервисы через check_install.py.':
+        'Local installation checked. Configure .env and check services separately with check_install.py.',
     'не отправлять тестовый запрос языковой модели':
         'do not send a test request to the language model',
     'не проверять разбор .docx':

@@ -43,6 +43,14 @@ REQ=requirements.txt
 if [ -n "$WHEELS" ] && [ ! -d "$WHEELS" ]; then
     fail "Folder not found: $WHEELS / папка не найдена: $WHEELS"
 fi
+PILOT=""
+if [ -n "$WHEELS" ] && { [ -e "$WHEELS/MINT-PILOT.json" ] || [ -e "$WHEELS/MINT-PILOT.lock" ]; }; then
+    "$PY" tools/offline_bundle.py verify "$WHEELS" || fail "Invalid pilot bundle / неверный офлайн-комплект"
+    if [ -x .venv/bin/python ] && [ -z "$CLEAN" ]; then
+        .venv/bin/python tools/offline_bundle.py verify "$WHEELS" || fail "Incompatible existing .venv / несовместимое окружение .venv"
+    fi
+    PILOT=1
+fi
 echo "Python: $("$PY" --version 2>&1); packages: $REQ${WHEELS:+; offline bundle: $WHEELS}"
 
 # 2. .venv: recreate if asked, or if it is incomplete (no pip — e.g. after an interrupted first attempt)
@@ -95,9 +103,17 @@ show_log() {
 }
 if [ -n "$WHEELS" ]; then
     echo "Installing packages from $WHEELS / ставлю пакеты из $WHEELS ..."
-    pip_install --no-index --find-links "$WHEELS" -r "$REQ" \
+    if [ -n "$PILOT" ]; then
+        # Exact joint resolution, no source archives or inherited pip config/index.
+        PIP_CONFIG_FILE=/dev/null pip_install --isolated --no-index --only-binary=:all: --find-links "$WHEELS" \
+            -r "$REQ" -r "$WHEELS/MINT-PILOT.lock" \
+            || { show_log; fail "Pilot packages were not installed / пакеты пилота не установлены"; }
+        .venv/bin/python -m pip check >> "$LOG" 2>&1 || { show_log; fail "Dependency check failed / несовместимые пакеты"; }
+    else
+        pip_install --no-index --find-links "$WHEELS" -r "$REQ" \
         || { show_log; fail "Packages were not installed from $WHEELS." \
                             "Пакеты из $WHEELS не установлены. Комплект собирают на той же ОС и том же Python."; }
+    fi
 else
     echo "Installing packages ($REQ), a few minutes / ставлю пакеты ($REQ), несколько минут (в первый раз — около 165 МБ) ..."
     if ! pip_install -r "$REQ"; then
@@ -133,6 +149,8 @@ if [ -n "$NEO4J" ]; then
 fi
 echo "Installed / установлено: $(.venv/bin/python -m pip list --disable-pip-version-check 2>/dev/null | tail -n +3 | wc -l | tr -d ' ') packages, .venv $(du -sh .venv 2>/dev/null | cut -f1)"
 echo
-.venv/bin/python check_install.py --no-llm
+MCP_CHECK=""
+[ -n "$PILOT" ] && MCP_CHECK=--with-mcp
+.venv/bin/python check_install.py --local-only $MCP_CHECK || fail "Local installation check failed / локальная проверка установки не пройдена"
 echo
 echo "Done. Start MINT: ./run_mint.sh   /   Готово. Запуск: ./run_mint.sh"

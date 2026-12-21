@@ -108,6 +108,16 @@ write(W / "notes.txt", "x\n")
 r = update(str(W / "notes.txt"))
 check(r.returncode != 0 and ".tar.gz" in r.stdout and "не архив" in r.stdout, "не архив — понятная ошибка", r.stdout)
 
+print("2b. Повреждённый офлайн-комплект проверяется до замены кода")
+write(NEW / "wheels" / "MINT-PILOT.json", "{}")
+write(NEW / "tools" / "offline_bundle.py", "raise SystemExit(1)\n")
+write(NEW / "mint" / "version.py", 'MINT_VERSION = "100.0"\n')
+r = update(str(NEW))
+check(r.returncode != 0 and "неверный офлайн-комплект" in r.stdout
+      and 'MINT_VERSION = "99.0"' in (OLD / "mint" / "version.py").read_text(encoding="utf-8"),
+      "проверка пилотного комплекта до копирования кода", r.stdout + r.stderr)
+(NEW / "wheels" / "MINT-PILOT.json").unlink()
+
 print("3. Ошибки")
 r = update(str(W / "nothing.zip"))
 check(r.returncode != 0 and "не найдено" in r.stdout, "нет архива — понятная ошибка", r.stdout)

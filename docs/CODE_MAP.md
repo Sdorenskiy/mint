@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `aa39fe4ac2a2efa1fa63c35151df0291f87e6d33`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `53dd5626d2de335f7d793856430f8151ba620a71`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -53,6 +53,8 @@ UI: app — маршрутизация; tab_* — пользовательски
 
 ## OpenCode (эксперимент)
 
+PR135: `offline-pilot.yml` формирует опциональный архив штатного MINT с Wheels ядра и проверенным MCP SDK для Linux x86_64 CPython 3.11; проверяет установку без сети на Debian 12, реальный локальный stdio MCP и Wiki smoke. `tools/offline_bundle.py` проверяет хеши и точный список пакетов; `install.sh` проверяет явно выбранный комплект и устанавливает совместно фиксированные пакеты, `update.sh` проверяет комплект до замены кода, `check_install.py --local-only` отделяет установку от запросов к шлюзу и запуска страницы. Проверки: test_offline_bundle.py, test_check_install.py, test_update.py, test_real_install.py. Не меняет основной lock, настройки OpenCode или Wiki; Astra проверяется отдельно.
+
 PR134: ui/app.py больше не создаёт отдельную вкладку OpenCode; ui/tab_consult.py выбирает исполнителя MINT по умолчанию или OpenCode при явном opt-in MINT_OPENCODE_UI. Переиспользует render_opencode_wiki и его состояние, не смешивая consult_messages с oc_history. Переключение заблокировано во время исполнения/сверки; после завершения сохраняются оба диалога, без автоматического fallback. База MINT и найденные пути MCP показаны отдельно; выбор исполнителя не меняет профиль или базу OpenCode, фактическое совпадение снимка проверяется только по событиям. Регрессии test_consult.py, test_opencode_wiki.py (AppTest).
 
 PR133: agent_backend.run принимает необязательный session_id; opencode_cli передаёт --session только для проверенного идентификатора OpenCode вместо --archived, коррелирует поток с запрошенной сессией с первого события. WikiJob разрешает один следующий ход только после DONE в том же рабочем каталоге и при неизменных селекторах окружения агента. UI хранит завершённые пары вопрос–ответ в памяти Streamlit, диагностику — для последнего хода; новый чат очищает локальное состояние, не удаляя серверную сессию. Содержимое сессии восстанавливает OpenCode, не MINT; совпадение ID не доказывает сохранность истории. Тесты test_opencode_cli.py, test_opencode_wiki.py.
@@ -102,6 +104,7 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - .github/workflows/mcp-smoke.yml
 - .github/workflows/neo4j-local-install.yml
 - .github/workflows/neo4j-smoke.yml
+- .github/workflows/offline-pilot.yml
 - .github/workflows/opencode-smoke-kit.yml
 - .github/workflows/optional-graph-lab.yml
 - .github/workflows/publish-release.yml
