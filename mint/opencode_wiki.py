@@ -60,8 +60,9 @@ def _corporate_environment():
 
 
 def wiki_config_candidates():
-    """Read configured candidates only; no runtime calls or KB inspection."""
-    return configured_wikis(wiki_work_directory(), _corporate_environment())
+    """Read local candidate manifests only; no runtime or gateway calls."""
+    candidates, unavailable = configured_wikis(wiki_work_directory(), _corporate_environment())
+    return with_revisions(candidates), unavailable
 
 
 class WikiJob:

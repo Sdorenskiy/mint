@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from .agent_diagnostics import WikiSource, ToolObservation
 from .mcp_diagnostics import (_digest, _sources, _execute_operation,
-                              settled_result, result_payloads, result_quality, _result_error, _safe_error_code, _STATUSES, local_revision)
+                              settled_result, result_payloads, result_quality, _result_error, _safe_error_code, _STATUSES, local_revision, local_wiki_snapshot, result_timing)
 import re
 
 _OPERATIONS = ("list_documents", "read_document", "search")
@@ -22,6 +22,8 @@ class WikiCandidate:
     config: str
     enabled: bool
     revision: str = ""
+    manifest_documents: int | None = None
+    missing_hash: int | None = None
 
 
 def _candidate_files(cwd, env):
@@ -101,8 +103,9 @@ def with_revisions(candidates):
     result = []
     for candidate in candidates:
         if candidate.path not in revisions:
-            revisions[candidate.path] = local_revision(candidate.path)
-        result.append(replace(candidate, revision=revisions[candidate.path]))
+            revisions[candidate.path] = local_wiki_snapshot(candidate.path)
+        revision, total, missing = revisions[candidate.path]
+        result.append(replace(candidate, revision=revision, manifest_documents=total, missing_hash=missing))
     return tuple(result)
 
 
@@ -135,6 +138,7 @@ def observe_tool(part, candidates):
     revision, result_status, sources = "", "", ()
     confidence, full = None, False
     empty_search = False
+    timing, cache_hit = (), None
     if op and status == "completed":
         try:
             payloads = list(result_payloads(state.get("output")))
@@ -154,6 +158,8 @@ def observe_tool(part, candidates):
                 if "error" not in states:
                     sources = tuple(dict.fromkeys(source for p in relevant for source in _sources(p, op)))
                     if len(relevant) == 1:
+                        if _execute_operation(relevant[0]) == op:
+                            timing, cache_hit = result_timing(relevant[0])
                         confidence, full = result_quality(relevant[0], op)
                         empty_search = (op == "search" and result_status == "no_matches"
                                         and _execute_operation(relevant[0]) == "search"
@@ -164,7 +170,8 @@ def observe_tool(part, candidates):
             pass
     matches = tuple(dict.fromkeys(c.path for c in candidates if revision and c.revision == revision))
     return ToolObservation(tool, status, op, servers, revision, result_status, sources, matches,
-                           low_conf=confidence, full_document=full, empty_search=empty_search)
+                           low_conf=confidence, full_document=full, empty_search=empty_search,
+                           timing_ms=timing, cache_hit=cache_hit)
 
 
 def _reported_calls(state, candidates):
@@ -281,10 +288,12 @@ def observe_tools(part, candidates):
         reported_status = payload.get("status")
         reported_status = reported_status if isinstance(reported_status, str) and reported_status in _STATUSES else ""
         confidence, full = result_quality(payload, op)
+        timing, cache_hit = result_timing(payload)
         found.append(ToolObservation(base.tool, base.state, op, (), revision, reported_status,
                                      _sources(payload, op), matches, "execute_result",
                                      low_conf=confidence,
                                      full_document=full,
+                                     timing_ms=timing, cache_hit=cache_hit,
                                      empty_search=(op == "search" and reported_status == "no_matches"
                                                    and payload["items"] == [])))
     # Do not infer error attribution from return order or matching counts:

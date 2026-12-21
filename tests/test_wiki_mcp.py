@@ -76,6 +76,7 @@ def test_tool_errors():
             result = server.tools[name](**args)
             assert result["status"] == "error" and result["error"]["code"] == code
             assert result["error"]["message"]
+            assert result["timing_ms"]["total_ms"] >= 0
         with patch.object(access, "search", side_effect=RuntimeError("PRIVATE_TOKEN")):
             result = server.tools["search"]("journal")
             assert result["error"]["code"] == "internal_error"
@@ -108,10 +109,67 @@ def test_converted_documents():
                 ok, message = kb.process_and_add_to_kb(name, buf.getvalue(), cfg)
                 assert ok, message
         access = wiki_mcp.WikiAccess(cfg)
-        word = access.read_document("registry.docx")
+        with patch.object(wiki_mcp, "document_to_markdown", wraps=wiki_mcp.document_to_markdown) as convert:
+            word = access.read_document("registry.docx")
+            hit = access.read_document("registry.docx", offset=2, limit=10)
+            assert hit["text"] == word["text"][2:12]
+            assert convert.call_count == 1
+            assert word["timing_ms"]["cache_hit"] is False
+            assert hit["timing_ms"]["cache_hit"] is True
+            assert hit["timing_ms"]["conversion_ms"] == 0
+            assert hit["timing_ms"]["verify_original_ms"] >= 0
         assert "Green" in word["text"] and "Pending" in word["text"] and "|" in word["text"]
         pdf = access.read_document("policy.pdf")
         assert "ninety days" in pdf["text"] and pdf["representation"] == "extracted_markdown"
+
+
+def test_read_cache():
+    with TemporaryDirectory() as tmp:
+        cfg, docs = setup_wiki(Path(tmp) / "kb")
+        access = wiki_mcp.WikiAccess(cfg, sources=["long.md", "register.md"])
+        before = file_state(cfg.kb_path)
+        with patch.object(wiki_mcp, "document_to_markdown", wraps=wiki_mcp.document_to_markdown) as convert:
+            pages, offset = [], 0
+            while offset is not None:
+                page = access.read_document("long.md", offset, 12000)
+                assert page["timing_ms"]["cache_hit"] == bool(pages)
+                pages.append(page["text"])
+                offset = page["next_offset"]
+            assert "".join(pages) == docs["long.md"] and convert.call_count == 1
+            original = kb.source_path(cfg, "long.md")
+            data = original.read_bytes()
+            original.write_bytes(b"X" + data[1:])  # same length, different hash
+            rejected(lambda: access.read_document("long.md"))
+            assert convert.call_count == 1
+            original.write_bytes(data)
+            assert not access.read_document("long.md")["timing_ms"]["cache_hit"]
+            assert convert.call_count == 2
+            original.unlink()
+            rejected(lambda: access.read_document("long.md"))
+            original.write_bytes(data)
+            assert file_state(cfg.kb_path) == before
+            # A separate access session must not reuse another instance's cache.
+            other = wiki_mcp.WikiAccess(cfg, sources=["long.md"])
+            assert not other.read_document("long.md")["timing_ms"]["cache_hit"]
+            # An original over the memory budget is still returned normally.
+            with patch.object(wiki_mcp, "_READ_CACHE_BYTES", 1):
+                assert not access.read_document("long.md")["timing_ms"]["cache_hit"]
+                assert not access.read_document("long.md")["timing_ms"]["cache_hit"]
+            # Eviction, rather than output truncation, keeps the cache bounded.
+            with patch.object(wiki_mcp, "_READ_CACHE_BYTES", sys.getsizeof(docs["long.md"])):
+                access.read_document("long.md")
+                access.read_document("register.md")
+                assert access._read_cache_bytes <= wiki_mcp._READ_CACHE_BYTES
+                assert not access.read_document("long.md")["timing_ms"]["cache_hit"]
+            (cfg.kb_path / kb.KB_MANIFEST).write_bytes(b'{"documents":{}}')
+            rejected(lambda: access.read_document("long.md"))
+            assert not access._read_cache and access._read_cache_bytes == 0
+    with TemporaryDirectory() as tmp:
+        cfg, _ = setup_wiki(Path(tmp) / "kb")
+        access = wiki_mcp.WikiAccess(cfg)
+        with patch.object(wiki_mcp, "document_to_markdown", side_effect=ValueError("private")):
+            rejected(lambda: access.read_document("register.md"))
+        assert not access.read_document("register.md")["timing_ms"]["cache_hit"]
 
 
 def test():
@@ -197,9 +255,14 @@ def test():
         data["documents"]["register.md"].pop("source_sha256")
         manifest.write_text(json.dumps(data), encoding="utf-8")
         access = wiki_mcp.WikiAccess(cfg, sources=["register.md"])
-        assert not access.list_documents()["documents"][0]["hash_recorded"]
+        listing = access.list_documents()
+        assert not listing["documents"][0]["hash_recorded"]
+        assert listing["unverified_documents"] == 1
+        assert listing["warnings"][0]["code"] == "missing_source_hash"
         rejected(lambda: access.read_document("register.md"))
-        assert access.search("journal")["status"] == "no_searchable_index"
+        no_index = access.search("journal")
+        assert no_index["status"] == "no_searchable_index"
+        assert no_index["warnings"][0]["code"] == "missing_source_hash"
         # A symlink is not an original, even if its bytes and hash match.
         if sys.platform != "win32":
             source = kb.source_path(cfg, "other.md")
@@ -215,4 +278,5 @@ if __name__ == "__main__":
     test()
     test_tool_errors()
     test_converted_documents()
+    test_read_cache()
     print("Wiki MCP scope, revisions, read-only search and pagination passed")

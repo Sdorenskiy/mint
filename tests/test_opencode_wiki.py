@@ -90,7 +90,7 @@ class WikiTests(unittest.TestCase):
             with patch.dict(os.environ, {"MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd,
                                          "HOME": cwd, "XDG_CONFIG_HOME": cwd},
                             clear=True), \
-                 patch.object(trace, "local_revision", side_effect=revs.get), \
+                 patch.object(trace, "local_wiki_snapshot", side_effect=lambda path: (revs[path], 2, 1)), \
                  patch.object(cli.shutil, "which", return_value="opencode.exe"), \
                  patch.object(cli, "_run_process", side_effect=process):
                 job = wiki.WikiJob("test", approved=True)
@@ -98,6 +98,7 @@ class WikiTests(unittest.TestCase):
                 snap = job.snapshot()
             self.assertEqual(snap.status, "DONE", snap.error)
             self.assertEqual(len(snap.candidates), 2)
+            self.assertEqual(snap.candidates[0].missing_hash, 1)
             self.assertEqual(len(snap.observations), 1)
             item = snap.observations[0]
             self.assertEqual(item.servers, ("mint_test",))
@@ -135,11 +136,31 @@ class WikiTests(unittest.TestCase):
         except ImportError:
             self.skipTest("Wiki dependencies unavailable")
         with tempfile.TemporaryDirectory() as cwd:
-            (Path(cwd) / KB_MANIFEST).write_text('{"documents": {}}')
+            (Path(cwd) / KB_MANIFEST).write_text(json.dumps({"documents": {
+                "a.md": {"source_sha256": "a" * 64}, "b.md": {}, "bad.exe": {}}}))
             before = sorted(Path(cwd).iterdir())
             revision = trace.local_revision(cwd)
             self.assertEqual(sorted(Path(cwd).iterdir()), before)
             self.assertEqual(revision, WikiAccess(Settings(kb_dir=cwd)).revision)
+            self.assertEqual(trace.local_wiki_snapshot(cwd), (revision, 2, 1))
+
+    def test_timing_is_numeric_and_attached_to_recognized_results(self):
+        from mint.mcp_diagnostics import result_timing
+        timing = {"total_ms": 3.2, "verify_original_ms": 1, "conversion_ms": 0,
+                  "cache_hit": True, "private": "do not retain", "retrieval_ms": float("inf"),
+                  "snapshot_ms": -1}
+        self.assertEqual(result_timing({"timing_ms": timing}),
+                         ((("total_ms", 3.2), ("verify_original_ms", 1), ("conversion_ms", 0)), True))
+        payload = {"kb_revision": "a" * 64, "source": "x.md", "source_sha256": "b" * 64,
+                   "text": "hello", "offset": 0, "total_chars": 5, "next_offset": None, "representation": "original_markdown",
+                   "timing_ms": {"total_ms": 3.2, "cache_hit": False}}
+        item = trace.observe_tool({"tool": "mint_read_document",
+                   "state": {"status": "completed", "output": payload}}, ())
+        self.assertEqual(item.timing_ms, (("total_ms", 3.2),))
+        self.assertIs(item.cache_hit, False)
+        results = trace.observe_tools({"tool": "execute",
+                   "state": {"status": "completed", "output": json.dumps(payload)}}, ())
+        self.assertTrue(any(o.timing_ms == (("total_ms", 3.2),) for o in results))
 
     def test_execute_multiple_verified_shapes_and_unknown(self):
         candidates = (trace.WikiCandidate("mint", "/test", "/config", True, "a" * 64),

@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `5f5835b80ce54327300e2720ab88bfaca558fc9d`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `c14c02011fee6d92544ce23eec1afba9f3a2dbda`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -52,6 +52,8 @@ static/                # статические ресурсы
 UI: app — маршрутизация; tab_* — пользовательские сценарии; draft_*_ui — интерфейс одноимённого ядра; draft_wizard_state — переходы и сброс; draft_review_view — области согласования; document_edit_chat — правки старого Word; graph_*_ui, project_graph_ui, mcp_operator_ui — граф и MCP; common, theme — общие элементы и оформление; sidebar — база и настройки; audit_review — разбор аудита; cards_page — карточки; feedback — обратная связь; prompts_page — промпты; quality — диагностика.
 
 ## OpenCode (эксперимент)
+
+PR130: wiki_mcp.WikiAccess хранит LRU преобразованного Markdown только в памяти экземпляра с бюджетом 64 МиБ текста; каждое чтение повторно проверяет оригинал и редакцию. Отдельные timing_ms измеряют чтение/хеширование, преобразование, снимок и поиск, total_ms на границе MCP. local_wiki_snapshot → WikiCandidate → UI предупреждает о пропущенных хешах всего локального манифеста; результаты инструментов содержат счётчик в выбранной области. Регрессии: test_wiki_mcp.py, test_opencode_wiki.py.
 
 PR129: wiki_mcp.create_wiki_server уточняет описания выдачи (items[].indexed_context, documents[], text). mcp_diagnostics распаковывает строгие fulfilled/value и отделяет rejected. opencode_trace → agent_diagnostics → ui/opencode_wiki_ui разделяют усечение, неполные сведения о чтении, неподтверждённую выдачу и no_matches. Префикс инструмента не удостоверяет сервер. Регрессии: test_wiki_mcp.py и test_opencode_wiki.py.
 
