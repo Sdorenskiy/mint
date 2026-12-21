@@ -6,7 +6,7 @@ import json
 from time import monotonic
 from threading import Event, Lock, Thread
 
-from .opencode_cli import CliError, OpenCodeCliBackend
+from .opencode_cli import CliError, OpenCodeCliBackend, valid_session_id
 from .opencode_trace import configured_wikis, observe_tools, with_revisions
 from .source_verification import Verification, verify_answer
 from .agent_diagnostics import diagnostic_report, verification_report
@@ -65,7 +65,7 @@ _REPORT_ERRORS = (
     "INVALID_FINISH_REASON", "INCOMPLETE_STEP", "CLI_START_FAILED", "CLI_STDIN_WRITE_FAILED",
     "CLI_READ_FAILED", "CLI_EXIT_FAILED", "EXECUTION_NOT_APPROVED", "INVALID_PROMPT",
     "INVALID_TIMEOUT", "INVALID_CANCEL", "INVALID_WORK_DIRECTORY", "CLI_NOT_FOUND",
-    "NATIVE_EXE_REQUIRED", "INVALID_USAGE",
+    "NATIVE_EXE_REQUIRED", "INVALID_USAGE", "INVALID_SESSION_ID", "SESSION_NOT_CONTINUABLE",
 )
 
 
@@ -122,10 +122,18 @@ def wiki_config_candidates():
 
 class WikiJob:
     """One explicitly submitted question; worker never calls Streamlit."""
-    def __init__(self, prompt, *, approved=False, capture_events=False, measure_wiki=False):
+    def __init__(self, prompt, *, approved=False, capture_events=False, measure_wiki=False, previous=None):
         if approved is not True:
             raise CliError("EXECUTION_NOT_APPROVED")
         cwd = wiki_work_directory()
+        env = _corporate_environment()
+        self._cwd = os.path.realpath(cwd)
+        # Detect changes to the agent's environment selectors without retaining
+        # their values. This cannot certify unchanged on-disk configuration.
+        selectors = {k: v for k, v in env.items() if k.startswith("OPENCODE_") or k in (
+            "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR")}
+        self._profile = sha256(json.dumps(selectors, sort_keys=True).encode("utf-8")).digest()
         self.prompt_hash = sha256(prompt.encode("utf-8")).hexdigest()
         self._lock = Lock()
         self._started = monotonic()
@@ -146,8 +154,30 @@ class WikiJob:
         self._raw_events = []
         self._measure_wiki = measure_wiki is True
         self._wiki_mcp_interval = None
-        self._thread = Thread(target=self._run, args=(prompt, cwd, _corporate_environment()), daemon=True)
-        self._thread.start()
+        self._continued = False
+        self._session_id = None
+        if previous is not None:
+            with previous._lock:
+                if not previous._can_continue() or (previous._cwd, previous._profile) != (self._cwd, self._profile):
+                    raise CliError("SESSION_NOT_CONTINUABLE")
+                self._session_id = previous._result.session_id
+                previous._continued = True
+        self._thread = Thread(target=self._run, args=(prompt, cwd, env), daemon=True)
+        try:
+            self._thread.start()
+        except Exception:
+            if previous is not None:
+                with previous._lock:
+                    previous._continued = False
+            raise
+
+    def _can_continue(self):
+        return (self._status == "DONE" and not self._continued and self._result is not None
+                and valid_session_id(self._result.session_id))
+
+    def can_continue(self):
+        with self._lock:
+            return self._can_continue()
 
     def _event(self, events, tools, unknown, text):
         with self._lock:
@@ -215,7 +245,7 @@ class WikiJob:
             try:
                 result = OpenCodeCliBackend(approved=True).run(
                     prompt, cwd=cwd, cancel=self._cancel, on_event=self._event, env=env, on_tool=self._observe, on_step=self._step,
-                    on_raw_tool=self._capture if self._capture_events else None)
+                    on_raw_tool=self._capture if self._capture_events else None, session_id=self._session_id)
             finally:
                 # Close before the local citation verifier performs its own reads.
                 if interval is not None:

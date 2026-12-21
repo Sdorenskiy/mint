@@ -194,6 +194,28 @@ class AdapterTest(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][1:], ["run", "--format", "json", "--archived"])
             self.assertEqual(run.call_args.kwargs["input_data"], prompt.encode("utf-8"))
 
+    def test_explicit_session_only_and_correlation_from_first_event(self):
+        with tempfile.TemporaryDirectory() as cwd, \
+             patch.object(cli.shutil, "which", return_value="opencode.exe"), \
+             patch.object(cli, "_run_process",
+                          side_effect=lambda argv, **kw: [kw["on_line"](x) for x in sample()]) as run:
+            backend = cli.OpenCodeCliBackend(approved=True)
+            result = backend.run("follow-up only", cwd=cwd, session_id="ses_fixture")
+            self.assertEqual(result.session_id, "ses_fixture")
+            self.assertEqual(run.call_args.args[0][1:],
+                             ["run", "--format", "json", "--session", "ses_fixture"])
+            self.assertEqual(run.call_args.kwargs["input_data"], b"follow-up only")
+            self.assertIsNone(run.call_args.kwargs["deadline"])
+            with self.assertRaisesRegex(cli.CliError, "EVENT_CORRELATION_FAILED"):
+                backend.run("follow-up", cwd=cwd, session_id="ses_other")
+            self.assertEqual(run.call_count, 2)
+            for invalid in ("--continue", "ses_x\n", "ses_../../x", "", 42):
+                with self.assertRaisesRegex(cli.CliError, "INVALID_SESSION_ID"):
+                    backend.run("follow-up", cwd=cwd, session_id=invalid)
+            with self.assertRaisesRegex(cli.CliError, "INVALID_WORK_DIRECTORY"):
+                backend.run("follow-up", session_id="ses_fixture")
+            self.assertEqual(run.call_count, 2)
+
     def test_no_retry_on_incompatible_output_or_timeout(self):
         for failure in ("INVALID_JSON", "TIMEOUT", "CLI_EXIT_FAILED", "CLI_STDIN_WRITE_FAILED"):
             with self.subTest(failure=failure):

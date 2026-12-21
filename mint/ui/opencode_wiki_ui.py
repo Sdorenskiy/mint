@@ -1,4 +1,4 @@
-"""Experimental single-question Wiki UI; the corporate agent owns tool selection."""
+"""Experimental conversational Wiki UI; the corporate agent owns tool selection."""
 import streamlit as st
 
 from ..i18n import get_lang, tr
@@ -269,24 +269,35 @@ def render_opencode_wiki():
         st.session_state.pop("oc_capture", None)
         st.session_state.pop("oc_measure_wiki", None)
         st.session_state.pop("oc_export_confirm", None)
+        st.session_state.pop("oc_wiki_question", None)
     st.subheader(tr("OpenCode — вопросы по Вики (эксперимент)"))
     st.warning(tr("Только доверенный локальный однопользовательский режим. Вопрос передаётся через stdin, не через аргументы CLI. Соблюдайте корпоративные правила: OpenCode может хранить сессию."))
     st.caption(tr("Используется существующий профиль OpenCode и его MCP MINT. MINT не меняет модель, настройки или права и не подтверждает вызовы инструментов автоматически."))
     job = st.session_state.get("oc_wiki_job")
     current = job.snapshot() if job is not None else None
     running = current is not None and current.status in ("RUNNING", "VERIFYING")
+    for question, answer in st.session_state.get("oc_history", []):
+        with st.chat_message("user"):
+            st.text(question)
+        with st.chat_message("assistant"):
+            st.markdown(_answer_markdown(answer), unsafe_allow_html=False)
+    if current is not None:
+        with st.chat_message("user"):
+            st.text(st.session_state.get("oc_current_question", ""))
     if running:
         @st.fragment(run_every=1)
         def progress():
             snapshot = job.snapshot()
             if snapshot.status not in ("RUNNING", "VERIFYING"):
                 st.rerun()
-            _show(job, snapshot)
+            with st.chat_message("assistant"):
+                _show(job, snapshot)
         progress()
         return
 
     if current is not None:
-        _show(job, current)
+        with st.chat_message("assistant"):
+            _show(job, current)
         if job.capture_available():
             with st.expander(tr("Исходные события инструментов"), expanded=False):
                 st.warning(tr("События могут содержать документы, запросы и секреты. Экспортируйте только разрешённые синтетические данные; не отправляйте рабочие логи в GitHub."))
@@ -299,10 +310,17 @@ def render_opencode_wiki():
                 if st.button(tr("Удалить собранные события"), key="oc_discard_raw"):
                     job.discard_capture()
                     st.rerun()
-        if st.button(tr("Очистить результат OpenCode"), key="oc_clear"):
+        st.caption(tr("Новый чат очищает диалог MINT, но не удаляет сессию из OpenCode. После изменения профиля или Вики начните новый чат."))
+        if st.button(tr("Новый чат"), key="oc_clear"):
             job.discard_capture()
-            del st.session_state["oc_wiki_job"]
+            for state_key in ("oc_wiki_job", "oc_history", "oc_current_question"):
+                st.session_state.pop(state_key, None)
+            st.session_state["oc_capture_reset"] = True
             st.rerun()
+        if not job.can_continue():
+            st.warning(tr("Продолжение этой сессии недоступно. Перед новым чатом проверьте завершение предыдущей задачи."))
+            return
+        st.caption(tr("Следующий вопрос продолжит эту сессию OpenCode. Диагностика относится только к последнему запросу."))
 
     try:
         candidates, unavailable = wiki_config_candidates()
@@ -331,8 +349,7 @@ def render_opencode_wiki():
 
     st.button(tr("Восстановить инструкцию OpenCode"), key="oc_reset", on_click=reset)
     instruction = st.text_area(tr("Инструкция для OpenCode"), key=key, on_change=save)
-    question = st.text_area(tr("Вопрос по Вики"), key="oc_wiki_question",
-                            value=st.session_state.get("oc_wiki_question_saved", ""))
+    question = st.text_area(tr("Вопрос по Вики") if current is None else tr("Уточнение"), key="oc_wiki_question")
     prompt = instruction + "\n\n" + question if instruction else question
     with st.expander(tr("Точный текст запроса OpenCode")):
         st.text(prompt)
@@ -346,12 +363,14 @@ def render_opencode_wiki():
         st.warning(tr("Сбор только для текущего запроса, в памяти. Используйте синтетическую Вики: данные не обезличиваются."))
     if st.button(tr("Спросить OpenCode"), key="oc_start", disabled=not (approved and question.strip())):
         try:
-            new_job = WikiJob(prompt, approved=approved, capture_events=capture, measure_wiki=measure)
+            new_job = WikiJob(prompt, approved=approved, capture_events=capture, measure_wiki=measure, previous=job)
             if job is not None:
+                st.session_state.setdefault("oc_history", []).append(
+                    (st.session_state["oc_current_question"], current.split_answer()[1]))
                 job.discard_capture()
             st.session_state["oc_wiki_job"] = new_job
             st.session_state["oc_capture_reset"] = True
-            st.session_state["oc_wiki_question_saved"] = question
+            st.session_state["oc_current_question"] = question
         except CliError as error:
             st.error(tr("OpenCode: запрос не завершён ({code}).", code=error.code))
         else:

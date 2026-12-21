@@ -25,6 +25,6 @@ class AgentResult:
 
 class AgentBackend(Protocol):
     def run(self, prompt: str, *, timeout: float | None = None,
-            cancel: Event | None = None) -> AgentResult:
-        """Run one request, without automatic retry."""
+            cancel: Event | None = None, session_id: str | None = None) -> AgentResult:
+        """Run one request in a new or explicitly identified session; no automatic retry."""
         ...

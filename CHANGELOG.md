@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Keep a session-local OpenCode chat with explicit session-ID continuation, distinct new chats, and per-turn diagnostics. Never replay history or automatically retry. No agent configuration or prompt changes.
+
 - Add optional local Wiki MCP interval metrics independent of agent output, with operation timings, cache counts, page coverage, and explicit attribution limitations. Keep OpenCode-reported call counts separate.
 
 - Keep the OpenCode answer and actionable warnings visible; collapse technical details and offer a content-free JSON diagnostic report for completed, failed or cancelled jobs, with timing coverage, cache counts and separate reported calls/recognized results. No changes to execution.
