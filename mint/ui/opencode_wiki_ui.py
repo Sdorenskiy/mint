@@ -249,6 +249,13 @@ def _show(job, snapshot):
         st.info(tr("Локальная сверка источников или цитат неполна. Это не оценка правильности ответа."))
     with st.expander(tr("Техническая диагностика OpenCode")):
         _show_diagnostics(job, snapshot, summary)
+    interval = snapshot.wiki_mcp_interval
+    if interval:
+        if interval["status"] == "collected":
+            st.caption(tr("Wiki MCP: измеренных операций {count}, полностью выданных документов {docs}. Статистика интервала, принадлежность запросу не подтверждена.",
+                          count=interval["completed"], docs=interval["distinct_documents_fully_returned"]))
+        else:
+            st.warning(tr("Независимая диагностика Wiki MCP недоступна или не получила измерений."))
     data = export_diagnostics(snapshot)
     if data is not None:
         st.caption(tr("Отчёт содержит только технические показатели без текстов, имён файлов и путей. Перед передачей проверьте правила контура."))
@@ -260,6 +267,7 @@ def _show(job, snapshot):
 def render_opencode_wiki():
     if st.session_state.pop("oc_capture_reset", False):
         st.session_state.pop("oc_capture", None)
+        st.session_state.pop("oc_measure_wiki", None)
         st.session_state.pop("oc_export_confirm", None)
     st.subheader(tr("OpenCode — вопросы по Вики (эксперимент)"))
     st.warning(tr("Только доверенный локальный однопользовательский режим. Вопрос передаётся через stdin, не через аргументы CLI. Соблюдайте корпоративные правила: OpenCode может хранить сессию."))
@@ -330,12 +338,15 @@ def render_opencode_wiki():
         st.text(prompt)
     approved = st.checkbox(tr("Подтверждаю разрешённый профиль OpenCode и доступ к нужной Вики."),
                            key="oc_approved")
+    measure = st.checkbox(tr("Измерить операции Wiki MCP в контролируемом интервале"), key="oc_measure_wiki")
+    if measure:
+        st.caption(tr("Только локальный Unix. Не запускайте параллельные задачи с этой установкой MCP. Измерения могут включать их обращения; данные остаются в памяти."))
     capture = st.checkbox(tr("Собрать исходные события инструментов для диагностики"), key="oc_capture")
     if capture:
         st.warning(tr("Сбор только для текущего запроса, в памяти. Используйте синтетическую Вики: данные не обезличиваются."))
     if st.button(tr("Спросить OpenCode"), key="oc_start", disabled=not (approved and question.strip())):
         try:
-            new_job = WikiJob(prompt, approved=approved, capture_events=capture)
+            new_job = WikiJob(prompt, approved=approved, capture_events=capture, measure_wiki=measure)
             if job is not None:
                 job.discard_capture()
             st.session_state["oc_wiki_job"] = new_job

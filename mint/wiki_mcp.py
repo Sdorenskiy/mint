@@ -18,6 +18,7 @@ from threading import RLock
 from time import perf_counter
 
 from .config import APP_DIR, load_settings
+from . import wiki_metrics
 from .kb import (AUTO_GLOSSARY_FILE, KB_BM25, KB_FAISS, KB_MANIFEST, KB_META,
                  KB_PARENTS, KB_SOURCES_DIR, kb_write_lock, load_kb_snapshot,
                  source_path)
@@ -331,7 +332,8 @@ def create_wiki_server(access):
         raise WikiError("Install the optional SDK using requirements-mcp.txt") from None
     server = MCPServer("MINT Wiki")
 
-    def safe_call(operation, *args):
+    def safe_call(name, operation, *args):
+        observation = wiki_metrics.begin()
         start = perf_counter()
         try:
             result = operation(*args)
@@ -343,20 +345,22 @@ def create_wiki_server(access):
             result = {"status": "error", "error": {"code": "internal_error",
                     "message": "MINT tool failed; ask the operator to check the trusted local installation"}}
         result.setdefault("timing_ms", {})["total_ms"] = _elapsed_ms(start)
+        if observation is not None:
+            observation.finish(name, result)
         return result
 
     @server.tool()
     def list_documents(offset: int = 0, limit: int = 50) -> dict:
         """Return documents[] (source, source_sha256, format), total, kb_revision, next_offset. Use exact source names. Page limit 1–100, continue from next_offset until null. Check status=error for an error code and message."""
-        return safe_call(access.list_documents, offset, limit)
+        return safe_call("list_documents", access.list_documents, offset, limit)
 
     @server.tool()
     def read_document(source: str, offset: int = 0, limit: int = _MAX_READ_CHARS) -> dict:
         """Use exact source from documents[]. Returns text, source, source_sha256, kb_revision, representation, offset, total_chars and next_offset. Character limit per page 1–20000. Continue at next_offset until null. Check status=error for an error code and message."""
-        return safe_call(access.read_document, source, offset, limit)
+        return safe_call("read_document", access.read_document, source, offset, limit)
 
     def search(query: str, top_k: int | None = None) -> dict:
-        return safe_call(access.search, query, top_k)
+        return safe_call("search", access.search, query, top_k)
 
     search.__doc__ = (
         "Find relevant Wiki passages using MINT. Read items[] (rank, source, source_sha256, section, "
