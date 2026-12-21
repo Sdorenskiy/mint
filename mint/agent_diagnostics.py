@@ -129,6 +129,15 @@ def diagnostic_report(counts, observations):
     summary = summarize(counts, observations)
     results = _results(observations)
     groups = {}
+    calls = [o for o in observations if o.evidence == "execute_call"]
+    reported_by_operation = {}
+    for operation in (*_OPERATIONS, "unknown"):
+        rows = [o for o in calls if _bucket(o.operation, _OPERATIONS) == operation]
+        reported_by_operation[operation] = {
+            "count": len(rows),
+            "configured_wiki_prefix": sum(bool(o.servers) for o in rows),
+            "error": sum(o.state == "error" for o in rows),
+        }
     for operation in (*_OPERATIONS, "unknown"):
         rows = [o for o in results if _bucket(o.operation, _OPERATIONS) == operation]
         hits = sum(o.cache_hit is True for o in rows)
@@ -145,7 +154,8 @@ def diagnostic_report(counts, observations):
                       "unknown_events": summary.unknown_events},
         "reported_calls": {"count": sum(n for _, n in summary.reported_calls),
                            "errors": summary.reported_failures,
-                           "incomplete_metadata": summary.incomplete_metadata},
+                           "incomplete_metadata": summary.incomplete_metadata,
+                           "by_operation": reported_by_operation},
         "recognized_results": {
             "count": len(results), "errors": summary.observed_errors,
             "by_operation": groups,
@@ -171,7 +181,12 @@ def diagnostic_report(counts, observations):
 
 def verification_report(verification):
     """Only aggregate local verification statuses, never names or quotations."""
+    states = [state == "verified" for _, state in verification.sources]
+    states.extend(state == "match" for _, _, state in verification.quotes)
+    evidence = ("none_confirmed" if not any(states) else
+                "all_detected_confirmed" if all(states) else "partially_confirmed")
     return {
+        "evidence": evidence,
         "status": _bucket(verification.status, ("checked", "unconfirmed", "changed", "cancelled", "unavailable")),
         "sources": dict(Counter(_bucket(state, ("not_indexed", "not_observed", "unavailable", "verified"))
                                 for _, state in verification.sources)),

@@ -83,6 +83,117 @@ def test_tool_errors():
             assert "PRIVATE_TOKEN" not in json.dumps(result)
 
 
+def test_independent_interval():
+    import os
+    import socket
+    import subprocess
+    from types import ModuleType
+    from mint import wiki_metrics
+
+    if wiki_metrics.fcntl is None:
+        assert not wiki_metrics.Interval().start()
+        return
+
+    # Test the aggregate logic even if this developer sandbox blocks sockets.
+    aggregate = wiki_metrics.Interval()
+    for offset, length in ((20, 10), (0, 20), (0, 10)):
+        payload = wiki_metrics._payload("read_document", {
+            "source": "PRIVATE_DOCUMENT", "kb_revision": "PRIVATE_REVISION",
+            "source_sha256": "PRIVATE_HASH", "offset": offset, "total_chars": 30,
+            "next_offset": offset + length if offset + length < 30 else None,
+            "text": "x" * length, "timing_ms": {"conversion_ms": 0, "cache_hit": True}},
+            aggregate.key)
+        assert "PRIVATE_" not in json.dumps(payload)
+        aggregate.record(payload)
+    assert aggregate.completed == 3
+    assert len(aggregate.pages) == 1
+    assert next(iter(aggregate.pages.values()))[1] == [(0, 30)]
+    try:
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        probe.close()
+    except PermissionError:
+        if os.environ.get("CI") == "true":
+            raise
+        print("Local sandbox blocks Unix sockets; cross-process test deferred to CI")
+        return
+
+    class FixtureServer:
+        def __init__(self, name):
+            self.tools = {}
+
+        def tool(self):
+            def register(fn):
+                self.tools[fn.__name__] = fn
+                return fn
+            return register
+
+    sdk = ModuleType("mcp.server")
+    sdk.MCPServer = FixtureServer
+    with TemporaryDirectory(dir="/tmp") as tmp:
+        root = Path(tmp)
+        cfg, docs = setup_wiki(root / "kb")
+        access = wiki_mcp.WikiAccess(cfg)
+        with patch.dict(sys.modules, {"mcp.server": sdk}):
+            server = wiki_mcp.create_wiki_server(access)
+        with patch.object(wiki_metrics, "_directory", return_value=root / "ipc"):
+            assert wiki_metrics.begin() is None
+            assert not (root / "ipc").exists()
+            interval = wiki_metrics.Interval()
+            assert interval.start()
+            assert not wiki_metrics.Interval().start()
+            try:
+                server.tools["list_documents"]()
+                # Out-of-order and repeated pages must not be double-counted.
+                server.tools["read_document"]("long.md", 20000, 20000)
+                server.tools["read_document"]("long.md", 0, 20000)
+                server.tools["read_document"]("long.md", 0, 20000)
+                last = server.tools["read_document"]("long.md", 40000, 20000)
+                assert last["next_offset"] is None
+                server.tools["read_document"]("register.md", 1, 2)
+                server.tools["read_document"]("register.md", -1)
+                # Actual cross-process handshake, sending only fixed categories
+                # and numeric fields, even though the input has private strings.
+                script = """
+import sys
+from pathlib import Path
+from mint import wiki_metrics
+wiki_metrics._directory = lambda: Path(sys.argv[1])
+observation = wiki_metrics.begin()
+assert observation is not None
+observation.finish("search", {"status":"ok", "text":"PRIVATE_SENTINEL",
+                              "timing_ms":{"total_ms":12, "retrieval_ms":8}})
+"""
+                subprocess.run([sys.executable, "-c", script, str(root / "ipc")],
+                               cwd=str(Path(__file__).resolve().parents[1]), check=True, timeout=10)
+                pending = wiki_metrics.begin()
+                assert pending is not None
+            finally:
+                report = interval.finish()
+            # A result arriving after the interval cannot be included.
+            pending.finish("search", {"status": "ok"})
+            assert wiki_metrics.begin() is None
+            assert report["started"] == 9 and report["completed"] == 8, report
+            assert report["unfinished_or_unrecorded"] == 1
+            assert report["distinct_documents_with_pages"] == 2
+            assert report["distinct_documents_fully_returned"] == 1
+            read = report["by_operation"]["read_document"]
+            assert read["calls"] == 6
+            assert read["cache"] == {"hits": 3, "misses": 2, "not_reported": 1}
+            assert read["error_codes"] == {"invalid_argument": 1}
+            assert read["timing"]["conversion_ms"]["reported"] == 5
+            assert report["by_operation"]["search"]["timing"]["retrieval_ms"]["sum_ms"] == 8
+            raw = json.dumps(report)
+            for private in ("long.md", "register.md", "PRIVATE_SENTINEL", str(root), access.revision):
+                assert private not in raw
+            assert not report["attributed_to_agent_request"]
+            assert not (root / "ipc" / "metrics.sock").exists()
+            second = wiki_metrics.Interval()
+            assert second.start()
+            assert second.finish()["status"] == "no_observations"
+            assert not (root / "ipc" / "metrics.sock").exists()
+
+
+
 def test_converted_documents():
     from io import BytesIO
     from docx import Document
@@ -277,6 +388,7 @@ def test():
 if __name__ == "__main__":
     test()
     test_tool_errors()
+    test_independent_interval()
     test_converted_documents()
     test_read_cache()
     print("Wiki MCP scope, revisions, read-only search and pagination passed")

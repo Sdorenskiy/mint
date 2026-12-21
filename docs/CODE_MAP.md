@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `8ea20447e06c8c05d6e9bbc490fc1d0be2db197b`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `0c7dac3fed58ae47cab07dffbf44ddf02fa8fd4c`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -52,6 +52,8 @@ static/                # статические ресурсы
 UI: app — маршрутизация; tab_* — пользовательские сценарии; draft_*_ui — интерфейс одноимённого ядра; draft_wizard_state — переходы и сброс; draft_review_view — области согласования; document_edit_chat — правки старого Word; graph_*_ui, project_graph_ui, mcp_operator_ui — граф и MCP; common, theme — общие элементы и оформление; sidebar — база и настройки; audit_review — разбор аудита; cards_page — карточки; feedback — обратная связь; prompts_page — промпты; quality — диагностика.
 
 ## OpenCode (эксперимент)
+
+PR132: wiki_metrics — локальный коллектор Unix, запускаемый по явной опции WikiJob только на время исполнения агента; wiki_mcp.safe_call сообщает разрешённые агрегаты через локальный сокет, покрытие страниц объединяется по временным ключам. opencode_wiki.export_diagnostics (schema 2) отделяет измерения интервала от событий OpenCode и не приписывает их запросу. test_wiki_mcp.py, test_opencode_wiki.py.
 
 PR131: agent_diagnostics.diagnostic_report и verification_report агрегируют только разрешённые числовые показатели и категории, opencode_wiki.export_diagnostics формирует версионированный JSON после завершения/ошибки/отмены. UI сворачивает детали, оставляет ответ и предупреждения, предлагает отдельную выгрузку без произвольных строк. Регрессии: test_opencode_wiki.py.
 
@@ -238,4 +240,5 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/ui/theme.py
 - mint/version.py
 - mint/wiki_mcp.py
+- mint/wiki_metrics.py
 <!-- inventory:end -->

@@ -624,10 +624,13 @@ class WikiTests(unittest.TestCase):
         self.assertEqual(report["job_elapsed_ms"], 120)
         self.assertEqual(report["agent_reported_usage"]["cache_read"], 0)
         self.assertEqual(report["verification"]["quotes"], {"not_matched": 1})
+        self.assertEqual(report["verification"]["evidence"], "partially_confirmed")
         d = report["diagnostics"]
         self.assertFalse(d["independently_traced"])
         self.assertEqual(d["reported_calls"]["count"], 1)
         self.assertEqual(d["reported_calls"]["errors"], 1)
+        self.assertEqual(d["reported_calls"]["by_operation"]["read_document"],
+                         {"count": 1, "configured_wiki_prefix": 1, "error": 1})
         r = d["recognized_results"]
         self.assertEqual(r["count"], 5)
         self.assertEqual(r["errors"], 1)
@@ -657,6 +660,44 @@ class WikiTests(unittest.TestCase):
                          {"reported": 2, "sum_ms": None})
 
 
+    def test_optional_mcp_interval_lifecycle(self):
+        result = AgentResult("Answer", AgentUsage(10, 2, 0, 0, 0), 10, "fixture")
+        with tempfile.TemporaryDirectory() as cwd, \
+             patch.dict(os.environ, {"MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd}), \
+             patch.object(wiki, "Interval") as factory, \
+             patch.object(cli.OpenCodeCliBackend, "run", return_value=result) as run, \
+             patch.object(wiki, "verify_answer", wraps=wiki.verify_answer) as verify:
+            inactive = wiki.WikiJob("test", approved=True)
+            inactive._thread.join(5)
+            factory.assert_not_called()
+            self.assertEqual(json.loads(wiki.export_diagnostics(inactive.snapshot()))
+                             ["wiki_mcp_interval"]["status"], "disabled")
+            interval = factory.return_value
+            interval.start.return_value = True
+            interval.finish.return_value = {"status": "collected", "completed": 1}
+            def verify_after_close(*args):
+                interval.finish.assert_called_once()
+                return wiki.Verification()
+            verify.side_effect = verify_after_close
+            job = wiki.WikiJob("test", approved=True, measure_wiki=True)
+            job._thread.join(5)
+            self.assertEqual(job.snapshot().status, "DONE")
+            self.assertEqual(json.loads(wiki.export_diagnostics(job.snapshot()))
+                             ["wiki_mcp_interval"]["completed"], 1)
+            interval.finish.reset_mock()
+            run.side_effect = cli.CliError("CANCELLED")
+            job = wiki.WikiJob("test", approved=True, measure_wiki=True)
+            job._thread.join(5)
+            interval.finish.assert_called_once()
+            self.assertEqual(job.snapshot().status, "CANCELLED")
+            interval.start.return_value = False
+            run.side_effect = None
+            verify.side_effect = None
+            job = wiki.WikiJob("test", approved=True, measure_wiki=True)
+            job._thread.join(5)
+            self.assertEqual(job.snapshot().status, "DONE")
+            self.assertEqual(job.snapshot().wiki_mcp_interval, {"status": "unavailable"})
+
     def test_ui_submit_exact_prompt_and_render_result(self):
         try:
             from streamlit.testing.v1 import AppTest
@@ -673,6 +714,7 @@ class WikiTests(unittest.TestCase):
             self.assertFalse(at.exception)
             self.assertTrue(at.button(key="oc_start").disabled)
             self.assertFalse(at.checkbox(key="oc_capture").value)
+            self.assertFalse(at.checkbox(key="oc_measure_wiki").value)
             at.text_area(key="oc_wiki_prompt_ru").set_value("Full replacement").run()
             at.text_area(key="oc_wiki_question").set_value("Wiki question").run()
             at.checkbox(key="oc_approved").check().run()
@@ -692,6 +734,7 @@ class WikiTests(unittest.TestCase):
             self.assertNotIn("timeout", run.call_args.kwargs)
             self.assertIsNone(run.call_args.kwargs["on_raw_tool"])
             self.assertFalse(at.checkbox(key="oc_capture").value)
+            self.assertFalse(at.checkbox(key="oc_measure_wiki").value)
 
 
 if __name__ == "__main__":

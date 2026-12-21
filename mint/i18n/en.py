@@ -4178,4 +4178,9 @@ EN = {
     'Техническая диагностика OpenCode': 'OpenCode technical diagnostics',
     'Отчёт содержит только технические показатели без текстов, имён файлов и путей. Перед передачей проверьте правила контура.': "The report contains only technical metrics, without text, file names or paths. Check your organisation's rules before sharing.",
     'Скачать отчёт диагностики': 'Download diagnostic report',
+
+    "Wiki MCP: измеренных операций {count}, полностью выданных документов {docs}. Статистика интервала, принадлежность запросу не подтверждена.": "Wiki MCP: {count} measured operations, {docs} fully returned documents. Interval statistics; attribution to this request is unconfirmed.",
+    "Независимая диагностика Wiki MCP недоступна или не получила измерений.": "Independent Wiki MCP diagnostics are unavailable or received no measurements.",
+    "Измерить операции Wiki MCP в контролируемом интервале": "Measure Wiki MCP operations in a controlled interval",
+    "Только локальный Unix. Не запускайте параллельные задачи с этой установкой MCP. Измерения могут включать их обращения; данные остаются в памяти.": "Local Unix only. Do not run concurrent tasks with this MCP installation. Measurements may include their calls; data stays in memory.",
 }

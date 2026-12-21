@@ -11,6 +11,7 @@ from .opencode_trace import configured_wikis, observe_tools, with_revisions
 from .source_verification import Verification, verify_answer
 from .agent_diagnostics import diagnostic_report, verification_report
 from .version import MINT_VERSION
+from .wiki_metrics import Interval
 
 
 def wiki_ui_enabled():
@@ -41,6 +42,7 @@ class WikiSnapshot:
     steps: tuple = ()
     verification: Verification = Verification()
     job_elapsed_ms: int | None = None
+    wiki_mcp_interval: dict | None = None
 
     def split_answer(self):
         """Separate a terminal text-only step; never discard ambiguous text."""
@@ -78,7 +80,7 @@ def export_diagnostics(snapshot):
     result = snapshot.result
     usage = result.usage if result is not None else None
     report = {
-        "schema_version": 1,
+        "schema_version": 2,
         "mint_version": MINT_VERSION,
         "adapter": "opencode",
         "status": snapshot.status,
@@ -98,6 +100,7 @@ def export_diagnostics(snapshot):
         },
         "diagnostics": diagnostic_report(snapshot.counts, snapshot.observations),
         "verification": verification_report(snapshot.verification),
+        "wiki_mcp_interval": snapshot.wiki_mcp_interval or {"status": "disabled"},
     }
     return json.dumps(report, ensure_ascii=True, allow_nan=False, indent=2, sort_keys=True)
 
@@ -119,7 +122,7 @@ def wiki_config_candidates():
 
 class WikiJob:
     """One explicitly submitted question; worker never calls Streamlit."""
-    def __init__(self, prompt, *, approved=False, capture_events=False):
+    def __init__(self, prompt, *, approved=False, capture_events=False, measure_wiki=False):
         if approved is not True:
             raise CliError("EXECUTION_NOT_APPROVED")
         cwd = wiki_work_directory()
@@ -141,6 +144,8 @@ class WikiJob:
         self._verification = Verification()
         self._capture_events = capture_events is True
         self._raw_events = []
+        self._measure_wiki = measure_wiki is True
+        self._wiki_mcp_interval = None
         self._thread = Thread(target=self._run, args=(prompt, cwd, _corporate_environment()), daemon=True)
         self._thread.start()
 
@@ -197,9 +202,27 @@ class WikiJob:
             except Exception:
                 with self._lock:
                     self._config_unavailable = True
-            result = OpenCodeCliBackend(approved=True).run(
-                prompt, cwd=cwd, cancel=self._cancel, on_event=self._event, env=env, on_tool=self._observe, on_step=self._step,
-                on_raw_tool=self._capture if self._capture_events else None)
+            interval = None
+            if self._measure_wiki:
+                try:
+                    candidate = Interval()
+                    if candidate.start():
+                        interval = candidate
+                except Exception:
+                    pass
+                if interval is None:
+                    self._wiki_mcp_interval = {"status": "unavailable"}
+            try:
+                result = OpenCodeCliBackend(approved=True).run(
+                    prompt, cwd=cwd, cancel=self._cancel, on_event=self._event, env=env, on_tool=self._observe, on_step=self._step,
+                    on_raw_tool=self._capture if self._capture_events else None)
+            finally:
+                # Close before the local citation verifier performs its own reads.
+                if interval is not None:
+                    try:
+                        self._wiki_mcp_interval = interval.finish()
+                    except Exception:
+                        self._wiki_mcp_interval = {"status": "unavailable"}
         except CliError as error:
             with self._lock:
                 self._status = "CANCELLED" if error.code == "CANCELLED" else "ERROR"
@@ -238,4 +261,4 @@ class WikiJob:
                                 self._config_unavailable, tuple(self._observations),
                                 tuple(self._steps), self._verification,
                                 round((self._finished - self._started) * 1000)
-                                if self._finished is not None else None)
+                                if self._finished is not None else None, self._wiki_mcp_interval)
