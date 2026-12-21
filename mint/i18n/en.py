@@ -4170,4 +4170,12 @@ EN = {
     "Нумерованный пункт согласуется вместе со списком и основаниями. Проверьте границы пункта перед согласованием.": "Review each numbered item with its list and references. Check the item boundaries before approval.",
     "Пункт со связанными данными": "Numbered item",
     "В выбранных разделах нет пунктов для согласования.": "No items to review in the selected sections.",
+    'Событий: {events}; вызовов инструментов: {tools}.': 'Events: {events}; tool calls: {tools}.',
+    'Снимки Вики неоднозначны; проверьте диагностику.': 'Wiki snapshots are ambiguous; check diagnostics.',
+    'Есть ошибки, неполные или неопределённые результаты инструментов. Подробности в диагностике.': 'Some tool results have errors, are incomplete or uncertain. See diagnostics.',
+    'В локальных настройках Вики есть база с документами без хеша. Подробности в диагностике.': 'A locally configured Wiki contains documents without hashes. See diagnostics.',
+    'Локальная сверка источников или цитат неполна. Это не оценка правильности ответа.': 'Local source or quotation verification is incomplete. This does not assess answer correctness.',
+    'Техническая диагностика OpenCode': 'OpenCode technical diagnostics',
+    'Отчёт содержит только технические показатели без текстов, имён файлов и путей. Перед передачей проверьте правила контура.': "The report contains only technical metrics, without text, file names or paths. Check your organisation's rules before sharing.",
+    'Скачать отчёт диагностики': 'Download diagnostic report',
 }

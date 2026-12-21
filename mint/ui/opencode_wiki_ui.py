@@ -4,7 +4,7 @@ import streamlit as st
 from ..i18n import get_lang, tr
 from ..agent_diagnostics import summarize
 from ..opencode_cli import CliError
-from ..opencode_wiki import WikiJob, wiki_config_candidates
+from ..opencode_wiki import WikiJob, wiki_config_candidates, export_diagnostics
 from ..prompts import default_text
 
 
@@ -25,68 +25,69 @@ def _show_candidates(candidates, unavailable):
 
 
 def _show_observations(snapshot):
-    with st.expander(tr("Какая Вики использована: события MCP"), expanded=True):
-        _show_candidates(snapshot.candidates, snapshot.config_unavailable)
-        if not snapshot.observations:
-            st.info(tr("Вызовы MCP Вики пока не подтверждены событиями OpenCode."))
-        matched = sorted({path for item in snapshot.observations for path in item.matching_paths})
-        if matched:
-            st.caption(tr("Базы, совпавшие с отпечатками результатов MCP:"))
-            for path in matched:
-                st.text(path)
-        else:
-            st.info(tr("Использованная база не подтверждена."))
-        revisions = {item.revision for item in snapshot.observations if item.revision}
-        if len(matched) > 1:
-            st.warning(tr("Обнаружено несколько подходящих путей; проверьте события ниже."))
-        if len(revisions) > 1:
-            st.warning(tr("В ответах инструментов обнаружены разные снимки Вики."))
-        for item in snapshot.observations:
-            if item.evidence in ("execute_call", "execute_metadata_incomplete", "execute_truncated",
-                                 "execute_projected_read", "execute_unverified_search", "execute_rejected"):
-                continue  # Summarized separately from the returned evidence above.
-            st.text((item.tool or tr("Имя инструмента не сообщено")) + " · " +
-                    (item.state or tr("Статус не сообщён")))
-            if item.operation:
-                st.text(tr("Операция MCP:") + " " + item.operation)
-            if item.evidence == "execute_result":
-                st.caption(tr("Результат распознан внутри execute; прямой вызов MCP не подтверждён."))
-            elif item.evidence == "execute_error":
-                st.warning(tr("Внутри execute обнаружен признак ошибки инструмента; сервер не установлен."))
-            elif item.evidence == "execute_incomplete_result":
-                st.warning(tr("В журнале execute неполный или некорректный JSON; возможна обрезка результата. Операция и статус результата не установлены."))
-            elif item.evidence == "execute_unknown":
-                st.caption(tr("Формат результата execute не распознан: {kind}.", kind=item.output_kind))
-                if item.output_schema:
-                    st.text(" · ".join(item.output_schema))
-            if item.servers:
-                st.text(tr("Имя сервера по настройкам:") + " " + ", ".join(item.servers))
-            if item.result_status:
-                st.text(tr("Статус результата:") + " " + item.result_status)
-            if item.error_code:
-                st.text(item.error_code)
-            if item.timing_ms:
-                st.caption(tr("Время по сообщённому результату MCP (мс, без времени OpenCode):"))
-                st.text(" · ".join(f"{key}: {value}" for key, value in item.timing_ms))
-            if item.cache_hit is not None:
-                st.caption(tr("Преобразованный текст: из кэша") if item.cache_hit else tr("Преобразованный текст: без попадания в кэш"))
-            if item.low_conf is True:
-                st.warning(tr("Поиск сообщил низкую уверенность."))
-            if item.full_document:
-                st.caption(tr("Получена полная страница документа (от начала до конца)."))
-            if item.revision:
-                st.text("kb_revision: " + item.revision)
-                if item.matching_paths:
-                    for path in item.matching_paths:
-                        st.text(tr("Снимок совпал с локальной базой:") + " " + path)
-                else:
-                    st.warning(tr("Снимок сообщён, но локальная база с таким отпечатком не найдена."))
-            elif item.operation:
-                st.caption(tr("База не подтверждена: отпечаток в результате не распознан."))
-            if item.sources:
-                st.caption(tr("Имена документов из результата инструмента (не проверка цитат)"))
-                for source in item.sources:
-                    st.text(source.name + (" · SHA-256: " + source.sha256 if source.sha256 else ""))
+    st.caption(tr("Какая Вики использована: события MCP"))
+    _show_candidates(snapshot.candidates, snapshot.config_unavailable)
+    if not snapshot.observations:
+        st.info(tr("Вызовы MCP Вики пока не подтверждены событиями OpenCode."))
+    matched = sorted({path for item in snapshot.observations for path in item.matching_paths})
+    if matched:
+        st.caption(tr("Базы, совпавшие с отпечатками результатов MCP:"))
+        for path in matched:
+            st.text(path)
+    else:
+        st.info(tr("Использованная база не подтверждена."))
+    revisions = {item.revision for item in snapshot.observations if item.revision}
+    if len(matched) > 1:
+        st.warning(tr("Обнаружено несколько подходящих путей; проверьте события ниже."))
+    if len(revisions) > 1:
+        st.warning(tr("В ответах инструментов обнаружены разные снимки Вики."))
+    for item in snapshot.observations:
+        if item.evidence in ("execute_call", "execute_metadata_incomplete", "execute_truncated",
+                             "execute_projected_read", "execute_unverified_search", "execute_rejected"):
+            continue  # Summarized separately from the returned evidence above.
+        st.text((item.tool or tr("Имя инструмента не сообщено")) + " · " +
+                (item.state or tr("Статус не сообщён")))
+        if item.operation:
+            st.text(tr("Операция MCP:") + " " + item.operation)
+        if item.evidence == "execute_result":
+            st.caption(tr("Результат распознан внутри execute; прямой вызов MCP не подтверждён."))
+        elif item.evidence == "execute_error":
+            st.warning(tr("Внутри execute обнаружен признак ошибки инструмента; сервер не установлен."))
+        elif item.evidence == "execute_incomplete_result":
+            st.warning(tr("В журнале execute неполный или некорректный JSON; возможна обрезка результата. Операция и статус результата не установлены."))
+        elif item.evidence == "execute_unknown":
+            st.caption(tr("Формат результата execute не распознан: {kind}.", kind=item.output_kind))
+            if item.output_schema:
+                st.text(" · ".join(item.output_schema))
+        if item.servers:
+            st.text(tr("Имя сервера по настройкам:") + " " + ", ".join(item.servers))
+        if item.result_status:
+            st.text(tr("Статус результата:") + " " + item.result_status)
+        if item.error_code:
+            st.text(item.error_code)
+        if item.timing_ms:
+            st.caption(tr("Время по сообщённому результату MCP (мс, без времени OpenCode):"))
+            st.text(" · ".join(f"{key}: {value}" for key, value in item.timing_ms))
+        if item.cache_hit is not None:
+            st.caption(tr("Преобразованный текст: из кэша") if item.cache_hit else tr("Преобразованный текст: без попадания в кэш"))
+        if item.low_conf is True:
+            st.warning(tr("Поиск сообщил низкую уверенность."))
+        if item.full_document:
+            st.caption(tr("Получена полная страница документа (от начала до конца)."))
+        if item.revision:
+            st.text("kb_revision: " + item.revision)
+            if item.matching_paths:
+                for path in item.matching_paths:
+                    st.text(tr("Снимок совпал с локальной базой:") + " " + path)
+            else:
+                st.warning(tr("Снимок сообщён, но локальная база с таким отпечатком не найдена."))
+        elif item.operation:
+            st.caption(tr("База не подтверждена: отпечаток в результате не распознан."))
+        if item.sources:
+            st.caption(tr("Имена документов из результата инструмента (не проверка цитат)"))
+            for source in item.sources:
+                st.text(source.name + (" · SHA-256: " + source.sha256 if source.sha256 else ""))
+
 
 
 
@@ -104,12 +105,12 @@ def _show_answer(text):
 
 def _show_progress(text):
     if text:
-        with st.expander(tr("Ход работы OpenCode"), expanded=True):
+        with st.expander(tr("Ход работы OpenCode")):
             st.text(text)
 
 
 def _show_verification(verification):
-    with st.expander(tr("Локальная проверка источников и цитат"), expanded=True):
+    with st.expander(tr("Локальная проверка источников и цитат")):
         st.caption(tr("Сверка только по одному совпавшему снимку и оригиналам с хешами из событий. Не проверяет смысл, разделы и полноту ответа; нераспознанные ссылки не проверены."))
         if verification.status != "checked":
             st.info(tr("Проверка недоступна или не завершена: {status}.", status=verification.status))
@@ -131,8 +132,7 @@ def _show_verification(verification):
             st.text((name + " — " if name else "") + labels[state] + ": " + quote)
 
 
-def _show(job, snapshot):
-    summary = summarize(snapshot.counts, snapshot.observations)
+def _show_diagnostics(job, snapshot, summary):
     events, tools, unknown = summary.events, summary.tools, summary.unknown_events
     st.caption(tr("События: {events}; вызовы инструментов: {tools}; неизвестные события: {unknown}",
                   events=events, tools=tools, unknown=unknown))
@@ -182,6 +182,16 @@ def _show(job, snapshot):
                       docs=summary.complete_documents))
     _show_observations(snapshot)
     st.caption("SHA-256: " + job.prompt_hash)
+
+    if snapshot.result is not None:
+        usage = snapshot.result.usage
+        st.caption(tr("Вход: {input}; выход: {output}; рассуждения: {reasoning}; кэш чтение/запись: {read}/{write}; мс: {ms}",
+                      input=usage.input, output=usage.output, reasoning=usage.reasoning,
+                      read=usage.cache_read, write=usage.cache_write, ms=snapshot.result.elapsed_ms))
+
+
+def _show(job, snapshot):
+    summary = summarize(snapshot.counts, snapshot.observations)
     if snapshot.status == "VERIFYING":
         st.status(tr("Локальная проверка источников и цитат"), state="running", expanded=False)
         if st.button(tr("Отменить проверку"), key="oc_cancel_verify"):
@@ -202,10 +212,6 @@ def _show(job, snapshot):
             st.caption(tr("Финальный шаг не отделён однозначно: показан весь текст."))
         _show_answer(answer)
         _show_verification(snapshot.verification)
-        usage = snapshot.result.usage
-        st.caption(tr("Вход: {input}; выход: {output}; рассуждения: {reasoning}; кэш чтение/запись: {read}/{write}; мс: {ms}",
-                      input=usage.input, output=usage.output, reasoning=usage.reasoning,
-                      read=usage.cache_read, write=usage.cache_write, ms=snapshot.result.elapsed_ms))
     else:
         st.error(tr("OpenCode: запрос не завершён ({code}).", code=snapshot.error))
         if snapshot.remote_state_unknown:
@@ -213,6 +219,42 @@ def _show(job, snapshot):
         if snapshot.text:
             st.caption(tr("Неполный ответ"))
             st.text(snapshot.text)
+
+    if snapshot.status in ("RUNNING", "VERIFYING"):
+        st.caption(tr("Событий: {events}; вызовов инструментов: {tools}.",
+                      events=summary.events, tools=summary.tools))
+        return
+
+    # Keep actionable caveats visible even when technical details are closed.
+    matches = {p for o in snapshot.observations for p in o.matching_paths}
+    revisions = {o.revision for o in snapshot.observations if o.revision}
+    if not matches:
+        st.info(tr("Использованная база не подтверждена."))
+    elif len(matches) != 1 or len(revisions) != 1 or any(
+            o.revision and not o.matching_paths for o in snapshot.observations):
+        st.warning(tr("Снимки Вики неоднозначны; проверьте диагностику."))
+    else:
+        st.caption(tr("Снимок совпал с локальной базой:") + " " + next(iter(matches)))
+    if (summary.observed_errors or summary.reported_failures or summary.rejected
+            or summary.incomplete_results or summary.unresolved_results or summary.incomplete_metadata
+            or summary.truncated_outputs or summary.unverified_search_batches
+            or summary.projected_reads or summary.low_conf_searches or summary.unknown_events):
+        st.warning(tr("Есть ошибки, неполные или неопределённые результаты инструментов. Подробности в диагностике."))
+    if any(c.missing_hash for c in snapshot.candidates):
+        st.warning(tr("В локальных настройках Вики есть база с документами без хеша. Подробности в диагностике."))
+    if snapshot.status == "DONE" and (snapshot.verification.status != "checked"
+            or any(state != "verified" for _, state in snapshot.verification.sources)
+            or any(state != "match" for _, _, state in snapshot.verification.quotes)
+            or not (snapshot.verification.sources or snapshot.verification.quotes)):
+        st.info(tr("Локальная сверка источников или цитат неполна. Это не оценка правильности ответа."))
+    with st.expander(tr("Техническая диагностика OpenCode")):
+        _show_diagnostics(job, snapshot, summary)
+    data = export_diagnostics(snapshot)
+    if data is not None:
+        st.caption(tr("Отчёт содержит только технические показатели без текстов, имён файлов и путей. Перед передачей проверьте правила контура."))
+        st.download_button(tr("Скачать отчёт диагностики"), data=data,
+                           file_name="mint-diagnostics.json", mime="application/json",
+                           key="oc_export_report")
 
 
 def render_opencode_wiki():
