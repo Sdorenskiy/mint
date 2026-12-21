@@ -151,3 +151,26 @@ The observed corporate console format uses a null return followed by `Logs:` and
 Wiki search returns `items[].indexed_context`, list returns `documents[].source`, and read returns `text` (continue at `next_offset` until null). Missing items or agent-built results do not establish an empty search. Only recognized no_matches with empty items is counted. The descriptions clarify the existing dict contract without requiring SDK structured output.
 
 Reported calls/errors are grouped by tool prefix, without attributing anonymous results. OpenCode truncation is reported separately. Fulfilled values still need a recognized payload. Rejected promises are counted without their reasons. Text rows without page metadata are counted separately, never used to verify sources or added to distinct full reads. Counts of batches, rows and distinct documents cannot be summed.
+
+### Wiki MCP reading and timing (PR130)
+
+Each WikiAccess instance keeps a memory-only LRU of converted Markdown (64 MiB text-memory budget). Every page still checks the pinned KB revision, allowed source and full SHA-256 of the original bytes, including cache hits. Changed, missing or invalid originals never return cached text. Large conversions not fitting the cache are served normally without retention; cache eviction never limits output. Restarting MCP discards the cache. No persistent cache, agent limit, retrieval change or automatic retry.
+
+MCP results include additive numeric `timing_ms`: `total_ms` (tool handler including lock wait, excluding SDK/agent transport), `verify_original_ms`, `conversion_ms` and `cache_hit` for reads; `snapshot_ms`, `retrieval_ms` and source verification for search, where performed. Recognized result timing is displayed in the existing diagnostics; an agent may omit or transform it, so absent measurements do not mean zero time. List/search report documents lacking a valid indexed hash across the operator-selected scope. The UI warns from the whole local candidate manifest before submission; this is not a check of original file accessibility, actual active configuration or effective scope. Refresh the index if hashes are missing and reconnect MCP to the new revision.
+
+To compare conversion time locally without invoking an agent, use the following operator test from the MINT directory, substituting your local paths (no text, names or hashes printed):
+
+```sh
+.venv/bin/python - <<'PY'
+from dataclasses import replace
+from time import perf_counter
+from mint.wiki_mcp import WikiAccess, load_settings
+cfg, _ = load_settings()
+access = WikiAccess(replace(cfg, kb_dir="/absolute/path/to/knowledge_base"))
+source = "example.docx"
+for _ in range(2):
+    start = perf_counter()
+    page = access.read_document(source)
+    print(page["timing_ms"], "elapsed_ms", round((perf_counter()-start)*1000, 3))
+PY
+```

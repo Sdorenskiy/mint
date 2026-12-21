@@ -26,6 +26,8 @@ class ToolObservation:
     low_conf: bool | None = None
     full_document: bool = False
     empty_search: bool = False
+    timing_ms: tuple[tuple[str, float], ...] = ()
+    cache_hit: bool | None = None
 
 
 @dataclass(frozen=True)

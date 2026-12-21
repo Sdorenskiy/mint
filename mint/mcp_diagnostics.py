@@ -3,6 +3,7 @@ Not a permission boundary; opaque payloads are not interpreted as evidence.
 """
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import re
 from .agent_diagnostics import WikiSource
@@ -12,23 +13,51 @@ _STATUSES = {"ok", "partial", "no_matches", "no_searchable_index",
              "search_unavailable", "error"}
 
 
-def local_revision(path):
-    """Match the existing wiki_mcp snapshot formula without opening an index,
-    creating the KB lock, calling the gateway, or changing the MCP server.
-    If an index changes during inspection, do not claim a match.
+def local_wiki_snapshot(path):
+    """Read one local manifest with the existing revision formula. Counts apply
+    to the whole eligible manifest, not an effective runtime server scope.
+    No index loading, lock creation, gateway call or original file inspection.
     """
     try:
-        from .wiki_mcp import KB_MANIFEST, _REVISION_FILES, _stat_token
+        from .wiki_mcp import KB_MANIFEST, _REVISION_FILES, _stat_token, _name_ok, _source_hash
         root = Path(path).resolve(strict=True)
         before = tuple(_stat_token(root / name) for name in _REVISION_FILES)
         raw = (root / KB_MANIFEST).read_bytes()
+        docs = json.loads(raw).get("documents")
+        if not isinstance(docs, dict):
+            return "", None, None
+        entries = [entry for name, entry in docs.items()
+                   if _name_ok(name) and isinstance(entry, dict)]
         after = tuple(_stat_token(root / name) for name in _REVISION_FILES)
         if before == after:
-            return sha256(raw + repr(before).encode("utf-8")).hexdigest()
+            return (sha256(raw + repr(before).encode("utf-8")).hexdigest(),
+                    len(entries), sum(_source_hash(entry) is None for entry in entries))
     except Exception:
         # Optional observation only. No raw paths/exception messages in logs.
         pass
-    return ""
+    return "", None, None
+
+
+def local_revision(path):
+    return local_wiki_snapshot(path)[0]
+
+
+def result_timing(payload):
+    """Keep only known finite nonnegative numeric timing fields, not raw data."""
+    timing = payload.get("timing_ms")
+    if not isinstance(timing, dict):
+        return (), None
+    values = []
+    for key in ("total_ms", "verify_original_ms", "conversion_ms", "snapshot_ms", "retrieval_ms"):
+        value = timing.get(key)
+        if type(value) in (int, float):
+            try:
+                if math.isfinite(value) and value >= 0:
+                    values.append((key, value))
+            except OverflowError:
+                pass
+    hit = timing.get("cache_hit")
+    return tuple(values), hit if type(hit) is bool else None
 
 
 def _digest(value):

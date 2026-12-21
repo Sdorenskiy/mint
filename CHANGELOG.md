@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Cache Wiki Markdown conversions in MCP process memory while rechecking the full original hash on every page; expose per-operation timing and warn about manifest documents missing source hashes. No agent, retrieval or response limits changed.
+
 - Clarify Wiki MCP result fields and distinguish settled, truncated and transformed OpenCode outputs from verified pages and empty searches.
 
 - Recognize corporate execute console logs with complete labelled JSON results, report invalid or incomplete JSON separately without treating partial payloads as evidence, and show reported search confidence coverage.

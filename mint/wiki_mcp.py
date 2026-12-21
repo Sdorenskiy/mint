@@ -4,6 +4,7 @@ No model-selected paths, write tools, new index or generation calls. The
 operator selects the KB and optionally narrows the source scope at launch.
 """
 import argparse
+from collections import OrderedDict
 from contextlib import contextmanager, redirect_stdout
 from dataclasses import replace
 from hashlib import sha256
@@ -13,6 +14,8 @@ import os
 from pathlib import Path, PureWindowsPath
 import re
 import sys
+from threading import RLock
+from time import perf_counter
 
 from .config import APP_DIR, load_settings
 from .kb import (AUTO_GLOSSARY_FILE, KB_BM25, KB_FAISS, KB_MANIFEST, KB_META,
@@ -24,6 +27,8 @@ from .prompts import set_profile
 from .search import search_parent_child
 from .services import apply_tls_policy
 
+# Memory retention budget, not a document/answer limit. Large texts are served uncached.
+_READ_CACHE_BYTES = 64 * 1024 * 1024
 _MAX_FILE_BYTES = 64 * 1024 * 1024
 _MAX_RESULT_BYTES = 128 * 1024
 _MAX_READ_CHARS = 20000
@@ -46,6 +51,15 @@ def _name_ok(name):
             and not any(ord(c) < 32 for c in name)
             and PureWindowsPath(name).name == name
             and Path(name).suffix.lower() in {".md", ".txt", ".docx", ".pdf"})
+
+
+def _source_hash(entry):
+    digest = entry.get("source_sha256")
+    return digest if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) else None
+
+
+def _elapsed_ms(start):
+    return round((perf_counter() - start) * 1000, 3)
 
 
 def _integer(value, lo, hi, parameter="value"):
@@ -92,6 +106,13 @@ class WikiAccess:
             raise WikiError("An operator-selected document is missing from the manifest")
         self.allowed = sorted(self.documents if sources is None else set(sources))
         self._allowed_set = frozenset(self.allowed)
+        self._missing_hash = sum(self._hash(name) is None for name in self.allowed)
+        # Scoped to this access instance and its pinned KB revision; never persisted.
+        # Serialize cache access even when rejecting a stale KB before opening
+        # the existing cross-process KB lock.
+        self._access_lock = RLock()
+        self._read_cache = OrderedDict()
+        self._read_cache_bytes = 0
         self.revision = sha256(raw + repr(self._token).encode("utf-8")).hexdigest()
 
     def _revision(self):
@@ -102,19 +123,35 @@ class WikiAccess:
         # On Linux the existing MINT lock coordinates with index publication.
         # It is reentrant when the search loads its snapshot. Also reject any
         # observed changes (e.g. another process on Windows). No KB data writes.
+        with self._access_lock:
+            # Do not acquire/create a lock in a removed/replaced KB directory.
+            self._check_revision()
+            with kb_write_lock(self.cfg):
+                self._check_revision()
+                yield
+                self._check_revision()
+
+    def _check_revision(self):
         if self._revision() != self._token:
+            self._read_cache.clear()
+            self._read_cache_bytes = 0
             raise WikiError("Knowledge base changed; restart the MCP server", "kb_changed")
-        with kb_write_lock(self.cfg):
-            if self._revision() != self._token:
-                raise WikiError("Knowledge base changed; restart the MCP server", "kb_changed")
-            yield
-            if self._revision() != self._token:
-                raise WikiError("Knowledge base changed; restart the MCP server", "kb_changed")
+
+    def _evict_read(self, key):
+        if key in self._read_cache:
+            self._read_cache_bytes -= sys.getsizeof(self._read_cache.pop(key))
+
+    def _remember_read(self, key, text):
+        size = sys.getsizeof(text)
+        if size > _READ_CACHE_BYTES:
+            return
+        while self._read_cache and self._read_cache_bytes + size > _READ_CACHE_BYTES:
+            self._evict_read(next(iter(self._read_cache)))
+        self._read_cache[key] = text
+        self._read_cache_bytes += size
 
     def _hash(self, source):
-        entry = self.documents.get(source, {})
-        digest = entry.get("source_sha256")
-        return digest if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) else None
+        return _source_hash(self.documents.get(source, {}))
 
     def _original(self, source, *, contents=False):
         """Verify the exact original bytes, never resolve an agent-supplied path."""
@@ -159,7 +196,15 @@ class WikiAccess:
                              "hash_recorded": self._hash(name) is not None})
             end = offset + len(rows)
             return {"kb_revision": self.revision, "total": len(self.allowed), "documents": rows,
-                    "next_offset": end if end < len(self.allowed) else None}
+                    "next_offset": end if end < len(self.allowed) else None,
+                    "unverified_documents": self._missing_hash,
+                    "warnings": self._hash_warnings()}
+
+    def _hash_warnings(self):
+        return ([{"code": "missing_source_hash",
+                  "message": f"{self._missing_hash} scoped documents lack a valid indexed source hash; "
+                             "excluded from search and reading. Ask the operator to refresh the index."}]
+                if self._missing_hash else [])
 
     def read_document(self, source, offset=0, limit=_MAX_READ_CHARS):
         """Read a verified original as Markdown, using character offsets for long documents."""
@@ -168,13 +213,31 @@ class WikiAccess:
         if not _name_ok(source):
             raise WikiError("Use a document name from list_documents or search, not a path", "invalid_source")
         with self._guard():
-            data = self._original(source, contents=True)
+            key = (source, self._hash(source))
+            cached = key in self._read_cache
+            start = perf_counter()
             try:
-                text = document_to_markdown(source, data)
-                if not isinstance(text, str) or not text.strip():
-                    raise ValueError()
+                # Even on a hit re-read and hash ALL original bytes. Stat/mtime
+                # alone cannot certify an original. No cached text on error.
+                data = self._original(source, contents=not cached)
             except Exception:
-                raise WikiError("Original has no readable text or conversion failed; use another source or ask the operator to check the document", "conversion_failed") from None
+                self._evict_read(key)
+                raise
+            verification_ms = _elapsed_ms(start)
+            conversion_ms = 0.0
+            if cached:
+                text = self._read_cache[key]
+                self._read_cache.move_to_end(key)
+            else:
+                start = perf_counter()
+                try:
+                    text = document_to_markdown(source, data)
+                    if not isinstance(text, str) or not text.strip():
+                        raise ValueError()
+                except Exception:
+                    raise WikiError("Original has no readable text or conversion failed; use another source or ask the operator to check the document", "conversion_failed") from None
+                conversion_ms = _elapsed_ms(start)
+                self._remember_read(key, text)
             if offset > len(text):
                 raise WikiError("Offset outside document; use next_offset from the preceding page", "invalid_argument")
             end = min(len(text), offset + limit)
@@ -183,7 +246,9 @@ class WikiAccess:
                     "next_offset": end if end < len(text) else None,
                     "representation": "original_markdown" if source.lower().endswith(".md")
                     else "extracted_markdown",
-                    "limitation": "Converted text may omit images, scans or layout details."}
+                    "limitation": "Converted text may omit images, scans or layout details.",
+                    "timing_ms": {"verify_original_ms": verification_ms,
+                                  "conversion_ms": conversion_ms, "cache_hit": cached}}
 
     def search(self, query, top_k=None):
         """Search the existing MINT hybrid index; verify returned sources against originals."""
@@ -196,13 +261,16 @@ class WikiAccess:
         count = min(requested, self.top_k)
         with self._guard():
             hashes = {n: self._hash(n) for n in self.allowed if self._hash(n)}
+            start = perf_counter()
             snap = load_kb_snapshot(self.cfg)
+            snapshot_ms = _elapsed_ms(start)
             result = {"kb_revision": self.revision, "items": [], "diagnostics": {},
                       "unverified_documents": len(self.allowed) - len(hashes), "requested_top_k": requested,
                       "effective_top_k": count, "max_top_k": self.top_k,
                       "warnings": ([{"code": "top_k_capped",
                                      "message": f"Requested top_k={requested}; using operator limit {self.top_k}"}]
-                                   if requested > count else []),
+                                   if requested > count else []) + self._hash_warnings(),
+                      "timing_ms": {"snapshot_ms": snapshot_ms},
                       "omitted_groups": 0, "unavailable_sources": []}
             if not hashes or snap is None or not snap.index.ntotal:
                 result["status"] = "no_searchable_index"
@@ -211,9 +279,11 @@ class WikiAccess:
             if any((snap.documents or {}).get(n) != self.documents[n] for n in hashes):
                 raise WikiError("Indexed manifest and selected revision differ; restart the MCP server", "kb_changed")
             diag = {}
+            start = perf_counter()
             items, _ = search_parent_child(query, self.cfg, k_neighbors=count,
                 use_multi_query=False, return_items=True, allow_sources=set(hashes),
                 expected_hashes=hashes, snapshot=snap, quiet=True, read_only=True, diagnostics=diag)
+            result["timing_ms"]["retrieval_ms"] = _elapsed_ms(start)
             result["diagnostics"] = diag
             if not isinstance(items, list):
                 result["status"] = "no_matches" if diag.get("low_conf") else "search_unavailable"
@@ -221,6 +291,7 @@ class WikiAccess:
                                      if diag.get("low_conf") else
                                      "Search unavailable; retry or ask the operator to check the search services")
                 return result
+            verification_ms = 0.0
             verified = {}
             for rank, item in enumerate(items, 1):
                 name, ids = item["source"], item["ids"]
@@ -228,11 +299,14 @@ class WikiAccess:
                         snap.parent_store.get(pid, {}).get("source") != name for pid in ids)):
                     raise WikiError("Search returned a fragment outside its source scope; ask the operator to check the index", "scope_violation")
                 if name not in verified:
+                    start = perf_counter()
                     try:
                         verified[name] = self._original(name)
                     except WikiError:
                         verified[name] = None
                         result["unavailable_sources"].append(name)
+                    finally:
+                        verification_ms += _elapsed_ms(start)
                 if verified[name] is None:
                     result["omitted_groups"] += 1
                     continue
@@ -243,6 +317,7 @@ class WikiAccess:
                     result["omitted_groups"] += 1
                     continue
                 result["items"].append(row)
+            result["timing_ms"]["verify_original_ms"] = round(verification_ms, 3)
             result["status"] = ("partial" if result["omitted_groups"] else
                                 "ok" if result["items"] else "no_matches")
             return result
@@ -257,15 +332,18 @@ def create_wiki_server(access):
     server = MCPServer("MINT Wiki")
 
     def safe_call(operation, *args):
+        start = perf_counter()
         try:
-            return operation(*args)
+            result = operation(*args)
         except WikiError as exc:
             # SDK/hosts may replace exception text with a generic tool error.
             # Return a portable, explicit logical error without raw tracebacks.
-            return {"status": "error", "error": {"code": exc.code, "message": str(exc)}}
+            result = {"status": "error", "error": {"code": exc.code, "message": str(exc)}}
         except Exception:
-            return {"status": "error", "error": {"code": "internal_error",
+            result = {"status": "error", "error": {"code": "internal_error",
                     "message": "MINT tool failed; ask the operator to check the trusted local installation"}}
+        result.setdefault("timing_ms", {})["total_ms"] = _elapsed_ms(start)
+        return result
 
     @server.tool()
     def list_documents(offset: int = 0, limit: int = 50) -> dict:

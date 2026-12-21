@@ -15,6 +15,9 @@ def _show_candidates(candidates, unavailable):
     for candidate in candidates:
         st.text(candidate.server + " → " + candidate.path)
         st.text(candidate.config)
+        if candidate.missing_hash:
+            st.warning(tr("В локальном манифесте {missing} из {total} документов без корректного хеша оригинала. Они недоступны для поиска и чтения через MCP MINT. Обновите индекс. Это проверка манифеста всей базы, а не активного подключения.",
+                          missing=candidate.missing_hash, total=candidate.manifest_documents))
         if not candidate.enabled:
             st.caption(tr("В этом файле сервер отключён."))
     if unavailable:
@@ -62,6 +65,11 @@ def _show_observations(snapshot):
                 st.text(tr("Статус результата:") + " " + item.result_status)
             if item.error_code:
                 st.text(item.error_code)
+            if item.timing_ms:
+                st.caption(tr("Время по сообщённому результату MCP (мс, без времени OpenCode):"))
+                st.text(" · ".join(f"{key}: {value}" for key, value in item.timing_ms))
+            if item.cache_hit is not None:
+                st.caption(tr("Преобразованный текст: из кэша" if item.cache_hit else "Преобразованный текст: без попадания в кэш"))
             if item.low_conf is True:
                 st.warning(tr("Поиск сообщил низкую уверенность."))
             if item.full_document:
