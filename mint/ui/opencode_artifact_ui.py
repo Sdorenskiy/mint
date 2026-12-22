@@ -20,7 +20,9 @@ def show_pending_cleanup_warnings():
 
 def prepare_delivery():
     """Reserve the actual output target before the exact-prompt preview."""
-    labels = {"text": tr("Ответ в чате"), "md": "Markdown (.md)", "docx": "Word (.docx)"}
+    labels = {"text": tr("Ответ в чате"), "md": "Markdown (.md)"}
+    if st.session_state.get("oc_artifact_kind") not in labels:
+        st.session_state["oc_artifact_kind"] = "text"
     kind = st.radio(tr("Формат результата"), list(labels), format_func=labels.get,
                     key="oc_artifact_kind", horizontal=True)
     workspace = st.session_state.get("oc_pending_artifact")

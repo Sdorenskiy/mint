@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-- Optional OpenCode artifact delivery in Consultant: complete Markdown or DOCX, isolated output directory, immutable verified file, local text preview, download and source checks against the file itself.
+- Optional OpenCode artifact delivery in Consultant: complete Markdown (the shared delivery mechanism also supports DOCX for Documents), isolated output directory, immutable verified file, local text preview, download and source checks against the file itself.
 
 - Optional OpenCode document review with an isolated conversation for the uploaded revision, Markdown downloads and diagnostics.
 

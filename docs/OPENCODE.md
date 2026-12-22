@@ -209,7 +209,7 @@ The first request sends the complete extracted text via stdin. Follow-ups use th
 
 ### Complete file experiment in Consultant (PR138)
 
-With the existing OpenCode opt-in enabled, choose **Consultant → OpenCode → Output format**: Chat answer (unchanged), Markdown, or Word. Describe the task in the existing question field; keep or replace the editable instruction as before. The exact request preview includes the additional explicit file-delivery contract and the actual unique local output path. Confirm the approved profile and submit. No new model, MCP, permission, project directory or agent configuration is selected.
+With the existing OpenCode opt-in enabled, choose **Consultant → OpenCode → Output format**: Chat answer (unchanged) or Markdown. DOCX delivery is reserved for the Documents workflow. Describe the task in the existing question field; keep or replace the editable instruction as before. The exact request preview includes the additional explicit file-delivery contract and the actual unique local output path. Confirm the approved profile and submit. No new model, MCP, permission, project directory or agent configuration is selected.
 
 Each file request reserves a new private temporary output folder and expects only `result.md` or `result.docx` there, not a path mentioned by the agent. The existing configured OpenCode working directory is preserved. The approved agent must be able to write to the temporary folder; if its tools or policy refuse, MINT reports a missing file and never retries or changes permissions. This folder is **not a process sandbox**. It cannot constrain the corporate agent, its background service, or another process with the same OS privileges.
 

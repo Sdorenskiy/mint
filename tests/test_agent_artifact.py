@@ -301,6 +301,7 @@ class ArtifactTests(unittest.TestCase):
                 "from mint.i18n import set_lang\nset_lang('ru')\n"
                 "from mint.ui.opencode_wiki_ui import render_opencode_wiki\nrender_opencode_wiki()")
             at.run()
+            self.assertEqual(at.radio(key="oc_artifact_kind").options, ["Ответ в чате", "Markdown (.md)"])
             at.radio(key="oc_artifact_kind").set_value("md").run()
             workspace = at.session_state["oc_pending_artifact"]
             self.addCleanup(workspace.close)
