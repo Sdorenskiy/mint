@@ -1,5 +1,6 @@
 """Интерфейс: вкладка «Аудит документа»."""
 
+import hashlib
 import json
 import logging
 import os
@@ -8,6 +9,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import streamlit as st
+
+from .common import session_upload
 
 try:
     import docx  # noqa: F401  — нужен для «Документа с замечаниями» (.docx)
@@ -416,7 +419,7 @@ def _render_audit_settings(cfg):
                 _expert_widget(spec, base_cfg, info, manual)
         acfg = audit_cfg(cfg)
         st.caption(tr("Запрос аудита к модели: таймаут {t} с, ответ до {n} токенов, рассуждения — {r}. Модель, таймаут "
-                      "и длина ответа — в боковой панели («Модели и лимиты», «Экспертные настройки» → «Языковая "
+                      "и длина ответа — в настройках («Модели и лимиты», «Экспертные настройки» → «Языковая "
                       "модель»).", t=acfg.llm_timeout, n=acfg.max_tokens,
                       r=(tr("включены для аудита (таймаут не меньше {s} с)", s=REASONING_TIMEOUT) if cfg.audit_reasoning
                          else tr("выключены") if cfg.llm_no_reasoning else tr("как настроено на сервере"))))
@@ -438,7 +441,7 @@ def render_audit_tab(cfg, gl):
                "MINT проверит каждый раздел по вашим критериям и по документам из базы знаний."))
     _render_my_audits(cfg)
     use_wiki_rag, use_deep, use_whole = _render_audit_settings(cfg)
-    audit_file = st.file_uploader(
+    audit_file = session_upload(
         tr("Загрузить документ на согласование (.docx, .pdf, .md, .txt)"), type=list(SUPPORTED_FORMATS),
         key="tab2_audit_uploader",
         help=tr("Документ преобразуется в Markdown и режется на разделы. Замечания примечаниями Word ставятся "
@@ -467,7 +470,10 @@ def render_audit_tab(cfg, gl):
     just_ran = False
     if audit_file is not None:
         st.success(tr("Файл '{name}' готов к проверке.", name=audit_file.name))
-        if (st.session_state.get("compiled_markdown_filename") != audit_file.name
+        # A replacement can have exactly the same filename as the retained upload.
+        digest = hashlib.sha256(audit_file.getbuffer()).hexdigest()
+        if (st.session_state.get("compiled_markdown_sha256") != digest
+                or st.session_state.get("compiled_markdown_filename") != audit_file.name
                 or "compiled_markdown_data" not in st.session_state):
             with st.spinner(tr("🔍 Разбор документа...")):
                 try:
@@ -477,6 +483,7 @@ def render_audit_tab(cfg, gl):
                     st.error(str(e))
                     return
                 st.session_state["compiled_markdown_filename"] = audit_file.name
+                st.session_state["compiled_markdown_sha256"] = digest
 
         col_md, _ = st.columns([0.4, 0.6])
         with col_md:

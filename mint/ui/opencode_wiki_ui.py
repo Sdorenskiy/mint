@@ -274,7 +274,7 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         st.subheader(tr("OpenCode — вопросы по Вики (эксперимент)"))
     else:
         st.caption(tr("База MINT: {path}", path=str(mint_kb_path)))
-        st.caption(tr("OpenCode использует Вики из своего профиля MCP, а не базу в боковой панели MINT."))
+        st.caption(tr("OpenCode использует Вики из своего профиля MCP, а не базу в разделе «База знаний» MINT."))
     st.warning(tr("Только доверенный локальный однопользовательский режим. Вопрос передаётся через stdin, не через аргументы CLI. Соблюдайте корпоративные правила: OpenCode может хранить сессию."))
     st.caption(tr("Используется существующий профиль OpenCode и его MCP MINT. MINT не меняет модель, настройки или права и не подтверждает вызовы инструментов автоматически."))
     job = st.session_state.get("oc_wiki_job")

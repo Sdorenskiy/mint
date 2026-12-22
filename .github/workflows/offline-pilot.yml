@@ -80,7 +80,7 @@ jobs:
               # A wrong system interpreter must not override its healthy 3.11 venv.
               python3 -m zipfile -c /tmp/pilot.zip /bundle
               PYTHON=/bin/false bash update.sh /tmp/pilot.zip
-              grep -q "21.4.55" mint/version.py
+              cmp mint/version.py /bundle/mint/version.py
               cmp .env /tmp/env.before
               cmp config.yaml /tmp/config.before
               grep -qx fixture knowledge_base/marker
@@ -91,10 +91,10 @@ jobs:
               .venv/bin/python tests/test_wiki_mcp_live.py
               # Current updater must fail before mutating code if the pilot is incomplete.
               mkdir -p /tmp/damaged/mint
-              sed "s/21.4.55/99.0.0/" mint/version.py > /tmp/damaged/mint/version.py
+              echo "MINT_VERSION = 99" > /tmp/damaged/mint/version.py
               cp MINT-OFFLINE-PILOT /tmp/damaged/
               if bash update.sh /tmp/damaged; then exit 1; fi
-              grep -q "21.4.55" mint/version.py
+              cmp mint/version.py /bundle/mint/version.py
               cmp .env /tmp/env.before
             '
       - name: Upload normal MINT folder with Wheels (no private settings)

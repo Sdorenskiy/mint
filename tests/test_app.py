@@ -815,8 +815,12 @@ def run_ui(chat=None, buttons=(), uploads=None):
 
 try:
     check(run_ui() == "ok", "первый запуск страницы")
+    st.session_state["mint_page"] = "settings"
+    run_ui()
     sliders = [x for x in st.LOG if x[0] in ("slider", "number_input")]
     check(len(sliders) > 30, f"виджетов настроек: {len(sliders)}")
+    st.session_state["mint_page"] = "audit"
+    run_ui()
     i_panel = next((i for i, x in enumerate(st.LOG) if x == ("expander", "⚙️ Настройки аудита")), -1)
     in_panel = [x for x in st.LOG[i_panel:] if x[0] in ("slider", "checkbox")] if i_panel >= 0 else []
     audit_labels = ("Проходов проверки", "Аудит с рассуждениями", "«Главное» в начале", "🛡️ Самокритика",
@@ -825,13 +829,18 @@ try:
     check(i_panel > 0 and all(sum(str(x[1]).startswith(a) for x in in_panel) == 1 for a in audit_labels)
           and not any(str(x[1]).startswith(audit_labels) for x in st.LOG[:i_panel] if x[0] in ("slider", "checkbox")),
           "настройки аудита — во вкладке аудита, одним блоком (в боковой панели их нет)")
+    st.session_state["mint_page"] = "consult"
+    run_ui()
     check(("button", "➕ Новый чат") in st.LOG, "«Новый чат» есть и в пустом чате")
+    st.session_state["mint_page"] = "kb"
+    run_ui()
     kbl_ = [str(x[1]) for x in st.LOG if x[0] == "markdown" and str(x[1]).startswith('<ul class="mint-kbdocs"')]
     n_docs_ = kbl_[0].count("<li") if kbl_ else 0
     check(n_docs_ and ("metric", f"Документов={n_docs_}") in st.LOG
           and any(x[0] == "metric" and str(x[1]).startswith("Векторов=") for x in st.LOG)
           and not any(x == ("button", "🗑️") for x in st.LOG),
           f"боковая панель: список документов одним блоком, число документов ({n_docs_}) и векторов; без 🗑️ у каждого")
+    st.session_state["mint_page"] = "consult"
     check(run_ui(chat="Какие требования к СЗИ?") == "ok" and ("button", "➕ Новый чат") in st.LOG,
           "вопрос в чате; «Новый чат» есть уже при первом ответе")
     last = st.session_state["messages"][-1]
@@ -860,10 +869,13 @@ try:
           and fb_rows[-1].get("id") == aid, "комментарий связан с оценкой")
     check(run_ui() == "ok" and any("Оценка и комментарий записаны" in str(x[1]) for x in st.LOG)
           and sum(1 for x in st.LOG if x == ("button", "👍")) == 1, "после комментария — спасибо, кнопки только у другого ответа")
+    st.session_state["mint_page"] = "settings"
+    run_ui()
     check(any(x[0] == "expander" and str(x[1]).startswith("💬 Отзывы: 1") for x in st.LOG)
           and ("download_button", "⬇️ Скачать отзывы (feedback.jsonl)") in st.LOG, "сводка отзывов в боковой панели")
     summ, n_comments = app.feedback_summary(fb_rows + [{"kind": "chat", "id": aid, "rating": "up"}])
     check(summ == {"chat": {"up": 1}} and n_comments == 1, f"сводка считает последнюю оценку: {summ}")
+    st.session_state["mint_page"] = "consult"
     check(run_ui(buttons={"chat_clear_btn"}) == "ok" and st.session_state["messages"] == [], "кнопка «Новый чат»")
     check(run_ui(chat="Какие требования к СЗИ? ВЫДУМАЙ ССЫЛКУ") == "ok", "ответ с выдуманной ссылкой")
     am = st.session_state["messages"][-1]
@@ -874,6 +886,7 @@ try:
     check(run_ui() == "ok" and any(x[0] == "warning" and "Несуществующий.docx" in str(x[1]) for x in st.LOG),
           "предупреждение о ссылке не пропадает после перерисовки")
     check(run_ui(buttons={"chat_clear_btn"}) == "ok", "новый диалог")
+    st.session_state["mint_page"] = "settings"
     check(run_ui(buttons={"detect_limits_btn"}) == "rerun", "кнопка «Определить у сервера»")
     check("Сервер:" in st.session_state.get("_limits_msg", "") and "база на русском" in st.session_state["_limits_msg"],
           st.session_state.get("_limits_msg", "")[:300])
@@ -891,9 +904,11 @@ try:
         def getbuffer(self):
             return memoryview(self._d)
 
+    st.session_state["mint_page"] = "kb"
     check(run_ui(uploads={"kb_uploader": [Upl("Регламент_SLA.docx", data_b)]},
                  buttons={"kb_index_all_btn"}) == "rerun", "загрузка документа через интерфейс")
     check(all(ok for _, ok, _ in st.session_state["_kb_batch_results"]), str(st.session_state["_kb_batch_results"]))
+    st.session_state["mint_page"] = "audit"
     check(run_ui(uploads={"tab2_audit_uploader": Upl("ТЗ.docx", tz_bytes)}, buttons={"tab2_run_btn"}) == "ok",
           "аудит через интерфейс")
     check("ТРЕБУЕТ ДОРАБОТКИ" in st.session_state.get("tab2_final_report_data", ""), "заключение аудита в сеансе")
@@ -957,7 +972,7 @@ try:
           and rows_[1]["text"][:40] not in xml_, "в документе — ✅ и свои замечания, неверных нет")
     check(json.loads((audit_dir / "review.json").read_text(encoding="utf-8"))["added"] == rv_["added"],
           "своё замечание не задваивается после перерисовки")
-    for k_ in [k_ for k_ in st.session_state if str(k_).startswith(("tab2_", "rv"))]:
+    for k_ in [k_ for k_ in st.session_state if str(k_).startswith(("tab2_", "rv", "_mint_upload_"))]:
         del st.session_state[k_]        # как новый сеанс: заключения на экране нет
     check(run_ui() == "ok" and ("markdown", "## 📄 Итоговое экспертное заключение") not in st.LOG
           and any(x[0] == "selectbox_options" and "ТЗ.docx · test-llm" in str(x[1]) and "разобрано 2 из" in str(x[1])
@@ -1036,6 +1051,7 @@ try:
           and any(x == ("checkbox", "🔬 Глубокая проверка (процесс по шагам, противоречия, цифры, опечатки)") for x in st.LOG),
           "глубокая проверка: переключатель и её лог на странице")
     st.session_state["tab3_remarks_area"] = "- [КРИТИЧНЫЙ] Не указан алгоритм шифрования ПДн"
+    st.session_state["mint_page"] = "review"
     check(run_ui(uploads={"tab3_v2_uploader": Upl("ТЗ_v2.docx", v2)}, buttons={"tab3_run_btn"}) == "ok",
           "контроль исправлений через интерфейс")
     check(run_ui(uploads={"tab3_v2_uploader": Upl("ТЗ_v2.docx", v2)}) == "ok"
@@ -1048,6 +1064,7 @@ try:
           and rr_.get("prompts") == app.prompts_version(), "в отзыве о контр-проверке — замечания, статусы, версия промптов")
     md_doc = ("# Требования к ТЗ\n\n## 1. Защита данных\n\nПерсональные данные передаются по открытому каналу.\n\n"
               "## 2. Надёжность\n\nРезервное копирование не описано.\n").encode("utf-8")
+    st.session_state["mint_page"] = "kb"
     check(run_ui(buttons={"kb_reset_btn"}) == "rerun", "«загрузить новые документы»")
     check(run_ui(uploads={"kb_uploader": [Upl("Памятка.md", md_doc)]}, buttons={"kb_index_all_btn"}) == "rerun"
           and all(ok for _, ok, _ in st.session_state["_kb_batch_results"])
@@ -1076,6 +1093,7 @@ try:
           and not any("Памятка.md" in str(x[1]) for x in st.LOG if x[0] == "markdown" and str(x[1]).startswith('<ul class="mint-kbdocs"')),
           "после удаления — сообщение, документа нет в списке")
     st.session_state.pop("tab2_final_report_data", None)
+    st.session_state["mint_page"] = "audit"
     check(run_ui(uploads={"tab2_audit_uploader": Upl("ТЗ.md", md_doc)}, buttons={"tab2_run_btn"}) == "ok"
           and st.session_state.get("tab2_final_report_data") and st.session_state.get("tab2_docx_review") is None,
           "аудит .md: заключение есть, документ Word не собирается")
@@ -1101,9 +1119,11 @@ try:
           and json.loads((WORK / "logs" / "audits" / slow_id / "meta.json").read_text(encoding="utf-8"))["failed"] == 0,
           "перепроверка сохраняется в ту же папку аудита")
     mock_server.STATE["fail_words"] = {}
+    st.session_state["mint_page"] = "review"
     check(run_ui(uploads={"tab3_v2_uploader": Upl("ТЗ_v2.txt", "1. Защита данных\nДанные шифруются по ГОСТ.\n"
                                                                 .encode("cp1251"))}, buttons={"tab3_run_btn"}) == "ok"
           and st.session_state["tab3_result"]["rows"], "контроль исправлений по новой редакции в .txt")
+    st.session_state["mint_page"] = "kb"
     check(run_ui(buttons={"reindex_btn"}) == "rerun", "переиндексация через интерфейс")
     check(run_ui() == "ok", "страница после переиндексации")
 except Exception:
@@ -1114,10 +1134,11 @@ print("21. [сквозной] Проверка качества: вопросы,
 try:
     from mint.ui import quality
     st.session_state.pop("qa", None)
+    st.session_state["mint_page"] = "settings"
     check(run_ui(buttons={"qa_open_btn"}) == "ok" and st.session_state.get("qa_open"),
           "кнопка на боковой панели открывает проверку")
     check(("button", "✨ Составить вопросы") in st.LOG
-          and ("subheader", "Консультация по накопленным знаниям") not in st.LOG, "проверка — вместо вкладок")
+          and ("subheader", "Вопросы по базе знаний") not in st.LOG, "проверка — вместо вкладок")
     st.session_state["qa_n"] = 5
     check(run_ui(buttons={"qa_gen_btn"}) == "rerun" and st.session_state["qa"]["stage"] == "review",
           "вопросы составлены → шаг «Вопросы»")
@@ -1240,7 +1261,8 @@ try:
     check(run_ui(buttons={"qa_prev_btn"}) == "rerun" and len(st.session_state["qa"]["rows"]) == len(run2_.questions),
           "вопросы прошлой проверки — без CSV")
     check(run_ui(buttons={"qa_close_btn"}) == "ok" and not st.session_state.get("qa_open"), "закрыть проверку")
-    check(run_ui() == "ok" and ("subheader", "Консультация по накопленным знаниям") in st.LOG, "вкладки снова на месте")
+    st.session_state["mint_page"] = "consult"
+    check(run_ui() == "ok" and ("subheader", "Вопросы по базе знаний") in st.LOG, "вкладки снова на месте")
 except Exception:
     traceback.print_exc()
     FAILS.append("исключение в проверке качества")
@@ -1249,8 +1271,9 @@ print("22. [сквозной] Промпты: правка, проверка ф�
 try:
     from mint import prompts as P_
     ppath_ = WORK / "prompts.yaml"
+    st.session_state["mint_page"] = "settings"
     check(run_ui(buttons={"pr_open_btn"}) == "ok" and st.session_state.get("prompts_open")
-          and ("subheader", "📝 Промпты") in st.LOG and ("subheader", "Консультация по накопленным знаниям") not in st.LOG,
+          and ("subheader", "📝 Промпты") in st.LOG and ("subheader", "Вопросы по базе знаний") not in st.LOG,
           "кнопка на боковой панели открывает страницу промптов — вместо вкладок")
     st.session_state["pr_key"] = "chat_system"
     check(run_ui() == "ok" and ("text_area", "Текст") in st.LOG, "выбран системный промпт чата, текст в поле")
@@ -1269,11 +1292,14 @@ try:
     check(run_ui() == "ok" and P_.custom_status("ru") == {"chat_system": "session"} and P_.prompts_version("ru") != v0_,
           "правка сеанса действует, версия промптов другая")
     v1_ = P_.prompts_version("ru")
-    check(run_ui(buttons={"pr_close_btn"}) == "ok" and run_ui(chat="Какие требования к СЗИ?") == "ok",
+    check(run_ui(buttons={"pr_close_btn"}) == "ok", "закрыть промпты")
+    st.session_state["mint_page"] = "consult"
+    check(run_ui(chat="Какие требования к СЗИ?") == "ok",
           "закрыть страницу, вопрос в чате")
     sys_ = mock_server.STATE["last_chat"]["messages"][0]["content"]
     check("9. Отвечай кратко." in sys_ and st.session_state["messages"][-1]["prompts"] == v1_,
           "чат идёт с правкой сеанса, в ответе — её версия промптов")
+    st.session_state["mint_page"] = "settings"
     check(run_ui(buttons={"pr_open_btn"}) == "ok" and run_ui(buttons={"pr_save_btn"}) == "rerun" and ppath_.exists()
           and "Отвечай кратко" in ppath_.read_text(encoding="utf-8")
           and not st.session_state["prompt_session"]["ru"].get("chat_system"),
@@ -1320,8 +1346,9 @@ except Exception:
 
 print("19в. [сквозной] Черновик карточки системы по базе")
 try:
-    check(any(x == ("button", "🗂️ Собрать черновик карточки системы по базе") for x in st.LOG),
-          "вход — в блоке «Для аудита» боковой панели")
+    st.session_state["mint_page"] = "kb"
+    check(run_ui() == "ok" and any(x == ("button", "🗂️ Собрать черновик карточки системы по базе")
+                                   for x in st.LOG), "вход — в разделе базы знаний")
     check(run_ui(buttons={"cards_open_btn"}) == "ok" and st.session_state.get("cards_open")
           and ("subheader", "🗂️ Черновик карточки системы") in st.LOG
           and ("button_disabled", "🗂️ Собрать черновик") in st.LOG
@@ -1332,9 +1359,12 @@ try:
           and "📥 Скачать черновик карточки (.md)" in [x[1] for x in st.LOG if x[0] == "download_button"]
           and st.session_state["cards_result"]["markdown"].startswith("# Карточка системы «Регламент ИБ»"),
           "черновик собран и скачивается")
+    from mint.ui.app import _navigate
+    _navigate("settings")
     check(run_ui(buttons={"qa_open_btn"}) == "ok" and st.session_state.get("qa_open")
           and not st.session_state.get("cards_open"), "открыть проверку качества — карточка закрывается")
     st.session_state["qa_open"] = False
+    st.session_state["mint_page"] = "kb"
     check(run_ui(buttons={"cards_open_btn"}) == "ok" and run_ui(buttons={"cards_close_btn"}) == "ok"
           and not st.session_state.get("cards_open"), "закрыть страницу карточки")
     # Профиль по умолчанию сохраняет архитектурную роль, но версия меняется при обновлении правил аудита.

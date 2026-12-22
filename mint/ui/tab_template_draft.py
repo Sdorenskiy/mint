@@ -4,6 +4,8 @@ import json
 
 import streamlit as st
 
+from .common import session_upload
+
 from ..i18n import tr
 from ..draft_registry import SOURCE_ROLES
 from ..draft_pilot_report import diagnostic_package
@@ -56,7 +58,7 @@ def render_template_draft_tab(cfg, glossary, *, server_window=None):
     example = False if pilot else st.radio(
         tr("Что загружаете"), [False, True], horizontal=True, key="draft_mode",
         format_func=mode_labels.__getitem__)
-    template = st.file_uploader(tr("Файл Word"), type=["docx"], key="draft_template")
+    template = session_upload(tr("Файл Word"), type=["docx"], key="draft_template")
     names, _ = list_kb_documents(cfg)
     sources = st.multiselect(tr("Документы-основания из вики"), names, key="draft_sources")
     missing = [name for name in sources if not source_path(cfg, name).is_file()]

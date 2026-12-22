@@ -4,10 +4,16 @@ Generated from the tr() / N_() calls in the code and edited by hand. tests/test_
 string has a translation with the same {placeholders}."""
 
 EN = {
+    "База знаний": "Knowledge base",
+    "Язык и профиль": "Language and profile",
+    "Подключения и диагностика": "Connections and diagnostics",
+    "Анализ и схемы": "Analysis and diagrams",
+    "OpenCode · результат в Консультанте": "OpenCode · see Consultant for the result",
+    "Убрать выбранные файлы": "Remove selected files",
     "Исполнитель запроса": "Request executor",
     "Настройки OpenCode": "OpenCode settings",
     "Настроенные базы OpenCode (не подтверждение использования):": "Configured OpenCode databases (not proof of use):",
-    "OpenCode использует Вики из своего профиля MCP, а не базу в боковой панели MINT.": "OpenCode uses the Wiki from its MCP profile, not the database in the MINT sidebar.",
+    "OpenCode использует Вики из своего профиля MCP, а не базу в разделе «База знаний» MINT.": "OpenCode uses the Wiki from its MCP profile, not the database in MINT’s Knowledge base.",
     "База MINT: {path}": "MINT knowledge base: {path}",
     "MINT (RAG)": "MINT (RAG)",
     "Настроенные MCP Вики": "Configured Wiki MCPs",
@@ -269,7 +275,7 @@ EN = {
     "Загрузить или обновить граф Neo4j": "Load or refresh Neo4j graph",
     "Активный набор сохранён. Поколение: {n}": "Active set saved. Generation: {n}",
     "Настроить активный набор графа": "Configure active graph set",
-    "🕸 Граф систем": "🕸 System graph",
+    "Граф систем": "System graph",
     "Neo4j: сохранение отправляет имена и цитаты в настроенную оператором БД.": "Neo4j: saving sends source names and quotes to the operator-configured database.",
     "Проверить подключение Neo4j": "Check Neo4j connection",
     "Подключение Neo4j доступно.": "Neo4j connection is available.",
@@ -695,7 +701,7 @@ EN = {
     'Черновик собран': 'Draft created',
     'Что загружаете': 'Word input type',
     'Шаблон с подсказками': 'Template with instructions',
-    '📝 Документ по шаблону': '📝 Document drafting',
+    'Документ по шаблону': 'Document drafting',
 
     'Оригинал сохранён для полной переиндексации. Индекс не изменён: профиль эмбеддингов несовместим или неизвестен. После загрузки всех недостающих оригиналов переиндексируйте базу.': 'The original was saved for full re-indexing. The index is unchanged: the embedding profile is incompatible or unknown. Re-index the base after uploading all missing originals.',
 
@@ -1003,8 +1009,8 @@ EN = {
         'HTTP 404: nothing at {url} — check the address in .env',
     # ---- mint/ui/app.py
     # ---- ui/theme.py
-    'База знаний пока пуста. Добавьте документы на боковой панели («Добавить регламенты в базу») — и задавайте вопросы: ответ придёт со ссылками на разделы.':
-        'The knowledge base is empty. Add documents in the sidebar (“Add reference documents to the base”), then ask questions: answers come with links to the sections.',
+    'База знаний пока пуста. Добавьте документы в разделе «База знаний» («Добавить регламенты в базу») — и задавайте вопросы: ответ придёт со ссылками на разделы.':
+        'The knowledge base is empty. Add documents in Knowledge base (“Add reference documents to the base”), then ask questions: answers come with links to the sections.',
     'Документов в базе: {n}. Задайте вопрос — ответ придёт со ссылками на разделы, из которых он взят.':
         'Documents in the base: {n}. Ask a question — the answer comes with links to the sections it is taken from.',
     'и ещё {n}': 'and {n} more',
@@ -1036,12 +1042,8 @@ EN = {
         'not fixed',
     'не удалось проверить':
         'could not verify',
-    '💬 Интерактивный чат (RAG)':
-        '💬 Interactive chat (RAG)',
-    '📋 Аудит документа':
-        '📋 Document review',
-    '🔄 Контроль исправления замечаний':
-        '🔄 Verification of fixes',
+    'Чат MINT (RAG)':
+        'MINT chat (RAG)',
     # ---- mint/ui/common.py
     '⚙️ Лог проверки: Часть {part}/{total} -> «{preview}»':
         '⚙️ Review log: part {part}/{total} -> “{preview}”',
@@ -1570,7 +1572,7 @@ EN = {
     'Документы в базе':
         'Documents in the base',
     # ---- mint/ui/tab_chat.py
-    'Консультация по накопленным знаниям':
+    'Вопросы по базе знаний':
         'Ask your knowledge base',
     '➕ Новый чат':
         '➕ New chat',
@@ -2130,8 +2132,8 @@ EN = {
         '⬇ Per question (.csv)',
     'Отчёт сохранён: {path}':
         'Report saved: {path}',
-    'База знаний пуста: проверять нечего. Добавьте документы на боковой панели («Добавить регламенты в базу»).':
-        'The knowledge base is empty: nothing to check. Add documents in the sidebar (“Add reference documents to the base”).',
+    'База знаний пуста: проверять нечего. Добавьте документы в разделе «База знаний» («Добавить регламенты в базу»).':
+        'The knowledge base is empty: nothing to check. Add documents in Knowledge base (“Add reference documents to the base”).',
     'Шаги проверки':
         'Check steps',
     'п.п.':
@@ -3202,8 +3204,8 @@ EN = {
         'on for the review',
     '⚙️ Настройки аудита':
         '⚙️ Review settings',
-    'Запрос аудита к модели: таймаут {t} с, ответ до {n} токенов, рассуждения — {r}. Модель, таймаут и длина ответа — в боковой панели («Модели и лимиты», «Экспертные настройки» → «Языковая модель»).':
-        'A review request to the model: timeout {t} s, answer up to {n} tokens, reasoning — {r}. The model, timeout and answer length are in the sidebar (“Models and limits”, “Expert settings” → “Language model”).',
+    'Запрос аудита к модели: таймаут {t} с, ответ до {n} токенов, рассуждения — {r}. Модель, таймаут и длина ответа — в настройках («Модели и лимиты», «Экспертные настройки» → «Языковая модель»).':
+        'A review request to the model: timeout {t} s, answer up to {n} tokens, reasoning — {r}. The model, timeout and answer length are in Settings (“Models and limits”, “Expert settings” → “Language model”).',
     'Значения действуют на время сеанса (✋ вручную); постоянные — в config.yaml, раздел audit. «↩️ Сбросить изменения сеанса» в «Экспертных настройках» возвращает и их.':
         'Values apply for the session (✋ manual); permanent ones are in config.yaml, section audit. “↩️ Reset session changes” in “Expert settings” resets them too.',
     'включены для аудита (таймаут не меньше {s} с)':
@@ -3580,8 +3582,6 @@ EN = {
         'Request analysis: search by aspects',
     'Перед ответом модель определяет, что просят, и составляет несколько поисковых запросов к базе — по одному на каждую сторону вопроса. JSON-ответ с полями kind и queries обязателен.':
         'Before answering, the model works out what is asked and writes several search queries to the base, one for each side of the question. A JSON answer with the kind and queries fields is required.',
-    '🧠 Консультант':
-        '🧠 Consultant',
     'Что модель получает из базы':
         'What the model gets from the base',
     'Ответ':
@@ -3636,8 +3636,8 @@ EN = {
         'Describe a problem or a task — for example, "draw a diagram of…"',
     '⚙️ Настройки консультанта':
         '⚙️ Consultant settings',
-    'Модель — та же, что в боковой панели. Тексты — страница «📝 Промпты», группа «Консультант». Постоянные значения — в config.yaml, раздел consult.':
-        'The model is the one in the sidebar. Texts — the "📝 Prompts" page, the "Consultant" group. Permanent values — config.yaml, the consult section.',
+    'Модель — та же, что в настройках. Тексты — страница «📝 Промпты», группа «Консультант». Постоянные значения — в config.yaml, раздел consult.':
+        'The model is the one in Settings. Texts — the "📝 Prompts" page, the "Consultant" group. Permanent values — config.yaml, the consult section.',
     '❔ — утверждение о ваших системах без ссылки на документ ({n}): модель могла выдать догадку за содержание документов — проверьте.':
         '❔ — a statement about your systems without a reference to a document ({n}): the model may have presented a guess as the content of the documents — check it.',
     '⬇ Схема {n} (.mmd)':
@@ -4041,7 +4041,6 @@ EN = {
     "Вызов MCP не выполнен. Проверьте разрешения, схему и аргументы.": "MCP call failed. Check permissions, schema and arguments.",
     "Результат MCP не отправляется модели и не сохраняется в проект.": "MCP result is not sent to the model or saved to the project.",
     "Очистить результат MCP": "Clear MCP result",
-    "🔌 MCP": "🔌 MCP",
     "Основания изменились или недоступны. Прочитайте их заново.": "Sources changed or are unavailable. Read them again.",
     "Некорректные параметры извлечения графа.": "Invalid graph extraction parameters.",
     "Ответ графа обрезан. Увеличьте лимит ответа или выберите меньше документов.": "Graph response was truncated. Increase the response limit or select fewer documents.",
@@ -4153,7 +4152,7 @@ EN = {
     "Название системы": "System name",
     "Нет доступных разделов. Выберите шаблон с пустыми разделами или инструкциями.": "No sections available. Choose a template with empty sections or instructions.",
     "Поиск по названию": "Search by name",
-    "Сначала добавьте документы в базу знаний на боковой панели.": "First add documents to the knowledge base in the sidebar.",
+    "Сначала добавьте документы в разделе «База знаний».": "First add documents in Knowledge base.",
     "Заменить шаблон": "Replace template",
     "Открыть сохранённый черновик": "Open a saved draft",
     "Найти раздел": "Find a section",

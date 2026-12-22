@@ -37,7 +37,7 @@ def render_chat_tab(cfg, gl):
     # «Новый чат» — в шапке вкладки и всегда: и до первого вопроса, и сразу после ответа, и пока модель отвечает
     # (нажатие во время ответа сработает, когда модель закончит: прервать запрос Streamlit не может)
     head, new_chat = st.columns([0.74, 0.26], **columns_center())
-    head.subheader(tr("Консультация по накопленным знаниям"))
+    head.subheader(tr("Вопросы по базе знаний"))
     new_chat.button(tr("➕ Новый чат"), key="chat_clear_btn", on_click=_clear_chat, **btn_w,
                     help=tr("Очищает историю: следующий вопрос будет понят без учёта предыдущих реплик."))
     if "messages" not in st.session_state:

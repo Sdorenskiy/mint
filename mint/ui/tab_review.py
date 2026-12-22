@@ -2,6 +2,8 @@
 
 import streamlit as st
 
+from .common import session_upload
+
 from ..feedback import new_feedback_id
 from ..i18n import tr
 from ..parsing import SUPPORTED_FORMATS, DocumentUnreadable, document_to_markdown
@@ -25,7 +27,7 @@ def render_review_tab(cfg, gl):
         key="tab3_remarks_area", height=150,
         help=tr("Каждое замечание с новой строки; строки короче {n} символов игнорируются.", n=MIN_REMARK_CHARS),
     )
-    new_version_file = st.file_uploader(
+    new_version_file = session_upload(
         tr("Загрузить новую редакцию документа (.docx, .pdf, .md, .txt)"), type=list(SUPPORTED_FORMATS),
         key="tab3_v2_uploader",
         help=tr("Новая редакция документа, в которой нужно проверить устранение замечаний."),

@@ -3,6 +3,8 @@ import hashlib
 
 import streamlit as st
 
+from .common import session_upload
+
 from ..draft_registry import SOURCE_ROLES
 from ..draft_target_review import input_identity
 from ..i18n import tr
@@ -45,7 +47,7 @@ def _materials(cfg):
     st.subheader(tr("Исходные материалы"))
     if saved:
         st.caption(tr("Сохранённый шаблон: {name}", name=saved["name"]))
-    upload = st.file_uploader(tr("Файл Word"), type=["docx"], key="wizard_template")
+    upload = session_upload(tr("Файл Word"), type=["docx"], key="wizard_template")
     raw = upload.getvalue() if upload else saved.get("raw", b"")
     name = upload.name if upload else saved.get("name", "")
     names, _ = list_kb_documents(cfg)

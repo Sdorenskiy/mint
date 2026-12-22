@@ -3,6 +3,8 @@ import json
 
 import streamlit as st
 
+from .common import session_upload
+
 from ..draft_full_context import _digest
 from ..draft_full_review import prepare_review_registry, review_full_context
 from ..i18n import tr
@@ -36,7 +38,7 @@ def render_review(cfg, prepared, roles, draft, key, *, imported=False):
     fresh = st.checkbox(tr("Собрать смысловой реестр заново"), key=prefix + "_fresh")
     upload = None
     if not fresh:
-        upload = st.file_uploader(tr("Локальный реестр mint_semantic_private.json"), type=["json"],
+        upload = session_upload(tr("Локальный реестр mint_semantic_private.json"), type=["json"],
                                   key=prefix + "_registry")
     st.caption(tr("Если сохранился полный реестр V3, используйте его без повторного извлечения."))
     registry_key = "new" if fresh else (_digest(upload.getvalue().decode("utf-8", errors="replace"))

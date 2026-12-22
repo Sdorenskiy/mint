@@ -1,10 +1,13 @@
 """Интерфейс: страница целиком."""
 
+import inspect
+
 import streamlit as st
 
 from ..cache import _file_sig
 from ..config import _load_env_files, config_file_path, env_file_candidates
 from ..i18n import LANGS, default_lang, normalize_lang, set_lang, tr
+from ..kb import load_glossary
 from ..logs import setup_logging
 from ..mcp_operator import mcp_ui_enabled
 from .mcp_operator_ui import render_mcp_operator
@@ -13,17 +16,94 @@ from ..prompts import PROFILES, normalize_profile, set_profile, set_session_prom
 from ..services import apply_tls_policy
 from ..version import MINT_VERSION
 from .cards_page import OPEN as CARDS_OPEN, render_cards
-from .common import _base_settings, _conn_sig, _server_info_cached
+from .common import btn_w, _base_settings, _conn_sig, _server_info_cached
 from .feedback import render_feedback_panel
 from .prompts_page import OPEN as PROMPTS_OPEN, SESSION as PROMPT_SESSION, render_prompts, render_prompts_entry
 from .quality import OPEN, render_quality, render_quality_entry
 from .sidebar import render_glossary, render_knowledge_base, render_settings
 from .tab_audit import on_profile_change, render_audit_tab
-from .tab_chat import render_chat_tab
 from .tab_consult import render_consult_tab
 from .tab_review import render_review_tab
 from .tab_template_draft import render_template_draft_tab
 from .theme import inject_theme, render_header
+
+
+def _navigate(page):
+    st.session_state["mint_page"] = page
+    for overlay in (OPEN, PROMPTS_OPEN, CARDS_OPEN):
+        st.session_state.pop(overlay, None)
+
+
+def _background_status(job):
+    """Only poll the existing job. Never create or restart a job during navigation."""
+    @st.fragment(run_every=1)
+    def poll():
+        status = job.snapshot().status
+        if status not in ("RUNNING", "VERIFYING"):
+            st.rerun()
+            return
+        st.caption(tr("OpenCode выполняет запрос.") if status == "RUNNING"
+                   else tr("Локальная проверка источников и цитат"))
+        cancel = tr("Отменить проверку") if status == "VERIFYING" else tr("Отменить OpenCode")
+        if st.button(cancel, key="nav_cancel_job", **btn_w):
+            job.cancel()
+    poll()
+
+
+def _retain_inputs(page):
+    """Detach inputs of inactive workspaces from Streamlit's widget cleanup.
+
+    Leave the active workspace alone: its own wizard must be able to discard
+    controls between steps. Do not retain button triggers or approval widgets.
+    """
+    state = st.session_state
+    groups = {
+        "settings": ("cfg_llm_model", "cfg_temperature", "cfg_top_k"),
+        "audit": ("tab2_special_focus", "tab2_user_focus", "tab2_wiki_rag",
+                  "tab2_deep", "tab2_whole", "tab2_reference"),
+        "review": ("tab3_remarks_area", "tab3_wiki_rag_toggle"),
+        "draft": ("draft_engine", "draft_mode", "draft_registry_only", "draft_sources",
+                  "full_sources", "atomic_sources", "wizard_sources", "wizard_reference_sources"),
+        "consult": ("oc_wiki_question",),
+    }
+    for owner, keys in groups.items():
+        if page != owner:
+            for key in keys:
+                if key in state:
+                    state[key] = state[key]
+    if page != "draft":
+        # Document-specific role, section, prompt and context keys include hashes.
+        for key in list(state):
+            if key.startswith(("full_", "wizard_role_", "draft_pilot_role_", "target_review_note_")):
+                value = state[key]
+                if isinstance(value, str) or (isinstance(value, list) and
+                                              all(isinstance(v, (str, int)) for v in value)):
+                    state[key] = value
+
+
+def _navigation():
+    pages = {
+        "consult": (tr("Консультант"), "forum"),
+        "audit": (tr("Аудит документа"), "fact_check"),
+        "draft": (tr("Документ по шаблону"), "description"),
+        "review": (tr("Контроль исправлений"), "checklist"),
+        "kb": (tr("База знаний"), "folder_open"),
+        "graph": (tr("Граф систем"), "hub"),
+    }
+    if mcp_ui_enabled():
+        pages["mcp"] = ("MCP", "extension")
+    pages["settings"] = (tr("Настройки"), "settings")
+    icons = "icon" in inspect.signature(st.button).parameters
+    page = st.session_state.get("mint_page", "consult")
+    if page not in pages:
+        page = "consult"
+    for key, (label, symbol) in pages.items():
+        if key == "kb":
+            st.write("---")
+        options = {"icon": f":material/{symbol}:"} if icons else {}
+        st.button(label, key="nav_" + key, on_click=_navigate, args=(key,),
+                  type="primary" if key == page else "secondary", **options, **btn_w)
+    return page
 
 
 def main():
@@ -45,6 +125,18 @@ def main():
                                  base_cfg.embed_model, base_cfg.rerank_model, _conn_sig(base_cfg), lang, base_cfg)
 
     with st.sidebar:
+        render_header()
+        page = _navigation()
+        job = st.session_state.get("oc_wiki_job")
+        if job is not None and page != "consult":
+            status = job.snapshot().status
+            if status in ("RUNNING", "VERIFYING"):
+                _background_status(job)
+            else:
+                st.caption(tr("OpenCode · результат в Консультанте"))
+        options = st.expander(tr("Язык и профиль"), expanded=False)
+        st.caption(tr("Версия MINT: {v}", v=MINT_VERSION))
+    with options:
         codes = list(LANGS)
         st.selectbox("🌐 Язык / Language", options=codes, index=codes.index(lang), format_func=LANGS.get,
                      key="ui_lang", help="Интерфейс и ответы моделей / interface and model answers. "
@@ -59,55 +151,36 @@ def main():
                              "«Универсальный» — для любых документов: договоров, положений, отчётов, инструкций. Профиль "
                              "по умолчанию — profile в config.yaml (не задан — архитектурный); тексты профиля — на "
                              "странице «📝 Промпты»."))
-        cfg = render_settings(base_cfg, config_notes, server, manual, manual_limits)
-        gl = render_glossary(cfg)
+
+    overlay = any(st.session_state.get(key) for key in (OPEN, PROMPTS_OPEN, CARDS_OPEN))
+    _retain_inputs(None if overlay else page)
+    settings = page == "settings" and not overlay
+    cfg = render_settings(base_cfg, config_notes, server, manual, manual_limits, interactive=settings)
+    if settings:
         render_quality_entry()
         render_prompts_entry()
-        render_knowledge_base(cfg)
         render_feedback_panel(cfg)
-        st.caption(tr("Версия MINT: {v}", v=MINT_VERSION))
+    if page == "kb" and not overlay:
+        st.header(tr("База знаний"))
+        render_knowledge_base(cfg)
+        render_glossary(cfg)
 
-    # ==========================================
-    # ОСНОВНАЯ ОБЛАСТЬ
-    # ==========================================
-    render_header()
     if st.session_state.get(OPEN):
-        render_quality(cfg)       # проверка качества занимает основную область вместо вкладок
-        return
-    if st.session_state.get(PROMPTS_OPEN):
-        render_prompts(cfg)       # и страница промптов — тоже
-        return
-    if st.session_state.get(CARDS_OPEN):
-        render_cards(cfg)         # и черновик карточки системы
-        return
-
-    tab_labels = [
-        tr("💬 Интерактивный чат (RAG)"),
-        tr("🧠 Консультант"),
-        tr("📋 Аудит документа"),
-        tr("🔄 Контроль исправления замечаний"),
-        tr("📝 Документ по шаблону"),
-    ]
-    mcp_tab_enabled = mcp_ui_enabled()
-    if mcp_tab_enabled:
-        tab_labels.append(tr("🔌 MCP"))
-    tab_labels.append(tr("🕸 Граф систем"))
-    tab_chat, tab_consult, tab_audit, tab_review, tab_draft, *extra_tabs = st.tabs(tab_labels)
-
-    with tab_chat:
-        render_chat_tab(cfg, gl)
-    with tab_consult:
-        render_consult_tab(cfg, gl)
-    with tab_audit:
-        render_audit_tab(cfg, gl)
-    with tab_review:
-        render_review_tab(cfg, gl)
-
-    with tab_draft:
-        render_template_draft_tab(cfg, gl, server_window=(server.get("llm_context") or {}).get(cfg.llm_model))
-
-    if mcp_tab_enabled:
-        with extra_tabs[0]:
-            render_mcp_operator()
-    with extra_tabs[int(mcp_tab_enabled)]:
+        render_quality(cfg)
+    elif st.session_state.get(PROMPTS_OPEN):
+        render_prompts(cfg)
+    elif st.session_state.get(CARDS_OPEN):
+        render_cards(cfg)
+    elif page == "consult":
+        render_consult_tab(cfg, load_glossary(cfg), include_chat=True)
+    elif page == "audit":
+        render_audit_tab(cfg, load_glossary(cfg))
+    elif page == "review":
+        render_review_tab(cfg, load_glossary(cfg))
+    elif page == "draft":
+        render_template_draft_tab(cfg, load_glossary(cfg),
+                                  server_window=(server.get("llm_context") or {}).get(cfg.llm_model))
+    elif page == "graph":
         render_graph_operator(cfg)
+    elif page == "mcp":
+        render_mcp_operator()

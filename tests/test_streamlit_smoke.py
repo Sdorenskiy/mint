@@ -42,9 +42,12 @@ try:
     res["errors"] += errors(at)
     res["titles"] = [str(m.value) for m in at.markdown if "mint-wordmark" in str(m.value)]
     res["theme"] = any("mint-theme-anchor" in str(m.value) for m in at.markdown)
-    res["tabs"] = len(at.tabs)
-    res["tabs_ru"] = [str(t.label) for t in at.tabs]
+    res["initial"] = (not at.tabs and not any(w.key == "draft_engine" for w in at.radio)
+                      and not any(w.key == "tab2_user_focus" for w in at.text_area)
+                      and not any(w.key == "cfg_llm_model" for w in at.selectbox))
+    res["tabs_ru"] = [t.label for t in at.button if (t.key or "").startswith("nav_")]
     res["new_chat_empty"] = has_button(at, "chat_clear_btn")
+    at.button(key="nav_draft").click().run()
     res["draft_default_steps"] = (at.radio(key="draft_engine").value == "full_context"
                                   and any(w.key == "full_sources" for w in at.multiselect)
                                   and any("mint-progress" in w.value and "aria-current" in w.value for w in at.markdown)
@@ -67,6 +70,7 @@ try:
     res["draft_v2_restored"] = at.radio(key="draft_engine").value == "v2"
 
     if not at.exception:
+        at.button(key="nav_consult").click().run()
         at.chat_input[0].set_value("Какие требования к журналам?").run()
         res["errors"] += errors(at)
         res["new_chat_after_answer"] = has_button(at, "chat_clear_btn")
@@ -87,7 +91,7 @@ try:
         at.selectbox(key="ui_lang").set_value("en").run()
         res["errors"] += errors(at)
         res["titles_en"] = [str(m.value) for m in at.markdown if "mint-wordmark" in str(m.value)]
-        res["tabs_en"] = [str(t.label) for t in at.tabs]
+        res["tabs_en"] = [t.label for t in at.button if (t.key or "").startswith("nav_")]
         at.chat_input[0].set_value("How long are logs kept?").run()
         res["errors"] += errors(at)
         res["answer_en"] = at.session_state["messages"][-1]["content"][:200]
@@ -104,6 +108,7 @@ try:
                                  "report": "# ЭКСПЕРТНОЕ ЗАКЛЮЧЕНИЕ\n", "log_md": "# Лог\n", "failed_sections": [],
                                  "sections": 2, "special": "", "focus": "", "prompts": "p"}, "Пример.md")
         at.run()
+        at.button(key="nav_audit").click().run()
         at.selectbox(key="tab2_saved_pick").set_value(aid_).run()
         at.button(key="tab2_saved_open").click().run()
         res["errors"] += errors(at)
@@ -125,12 +130,49 @@ try:
         from mint.prompts import profile_audit_focus
         res["focus_expect"] = [profile_audit_focus("architecture", "ru"), profile_audit_focus("general", "ru")]
         res["focus_default"] = at.text_area(key="tab2_user_focus").value
+        at.button(key="nav_consult").click().run()
         at.chat_input[0].set_value("Какие требования к журналам?").run()
         res["errors"] += errors(at)
         res["arch_prompts"] = at.session_state["messages"][-1].get("prompts", "")
         at.selectbox(key="mint_profile").set_value("general").run()
         res["errors"] += errors(at)
+        at.button(key="nav_audit").click().run()
+        at.text_area(key="tab2_special_focus").set_value("Проверить доступ").run()
+        at.button(key="nav_review").click().run()
+        assert not any(w.key == "tab2_special_focus" for w in at.text_area)
+        at.text_area(key="tab3_remarks_area").set_value("Замечание").run()
+        at.button(key="nav_settings").click().run()
+        at.slider(key="cfg_temperature").set_value(0.4).run()
+        at.button(key="nav_review").click().run()
+        assert at.text_area(key="tab3_remarks_area").value == "Замечание"
+        at.button(key="nav_settings").click().run()
+        assert at.slider(key="cfg_temperature").value == 0.4
+        at.button(key="nav_audit").click().run()
+        assert at.text_area(key="tab2_special_focus").value == "Проверить доступ"
+        assert at.session_state["messages"][-1]["role"] == "assistant"
         res["focus_general"] = at.text_area(key="tab2_user_focus").value
+        for revision in ("first", "second"):
+            at.get("file_uploader")[0].upload("fixture.md", ("# Document\n" + revision).encode()).run()
+            assert revision in at.session_state["compiled_markdown_data"], errors(at)
+            at.button(key="nav_review").click().run()
+            at.button(key="nav_audit").click().run()
+            assert has_button(at, "tab2_run_btn") and has_button(at, "forget_tab2_audit_uploader")
+        at.button(key="forget_tab2_audit_uploader").click().run()
+        assert not has_button(at, "tab2_run_btn")
+        from types import SimpleNamespace
+        class BackgroundJob:
+            cancelled = False
+            def snapshot(self):
+                return SimpleNamespace(status="VERIFYING")
+            def cancel(self):
+                self.cancelled = True
+        job = BackgroundJob()
+        at.session_state["oc_wiki_job"] = job
+        at.button(key="nav_review").click().run()
+        at.button(key="nav_cancel_job").click().run()
+        assert job.cancelled and at.session_state["oc_wiki_job"] is job
+        del at.session_state["oc_wiki_job"]
+        at.run()
         # документы в базе: число документов и векторов, список; удаление: выбрать → «Удалить выбранные» →
         # подтвердить (настоящие виджеты и колбэки)
         from mint.kb import list_kb_documents, process_and_add_to_kb
@@ -141,8 +183,10 @@ try:
             res["indexed"] = res.get("indexed", []) + [process_and_add_to_kb(name_, text_.encode("utf-8"), cfg_kb)[0]]
         at.run()
         res["errors"] += errors(at)
+        at.button(key="nav_kb").click().run()
         res["metrics"] = [[str(m.label), str(m.value)] for m in at.metric]
         res["docs_list"] = [str(m.value) for m in at.markdown if str(m.value).startswith('<ul class="mint-kbdocs"')]
+        at.button(key="nav_draft").click().run()
         # V3: a real Streamlit picker with synthetic prepared fragments, no gateway calls.
         from unittest.mock import patch
         from mint.ui import draft_atomic_ui as atomic_ui
@@ -349,6 +393,9 @@ try:
             res["wizard_result"] = at.session_state["draft_wizard_step"] == 4 and derive_.call_count == 1
             res["wizard_exact_scope"] = derive_.call_args.kwargs["selection"] == ["R1"]
             at.button(key="wizard_stage_3").click().run()
+            at.button(key="nav_graph").click().run()
+            assert not has_button(at, "target_decompose") and not errors(at)
+            at.button(key="nav_draft").click().run()
             res["wizard_review_retained"] = at.text_area(key="target_review_note_wizard-run_G1").value == "fixture note"
             at.button(key="target_decompose").click().run()
             at.button(key="wizard_stage_2").click().run()
@@ -373,6 +420,8 @@ try:
         at.button(key="wizard_stage_1").click().run()
 
         # консультант: своё поле ввода и свой разговор; ход работы (st.status), ответ, «Что нашёл в вики»
+        at.button(key="nav_consult").click().run()
+        at.radio(key="consult_executor").set_value("mint").run()
         at.chat_input(key="consult_field").set_value("Нарисуй схему: как хранятся файлы и кто выдаёт доступ").run()
         res["errors"] += errors(at)
         cm_ = at.session_state["consult_messages"]
@@ -387,6 +436,7 @@ try:
         res["consult"]["after_clear"] = len(at.session_state["consult_messages"])
         doc_ = "Памятка_А.md"
         res["docs_before"] = len(list_kb_documents(cfg_)[0])
+        at.button(key="nav_kb").click().run()
         at.multiselect(key="kb_del_pick").set_value([doc_]).run()
         at.button(key="kb_del_ask").click().run()
         res["errors"] += errors(at)
@@ -441,8 +491,8 @@ print(f"  Streamlit {ver}")
 # ошибки — одной строкой: на GitHub в аннотацию попадают только строки с «✗», и трассировка видна целиком
 check(not res["errors"], "страница и действия без исключений", " ⏎ ".join(res["errors"]).replace("\n", " ⏎ ")[-3000:])
 check(any("MINT" in t for t in res.get("titles", [])) and res.get("theme"), f"шапка MINT и стили на странице: {str(res.get('titles'))[:200]}")
-check(res.get("tabs") == 6 and "🕸 Граф систем" in res.get("tabs_ru", []),
-      f"шесть вкладок, включая граф без Neo4j: {res.get('tabs_ru')}")
+check(res.get("initial") and len(res.get("tabs_ru", [])) == 7 and "Граф систем" in res.get("tabs_ru", []),
+      f"семь разделов, загружен только Консультант: {res.get('tabs_ru')}")
 check(all(res.get(k) for k in ("draft_default_steps", "draft_v2_disabled", "draft_legacy_available", "draft_v3_available", "draft_v2_restored")),
       "Три шага по умолчанию, запуск без данных запрещён, прежний режим доступен, переключение обратимо")
 check(all(res.get(k) for k in ("semantic_default", "semantic_topics", "v3_function_view", "atomic_full_scope", "atomic_category_view", "atomic_assertion_mode", "atomic_full_search", "atomic_table_search", "atomic_section_filter",
@@ -469,9 +519,9 @@ fb = W / "logs" / "feedback.jsonl"
 rows = [json.loads(x) for x in fb.read_text(encoding="utf-8").splitlines()] if fb.exists() else []
 check([x.get("rating") for x in rows] == ["up", "comment"], f"оценка и комментарий записаны: {[x.get('rating') for x in rows]}")
 check(res.get("messages_after_clear") == 0, "«Новый чат» очищает историю")
-check(any("An intelligent RAG system" in t for t in res.get("titles_en", [])) and "📋 Document review" in res.get("tabs_en", [])
-      and "🧠 Consultant" in res.get("tabs_en", []) and "📝 Document drafting" in res.get("tabs_en", [])
-      and "🕸 System graph" in res.get("tabs_en", []),
+check(any("An intelligent RAG system" in t for t in res.get("titles_en", [])) and "Document review" in res.get("tabs_en", [])
+      and "Consultant" in res.get("tabs_en", []) and "Document drafting" in res.get("tabs_en", [])
+      and "System graph" in res.get("tabs_en", []),
       "переключатель языка: интерфейс на английском", f"{str(res.get('titles_en'))[-200:]}, {res.get('tabs_en')}")
 check(str(res.get("answer_en", "")).startswith("Answer from the context"), f"чат на английском: {res.get('answer_en')!r}")
 k0, k1 = res.get("keys") or ("", "")

@@ -425,3 +425,26 @@ def render_sources(sources):
 btn_w = _width_kwargs(st.button)
 
 dl_w = _width_kwargs(st.download_button)
+
+
+def session_upload(label, *, key, **kwargs):
+    """Keep the uploaded object in this session only. Never write to a file widget."""
+    saved = "_mint_upload_" + key
+
+    def forget():
+        st.session_state.pop(saved, None)
+
+    # Native removal and replacement both invalidate our reference, before rerun.
+    value = st.file_uploader(label, key=key, on_change=forget, **kwargs)
+    if value:
+        st.session_state[saved] = value
+        return value
+    previous = st.session_state.get(saved)
+    if not previous:
+        return value
+    # Streamlit disposed of the inactive page's widget. Make the retained selection
+    # explicit and removable even when the browser now shows an empty drop zone.
+    for item in previous if isinstance(previous, list) else [previous]:
+        st.text("📎 " + item.name)
+    st.button(tr("Убрать выбранные файлы"), key="forget_" + key, on_click=forget)
+    return previous

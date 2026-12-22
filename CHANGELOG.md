@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Vertical navigation with one active workspace. Consultant brings together Wiki chat, analysis with diagrams and optional OpenCode. Settings and knowledge management have dedicated pages. Uploaded files stay in session memory across navigation and active OpenCode jobs remain cancellable.
+
 - Optional Linux x86_64 Python 3.11 offline pilot bundle: core locked Wheels and the tested MCP SDK, checksum inventory, isolated CI installation without network or administrator privileges. Linux installation checks local components before gateway setup; normal update flow preserved.
 
 - Move the experimental OpenCode conversation into Consultant with an explicit executor switch, isolated chat histories, distinct MINT and configured MCP base information, and collapsed OpenCode options. Default MINT unchanged; no automatic fallback or profile changes.

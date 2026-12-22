@@ -703,7 +703,7 @@ def render_quality(cfg):
     st.markdown(steps_html(qa["stage"]), unsafe_allow_html=True)
     snap = load_kb_snapshot(cfg)
     if snap is None or not snap.parent_store:
-        st.info(tr("База знаний пуста: проверять нечего. Добавьте документы на боковой панели («Добавить регламенты "
+        st.info(tr("База знаний пуста: проверять нечего. Добавьте документы в разделе «База знаний» («Добавить регламенты "
                    "в базу»)."))
         return
     if qa["stage"] == "results" and qa.get("run"):
