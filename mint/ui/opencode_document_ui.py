@@ -10,27 +10,11 @@ from ..opencode_cli import CliError
 from ..opencode_wiki import WikiJob, export_diagnostics, wiki_config_candidates, wiki_ui_enabled
 from ..prompts import default_text
 from .common import session_upload
+from .agent_form_ui import (remember_fields as _remember_fields, restore_field as _restore_field,
+                            text_field as _text_field, executor_choice)
 from .opencode_artifact_ui import show_artifact
-from .opencode_wiki_ui import _show, _show_answer, _show_candidates, render_progress
+from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress
 from .prompt_library_ui import render_prompt_library
-
-
-def _remember_fields(*keys):
-    # Non-widget state survives an inactive page even when Streamlit reconstructs
-    # its keyed widgets. These drafts are still memory-only.
-    for key in keys:
-        st.session_state["ocd_saved_" + key] = st.session_state[key]
-
-
-def _restore_field(key, default):
-    state = st.session_state
-    state[key] = state.get("ocd_saved_" + key, state.get(key, default))
-
-
-def _text_field(label, key, *, height):
-    value = st.text_area(label, key=key, height=height, on_change=_remember_fields, args=(key,))
-    _remember_fields(key)
-    return value
 
 
 def _reset_instruction(key):
@@ -113,7 +97,7 @@ def _submit(prompt, label, documents, workspace, *, approved, previous, instruct
 def _form_instruction(key):
     st.button(tr("Восстановить инструкцию OpenCode"), key="ocd_reset_instruction",
               on_click=_reset_instruction, args=(key,))
-    return _text_field(tr("Инструкция для OpenCode"), key, height=180)
+    return _text_field(tr("Инструкция для OpenCode"), key, height=150)
 
 
 def _preview(prompt, *, workspace, label, documents, previous=None, instruction=None, task=None):
@@ -137,11 +121,10 @@ def _initial():
     render_prompt_library("ocd_library_" + lang, key, "ocd_task", on_apply=_remember_fields)
     with st.expander(tr("Настройки OpenCode"), expanded=True):
         instruction = _form_instruction(key)
-    with st.expander(tr("Настроенные MCP Вики")):
-        try:
-            _show_candidates(*wiki_config_candidates())
-        except CliError as exc:
-            st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=exc.code))
+    try:
+        show_configured_wiki(*wiki_config_candidates())
+    except CliError as exc:
+        st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=exc.code))
     task = _text_field(tr("Задание"), "ocd_task", height=180)
     template = session_upload(tr("Шаблон Word (необязательно)"), type=["docx"], key="ocd_template")
     bases = session_upload(tr("Документы-основания (необязательно)"), type=["docx", "pdf", "md", "txt"],
@@ -284,13 +267,7 @@ def render_agent_documents():
         for key in ("ocd_followup", "ocd_saved_ocd_followup", "ocd_approved", "ocd_restart"):
             state.pop(key, None)
     labels = {"mint": "MINT", "opencode": tr("OpenCode (эксперимент)")}
-    if running:
-        state["draft_executor"] = "opencode"
-    else:
-        state.setdefault("draft_executor", state.get("draft_executor_saved", "mint"))
-    choice = st.radio(tr("Исполнитель запроса"), list(labels), format_func=labels.get,
-                      key="draft_executor", horizontal=True, disabled=running)
-    state["draft_executor_saved"] = choice
+    choice = executor_choice("draft_executor", labels, active=running)
     if choice == "mint":
         _discard_workspace()
         _show_cleanup()

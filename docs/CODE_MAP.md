@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `a2760217ee605408d0102d34d33a8322959926a8`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `a80cb5681629a2c461940d84fb5dfe6a5505793b`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -29,6 +29,7 @@ static/                # статические ресурсы
 |---|---|---|
 | Чат | ui/tab_chat.py → chat.py → search.py, citations.py | test_app.py, test_answer_evaluation.py |
 | Консультант | ui/tab_consult.py → consult.py или ui/opencode_wiki_ui.py → opencode_wiki.py | test_consult.py, test_opencode_wiki.py |
+| Общие формы агентов | ui/agent_form_ui.py → ui/opencode_wiki_ui.py, ui/opencode_audit_ui.py, ui/opencode_document_ui.py; память сеанса и выбор исполнителя | test_opencode_wiki.py, test_agent_documents.py, UI preview |
 | Аудит | ui/tab_audit.py → audit.py, deep_checks.py, audit_store.py | test_audit_quality.py, test_deep_checks.py, test_audit_noise.py |
 | Контроль исправлений | ui/tab_review.py → review.py | test_app.py |
 | Word (по умолчанию полный контекст) | ui/tab_template_draft.py → ui/draft_full_context_ui.py → draft_full_context.py, draft_direct_experiment.py | test_draft_full_context.py, test_draft_direct_experiment.py |
@@ -215,6 +216,7 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/template_draft.py
 - mint/text.py
 - mint/ui/__init__.py
+- mint/ui/agent_form_ui.py
 - mint/ui/app.py
 - mint/ui/audit_review.py
 - mint/ui/cards_page.py

@@ -65,7 +65,7 @@ def _retain_inputs(page):
         "review": ("tab3_remarks_area", "tab3_wiki_rag_toggle"),
         "draft": ("draft_engine", "draft_mode", "draft_registry_only", "draft_sources",
                   "full_sources", "atomic_sources", "wizard_sources", "wizard_reference_sources"),
-        "consult": ("oc_wiki_question", "oc_artifact_kind"),
+        "consult": ("oc_artifact_kind",),
     }
     for owner, keys in groups.items():
         if (page != owner or (owner == "audit" and state.get("audit_executor") == "opencode")
@@ -74,9 +74,6 @@ def _retain_inputs(page):
             for key in keys:
                 if key in state:
                     state[key] = state[key]
-    for key in list(state):
-        if key.startswith(("oca_instruction_", "oca_criteria_")) or key == "oca_focus":
-            state[key] = state[key]
     if page != "draft" or state.get("draft_executor") == "opencode":
         # Document-specific role, section, prompt and context keys include hashes.
         for key in list(state):
@@ -133,21 +130,23 @@ def main():
     with st.sidebar:
         render_header()
         page = _navigation()
+        overlay = any(st.session_state.get(key) for key in (OPEN, PROMPTS_OPEN, CARDS_OPEN))
+        visible_page = None if overlay else page
         job = st.session_state.get("oc_wiki_job")
-        if job is not None and page != "consult":
+        if job is not None and visible_page != "consult":
             status = job.snapshot().status
             if status in ("RUNNING", "VERIFYING"):
                 _background_status(job)
             else:
                 st.caption(tr("OpenCode · результат в Консультанте"))
         audit_job = st.session_state.get("oca_job")
-        if audit_job is not None and page != "audit":
+        if audit_job is not None and visible_page != "audit":
             if audit_job.snapshot().status in ("RUNNING", "VERIFYING"):
                 _background_status(audit_job, audit=True)
             else:
                 st.caption(tr("OpenCode · результат в Аудите"))
         document_job = st.session_state.get("ocd_job")
-        if document_job is not None and page != "draft":
+        if document_job is not None and visible_page != "draft":
             if document_job.snapshot().status in ("RUNNING", "VERIFYING"):
                 _background_status(document_job, documents=True)
             else:

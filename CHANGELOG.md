@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Unified agent executor and form state across Consultant, Audit and Documents. Keep edited drafts on navigation, collapse MCP configuration paths, and keep background cancellation accessible when a service page is open. No changes to prompts or execution.
+
 - Documents: optional OpenCode executor, two-part editable prompts with explicit local profiles, optional original template/supporting files, Word generation and separate chat with immutable revisions, acceptance/rejection and rollback.
 
 - Optional OpenCode artifact delivery in Consultant: complete Markdown (the shared delivery mechanism also supports DOCX for Documents), isolated output directory, immutable verified file, local text preview, download and source checks against the file itself.
