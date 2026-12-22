@@ -68,7 +68,7 @@ def _retain_inputs(page):
         "consult": ("oc_wiki_question",),
     }
     for owner, keys in groups.items():
-        if page != owner:
+        if page != owner or (owner == "audit" and state.get("audit_executor") == "opencode"):
             for key in keys:
                 if key in state:
                     state[key] = state[key]

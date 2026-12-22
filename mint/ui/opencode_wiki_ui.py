@@ -264,6 +264,19 @@ def _show(job, snapshot, *, prefix="oc_"):
                            key=prefix + "export_report")
 
 
+def render_progress(job, *, prefix="oc_"):
+    """Refresh only the current reply, without resubmitting either workspace."""
+    @st.fragment(run_every=1)
+    def progress():
+        snapshot = job.snapshot()
+        if snapshot.status not in ("RUNNING", "VERIFYING"):
+            st.rerun()
+            return
+        with st.chat_message("assistant"):
+            _show(job, snapshot, prefix=prefix)
+    progress()
+
+
 def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
     if st.session_state.pop("oc_capture_reset", False):
         st.session_state.pop("oc_capture", None)
@@ -289,14 +302,7 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         with st.chat_message("user"):
             st.text(st.session_state.get("oc_current_question", ""))
     if running:
-        @st.fragment(run_every=1)
-        def progress():
-            snapshot = job.snapshot()
-            if snapshot.status not in ("RUNNING", "VERIFYING"):
-                st.rerun()
-            with st.chat_message("assistant"):
-                _show(job, snapshot)
-        progress()
+        render_progress(job)
         return
 
     if current is not None:
