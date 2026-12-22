@@ -275,7 +275,7 @@ EN = {
     "Загрузить или обновить граф Neo4j": "Load or refresh Neo4j graph",
     "Активный набор сохранён. Поколение: {n}": "Active set saved. Generation: {n}",
     "Настроить активный набор графа": "Configure active graph set",
-    "🕸 Граф систем": "🕸 System graph",
+    "Граф систем": "System graph",
     "Neo4j: сохранение отправляет имена и цитаты в настроенную оператором БД.": "Neo4j: saving sends source names and quotes to the operator-configured database.",
     "Проверить подключение Neo4j": "Check Neo4j connection",
     "Подключение Neo4j доступно.": "Neo4j connection is available.",
@@ -701,7 +701,7 @@ EN = {
     'Черновик собран': 'Draft created',
     'Что загружаете': 'Word input type',
     'Шаблон с подсказками': 'Template with instructions',
-    '📝 Документ по шаблону': '📝 Document drafting',
+    'Документ по шаблону': 'Document drafting',
 
     'Оригинал сохранён для полной переиндексации. Индекс не изменён: профиль эмбеддингов несовместим или неизвестен. После загрузки всех недостающих оригиналов переиндексируйте базу.': 'The original was saved for full re-indexing. The index is unchanged: the embedding profile is incompatible or unknown. Re-index the base after uploading all missing originals.',
 
@@ -1042,12 +1042,8 @@ EN = {
         'not fixed',
     'не удалось проверить':
         'could not verify',
-    '💬 Интерактивный чат (RAG)':
-        '💬 Interactive chat (RAG)',
-    '📋 Аудит документа':
-        '📋 Document review',
-    '🔄 Контроль исправления замечаний':
-        '🔄 Verification of fixes',
+    'Чат MINT (RAG)':
+        'MINT chat (RAG)',
     # ---- mint/ui/common.py
     '⚙️ Лог проверки: Часть {part}/{total} -> «{preview}»':
         '⚙️ Review log: part {part}/{total} -> “{preview}”',
@@ -1576,7 +1572,7 @@ EN = {
     'Документы в базе':
         'Documents in the base',
     # ---- mint/ui/tab_chat.py
-    'Консультация по накопленным знаниям':
+    'Вопросы по базе знаний':
         'Ask your knowledge base',
     '➕ Новый чат':
         '➕ New chat',
@@ -3586,8 +3582,6 @@ EN = {
         'Request analysis: search by aspects',
     'Перед ответом модель определяет, что просят, и составляет несколько поисковых запросов к базе — по одному на каждую сторону вопроса. JSON-ответ с полями kind и queries обязателен.':
         'Before answering, the model works out what is asked and writes several search queries to the base, one for each side of the question. A JSON answer with the kind and queries fields is required.',
-    '🧠 Консультант':
-        '🧠 Consultant',
     'Что модель получает из базы':
         'What the model gets from the base',
     'Ответ':
@@ -4047,7 +4041,6 @@ EN = {
     "Вызов MCP не выполнен. Проверьте разрешения, схему и аргументы.": "MCP call failed. Check permissions, schema and arguments.",
     "Результат MCP не отправляется модели и не сохраняется в проект.": "MCP result is not sent to the model or saved to the project.",
     "Очистить результат MCP": "Clear MCP result",
-    "🔌 MCP": "🔌 MCP",
     "Основания изменились или недоступны. Прочитайте их заново.": "Sources changed or are unavailable. Read them again.",
     "Некорректные параметры извлечения графа.": "Invalid graph extraction parameters.",
     "Ответ графа обрезан. Увеличьте лимит ответа или выберите меньше документов.": "Graph response was truncated. Increase the response limit or select fewer documents.",

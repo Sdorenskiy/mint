@@ -48,6 +48,12 @@ jobs:
         timeout-minutes: 6
         continue-on-error: true
         run: python tools/ui_preview/run_preview.py --out preview/sidebar --sidebar --lang ru
+      - name: Check browser scenario results
+        run: |
+          for locale in ru en sidebar; do
+            report="preview/$locale/errors.txt"
+            grep -Fxq "нет ошибок" "$report" || { cat "$report"; exit 1; }
+          done
       - name: Publish to the ui-preview-<branch> branch
         if: always()
         run: |

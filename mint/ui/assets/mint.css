@@ -220,13 +220,13 @@
 .stButton > button[kind="primary"],
 [data-testid="stBaseButton-primary"],
 [data-testid="baseButton-primary"] {
-  background: var(--mint);
-  border-color: var(--mint);
+  background: #08795c;
+  border-color: #08795c;
   color: #fff;
 }
 .stButton > button[kind="primary"]:hover,
 [data-testid="stBaseButton-primary"]:hover,
-[data-testid="baseButton-primary"]:hover { background: var(--mint-strong); color: #fff; }
+[data-testid="baseButton-primary"]:hover { background: #06654d; color: #fff; }
 
 /* ------------------------------------------------------------------ sidebar */
 [data-testid="stSidebar"] {
@@ -507,8 +507,8 @@
 .mint-steps li.is-done::before { content: "✓"; background: var(--mint-wash); border-color: var(--mint); color: var(--mint-strong); }
 .mint-steps li.is-current { color: var(--mint-ink); font-weight: 600; }
 .mint-steps li.is-current::before {
-  background: var(--mint);
-  border-color: var(--mint);
+  background: #08795c;
+  border-color: #08795c;
   color: #fff;
   box-shadow: 0 0 0 5px rgba(18, 163, 122, 0.16);
   animation: mint-step-in 0.5s var(--mint-ease) 0.35s both;
@@ -780,6 +780,18 @@
   background: var(--mint-wash); color: var(--mint-ink); box-shadow: inset 3px 0 var(--mint);
 }
 [data-testid="stSidebar"] [class*="st-key-nav_"] button[kind="primary"] p { font-weight: 650; }
+[data-testid="stSidebar"] [class*="st-key-nav_"] button > div {
+  width: 100%; justify-content: flex-start; gap: .7rem;
+}
+[data-testid="stSidebar"] [class*="st-key-nav_"] button [data-testid="stMarkdownContainer"] {
+  flex: 1; text-align: left;
+}
+[data-testid="stSidebar"] [class*="st-key-nav_"] button [data-testid="stIconMaterial"] {
+  color: var(--mint-muted); font-size: 1.25rem;
+}
+.st-key-consult_executor [data-testid="stWidgetLabel"] p {
+  font-weight: 650; font-size: 1.12rem; color: var(--mint-ink);
+}
 .st-key-consult_executor [role="radiogroup"] { gap: .45rem; flex-wrap: wrap; }
 .st-key-consult_executor [role="radiogroup"] label {
   margin: 0; padding: .4rem .8rem; border: 1px solid var(--mint-line); border-radius: 10px;

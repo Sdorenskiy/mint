@@ -97,7 +97,7 @@ def render_consult_tab(cfg, gl, *, include_chat=False):
         # Keep the user's choice separately in the browser session.
         key = "consult_executor"
         saved = "consult_executor_saved"
-        labels = ({"chat": tr("💬 Интерактивный чат (RAG)"), "mint": tr("Анализ и схемы")}
+        labels = ({"chat": tr("Чат MINT (RAG)"), "mint": tr("Анализ и схемы")}
                   if include_chat else {"mint": tr("MINT (RAG)")})
         if agent_available:
             labels["opencode"] = tr("OpenCode (эксперимент)")
@@ -111,7 +111,7 @@ def render_consult_tab(cfg, gl, *, include_chat=False):
         def save_executor():
             st.session_state[saved] = st.session_state[key]
 
-        executor = st.radio(tr("Исполнитель запроса"), list(labels), format_func=labels.get,
+        executor = st.radio(tr("Консультант") if include_chat else tr("Исполнитель запроса"), list(labels), format_func=labels.get,
                             key=key, horizontal=True, disabled=active, on_change=save_executor)
         if executor == "chat":
             from .tab_chat import render_chat_tab

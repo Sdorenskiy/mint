@@ -491,7 +491,7 @@ print(f"  Streamlit {ver}")
 # ошибки — одной строкой: на GitHub в аннотацию попадают только строки с «✗», и трассировка видна целиком
 check(not res["errors"], "страница и действия без исключений", " ⏎ ".join(res["errors"]).replace("\n", " ⏎ ")[-3000:])
 check(any("MINT" in t for t in res.get("titles", [])) and res.get("theme"), f"шапка MINT и стили на странице: {str(res.get('titles'))[:200]}")
-check(res.get("initial") and len(res.get("tabs_ru", [])) == 7 and "🕸 Граф систем" in res.get("tabs_ru", []),
+check(res.get("initial") and len(res.get("tabs_ru", [])) == 7 and "Граф систем" in res.get("tabs_ru", []),
       f"семь разделов, загружен только Консультант: {res.get('tabs_ru')}")
 check(all(res.get(k) for k in ("draft_default_steps", "draft_v2_disabled", "draft_legacy_available", "draft_v3_available", "draft_v2_restored")),
       "Три шага по умолчанию, запуск без данных запрещён, прежний режим доступен, переключение обратимо")
@@ -519,9 +519,9 @@ fb = W / "logs" / "feedback.jsonl"
 rows = [json.loads(x) for x in fb.read_text(encoding="utf-8").splitlines()] if fb.exists() else []
 check([x.get("rating") for x in rows] == ["up", "comment"], f"оценка и комментарий записаны: {[x.get('rating') for x in rows]}")
 check(res.get("messages_after_clear") == 0, "«Новый чат» очищает историю")
-check(any("An intelligent RAG system" in t for t in res.get("titles_en", [])) and "📋 Document review" in res.get("tabs_en", [])
-      and "🧠 Consultant" in res.get("tabs_en", []) and "📝 Document drafting" in res.get("tabs_en", [])
-      and "🕸 System graph" in res.get("tabs_en", []),
+check(any("An intelligent RAG system" in t for t in res.get("titles_en", [])) and "Document review" in res.get("tabs_en", [])
+      and "Consultant" in res.get("tabs_en", []) and "Document drafting" in res.get("tabs_en", [])
+      and "System graph" in res.get("tabs_en", []),
       "переключатель языка: интерфейс на английском", f"{str(res.get('titles_en'))[-200:]}, {res.get('tabs_en')}")
 check(str(res.get("answer_en", "")).startswith("Answer from the context"), f"чат на английском: {res.get('answer_en')!r}")
 k0, k1 = res.get("keys") or ("", "")

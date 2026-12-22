@@ -75,7 +75,18 @@ The full diagrams — components and data flows, how search finds a fragment, ho
 models: [architecture](docs/MINT_architecture_preview.png) and [engineering](docs/MINT_engineering_preview.png)
 (sources for [Excalidraw](https://excalidraw.com) — `docs/*.excalidraw`).
 
-**Languages.** Switch in the sidebar or set `MINT_LANG=en` in `.env` (default: the language of your OS). Search
+### Navigation
+
+Use the menu on the left. If collapsed, open it with the arrow at the top left.
+
+- **Consultant** opens the knowledge base chat. Select **Analysis and diagrams** for advice, or [OpenCode](docs/OPENCODE.md) when enabled. Each mode has its own conversation.
+- Open **Document review**, **Document drafting** or **Verification of fixes** directly from the menu.
+- **Knowledge base** contains uploads, indexing and the glossary. OpenCode uses its own MCP profile for Wiki access.
+- **Settings** contains connections, model settings, quality checks, prompts and feedback. Language and profile are below the menu.
+
+Navigate within the same session to resume a conversation or return to a selected upload. You can cancel an active OpenCode request from the menu. Submit forms before leaving. Reloading the page may reset the session.
+
+**Languages.** Switch under Language and profile or set `MINT_LANG=en` in `.env` (default: the language of your OS). Search
 handles English, Russian and mixed documents: every word is reduced to its stem with an English (Porter2) or
 Russian (Snowball) stemmer, and abbreviations are collected in both languages. In chat, the model answers in the
 language of the question.
@@ -121,16 +132,16 @@ users — [docs/QUICK_GUIDE.md](docs/QUICK_GUIDE.md).
 | `prompts.yaml` | your own edits of the prompts — written by the "📝 Prompts" page, only the texts you changed (another location: `PROMPTS_PATH` in `.env`) | no |
 | `.streamlit/config.toml` | Streamlit: localhost only, no usage statistics, MINT colours, fonts from `static/` | already set |
 | `MINT_LANG` in `.env` | interface language: `en` or `ru` (default: the OS language) | no |
-| sidebar | changes for the current session | — |
+| Settings | changes for the current session | — |
 
 ### Model limits and derived parameters
 
 Models differ: an LLM context window may be 4K tokens or 128K, an embedding model may accept 512 or 8192
-tokens. MINT takes the limits from the server (if it reports them), from `config.yaml` or from the sidebar, and
+tokens. MINT takes the limits from the server (if it reports them), from `config.yaml` or from Settings, and
 derives chunk sizes and context budgets for chat, review and the reranker. Each derived value is the smaller of
 the default and the model's ceiling: a large window does not inflate chunks (long context adds noise, not
 accuracy), a small window shrinks them so requests are never truncated. Any derived value can be pinned
-manually — in the sidebar for the session or in `config.yaml` permanently.
+manually — in Settings for the session or in `config.yaml` permanently.
 
 The "Detect from server" button asks the server for the model windows and measures how many characters of text
 make one token, in the language of the knowledge base: on Russian text for a Russian base, on English text for
@@ -161,7 +172,7 @@ The usual causes are a busy gateway or a model that reasons before answering (th
 "Turn off model reasoning" (Expert settings, `llm_no_reasoning` in `config.yaml`, `LLM_NO_REASONING=1` in
 `.env`) sends the standard switch-off parameter that vLLM and SGLang understand, regardless of the model; a
 gateway that does not know it gets the request without it. MINT notices a reasoning model by its answers and
-says so in the sidebar and in the timeout message. Anything else your gateway needs goes into
+says so in Settings and in the timeout message. Anything else your gateway needs goes into
 `llm_extra_body` / `LLM_EXTRA_BODY` — a JSON object added to every request to the LLM.
 
 ### Abbreviation glossary
@@ -214,7 +225,7 @@ report and the log.
 
 ### Consultant
 
-The "🧠 Consultant" tab is for advice rather than for "what the document says": analyse a problem and propose
+Use **Analysis and diagrams** in Consultant to analyse a problem and propose
 options, draw a diagram, explain how a system is built, compare approaches. The model learns from the base how your
 systems are built and proposes solutions itself.
 
@@ -328,7 +339,7 @@ All review settings are on the "Document review" tab, block **"⚙️ Review set
 self-critique, passes, reasoning, "Key points", context sizes. Values apply for the session; permanent ones are in
 `config.yaml` (section `audit`).
 
-**Profile** (sidebar → "🧭 Profile"; the default is `profile` in `config.yaml`) is the set of prompts for chat, review
+**Profile** (Language and profile → "🧭 Profile"; the default is `profile` in `config.yaml`) is the set of prompts for chat, review
 and verification of fixes. **Architecture and IT solutions** (the default): the roles of an architecture board; the
 criteria are requirements, compliance with the target architecture, the system's target indicators, data
 processing and protection, architectural risks. **General — any documents**: neutral roles; the review criteria are
@@ -351,7 +362,7 @@ you have your own file, the example `checklists.example.yaml` (`checklists.examp
 interface) is used. Write an item so that the answer can be found in the text: "For each role it is described what
 it does in the system", not "Are all roles covered".
 
-**Expert rules** — a knowledge base document marked "📌 Always use in the review" (sidebar → "For the review:
+**Expert rules** — a knowledge base document marked "📌 Always use in the review" (Knowledge base → "For the review:
 expert rules and system cards"). Ordinary documents are found by searching for each section, at most
 `audit_context_max_chars`; the model gets the rules in every check on top of that limit — in full, or, if they do
 not fit (`audit_pinned_max_chars`), the fragments closest to the text under review. Search returns fragments, so
@@ -391,7 +402,7 @@ As of: 10.2026
 The most valuable part of a card is the limitations and the plans with dates: official documentation usually lacks
 them. An outdated card leads to wrong conclusions — update it after releases.
 
-**MINT puts a draft card together** (sidebar → "📌 For the review: expert rules and system cards" → "🗂️ Draft a
+**MINT puts a draft card together** (Knowledge base → "📌 For the review: expert rules and system cards" → "🗂️ Draft a
 system card from the base"). Load the system's documentation and wiki pages into the base first, then enter the
 system name. MINT asks the base one narrow question per card section (names, purpose, services, limits, data
 protection, storage, plans, limitations, connection, requirements for neighbours) and writes only what it finds into
@@ -460,7 +471,7 @@ is in Russian. A guide for users — [docs/QUICK_GUIDE.md](docs/QUICK_GUIDE.md).
 
 ## Quality check: search and answers
 
-**In the interface:** sidebar → "Quality check". Three steps, no files to prepare:
+**In the interface:** Settings → "Quality check". Three steps, no files to prepare:
 
 1. **Questions.** MINT writes questions from fragments of your base (in the fragment's language, one model
    call each) or takes the questions of the last check. You edit them in a table, add your own rows and mark
@@ -468,7 +479,7 @@ is in Russian. A guide for users — [docs/QUICK_GUIDE.md](docs/QUICK_GUIDE.md).
    section is not in the document) and shows the fragment each question was written from.
 2. **Run.** Every question goes through MINT's search in several configurations (vectors only, BM25 only,
    hybrid, hybrid + reranker with different weights); optionally the chat answers every question too — the same
-   pipeline as the Chat tab, 1–3 times ("How many times to ask each question in chat": the model does not always
+   pipeline as the knowledge base chat, 1–3 times ("How many times to ask each question in chat": the model does not always
    answer the same way).
 3. **Results.** Where the correct fragment ended up (hit@1, hit@K, MRR), false alarms of the "low confidence"
    signal, changes since the last check, configurations compared question by question with a sign test
@@ -508,7 +519,7 @@ words with their fragment and flatter keyword search: reword them the way people
 
 ## Prompts: editing and measuring
 
-Sidebar → "📝 Prompts": the texts MINT sends to the models — chat, follow-up question rewrite, paraphrase,
+Settings → "📝 Prompts": the texts MINT sends to the models — chat, follow-up question rewrite, paraphrase,
 section review, self-critique, fix verification, draft questions. Each comes with what it does and what must
 stay in it; the text is edited in the interface language.
 
@@ -582,7 +593,7 @@ mint/               the program; everything except mint/ui works without Streaml
   evaluation.py       quality check: questions from the base, search run, metrics, recommendations, chat answers
   i18n/               interface languages: tr() and English translations (en.py)
   feedback.py         👍/👎 feedback
-  ui/                 Streamlit interface: page, sidebar, four tabs, expert assessment (ui/audit_review.py),
+  ui/                 Streamlit interface: menu, settings, workspaces, expert assessment (ui/audit_review.py),
                       quality check (ui/quality.py),
                       prompts (ui/prompts_page.py), system card draft (ui/cards_page.py);
                       theme — ui/theme.py, ui/assets/mint.css

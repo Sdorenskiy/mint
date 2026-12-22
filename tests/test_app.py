@@ -1138,7 +1138,7 @@ try:
     check(run_ui(buttons={"qa_open_btn"}) == "ok" and st.session_state.get("qa_open"),
           "кнопка на боковой панели открывает проверку")
     check(("button", "✨ Составить вопросы") in st.LOG
-          and ("subheader", "Консультация по накопленным знаниям") not in st.LOG, "проверка — вместо вкладок")
+          and ("subheader", "Вопросы по базе знаний") not in st.LOG, "проверка — вместо вкладок")
     st.session_state["qa_n"] = 5
     check(run_ui(buttons={"qa_gen_btn"}) == "rerun" and st.session_state["qa"]["stage"] == "review",
           "вопросы составлены → шаг «Вопросы»")
@@ -1262,7 +1262,7 @@ try:
           "вопросы прошлой проверки — без CSV")
     check(run_ui(buttons={"qa_close_btn"}) == "ok" and not st.session_state.get("qa_open"), "закрыть проверку")
     st.session_state["mint_page"] = "consult"
-    check(run_ui() == "ok" and ("subheader", "Консультация по накопленным знаниям") in st.LOG, "вкладки снова на месте")
+    check(run_ui() == "ok" and ("subheader", "Вопросы по базе знаний") in st.LOG, "вкладки снова на месте")
 except Exception:
     traceback.print_exc()
     FAILS.append("исключение в проверке качества")
@@ -1273,7 +1273,7 @@ try:
     ppath_ = WORK / "prompts.yaml"
     st.session_state["mint_page"] = "settings"
     check(run_ui(buttons={"pr_open_btn"}) == "ok" and st.session_state.get("prompts_open")
-          and ("subheader", "📝 Промпты") in st.LOG and ("subheader", "Консультация по накопленным знаниям") not in st.LOG,
+          and ("subheader", "📝 Промпты") in st.LOG and ("subheader", "Вопросы по базе знаний") not in st.LOG,
           "кнопка на боковой панели открывает страницу промптов — вместо вкладок")
     st.session_state["pr_key"] = "chat_system"
     check(run_ui() == "ok" and ("text_area", "Текст") in st.LOG, "выбран системный промпт чата, текст в поле")

@@ -1,5 +1,7 @@
 """Интерфейс: страница целиком."""
 
+import inspect
+
 import streamlit as st
 
 from ..cache import _file_sig
@@ -42,7 +44,8 @@ def _background_status(job):
             return
         st.caption(tr("OpenCode выполняет запрос.") if status == "RUNNING"
                    else tr("Локальная проверка источников и цитат"))
-        if st.button(tr("Отменить OpenCode"), key="nav_cancel_job", **btn_w):
+        cancel = tr("Отменить проверку") if status == "VERIFYING" else tr("Отменить OpenCode")
+        if st.button(cancel, key="nav_cancel_job", **btn_w):
             job.cancel()
     poll()
 
@@ -80,24 +83,26 @@ def _retain_inputs(page):
 
 def _navigation():
     pages = {
-        "consult": tr("🧠 Консультант"),
-        "audit": tr("📋 Аудит документа"),
-        "draft": tr("📝 Документ по шаблону"),
-        "review": tr("🔄 Контроль исправления замечаний"),
-        "kb": tr("База знаний"),
-        "graph": tr("🕸 Граф систем"),
+        "consult": (tr("Консультант"), "forum"),
+        "audit": (tr("Аудит документа"), "fact_check"),
+        "draft": (tr("Документ по шаблону"), "description"),
+        "review": (tr("Контроль исправлений"), "checklist"),
+        "kb": (tr("База знаний"), "folder_open"),
+        "graph": (tr("Граф систем"), "hub"),
     }
     if mcp_ui_enabled():
-        pages["mcp"] = tr("🔌 MCP")
-    pages["settings"] = tr("⚙️ Настройки")
+        pages["mcp"] = ("MCP", "extension")
+    pages["settings"] = (tr("Настройки"), "settings")
+    icons = "icon" in inspect.signature(st.button).parameters
     page = st.session_state.get("mint_page", "consult")
     if page not in pages:
         page = "consult"
-    for key, label in pages.items():
+    for key, (label, symbol) in pages.items():
         if key == "kb":
             st.write("---")
+        options = {"icon": f":material/{symbol}:"} if icons else {}
         st.button(label, key="nav_" + key, on_click=_navigate, args=(key,),
-                  type="primary" if key == page else "secondary", **btn_w)
+                  type="primary" if key == page else "secondary", **options, **btn_w)
     return page
 
 

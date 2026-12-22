@@ -554,7 +554,7 @@ def run(out):
                     clip_shot(page, out / "readme_chat.png", top, bottom)
 
             def audit(page):
-                page.locator(".st-key-nav_audit button").evaluate("button => button.click()")
+                page.locator(".st-key-nav_audit button").click()
                 time.sleep(0.8)
                 settings = page.get_by_text(L("⚙️ Настройки аудита"), exact=True)
                 settings.click()
@@ -567,9 +567,9 @@ def run(out):
                 page.get_by_text(L("Файл '{name}' готов к проверке.").split("' ")[-1].rstrip(".")).first.wait_for(
                     timeout=60000)
                 # Check a real uploaded file survives Streamlit removing its widget.
-                page.locator(".st-key-nav_review button").evaluate("button => button.click()")
+                page.locator(".st-key-nav_review button").click()
                 page.locator(".st-key-tab3_remarks_area").wait_for()
-                page.locator(".st-key-nav_audit button").evaluate("button => button.click()")
+                page.locator(".st-key-nav_audit button").click()
                 page.locator(".st-key-forget_tab2_audit_uploader").wait_for()
                 page.get_by_role("button", name=L("🚀 Запустить аудит документа")).click()
                 time.sleep(0.6)
@@ -581,6 +581,7 @@ def run(out):
                 page.screenshot(path=str(out / "03_audit.png"))
                 tall(page, out / "03_audit_full.png")
                 if README_MODE:             # для README: заголовок, штамп, «Главное» и замечания — до конца замечаний
+                    simplify(page)
                     title = L("## 📄 Итоговое экспертное заключение").lstrip("# ")
                     page.evaluate("""t => { const h = [...document.querySelectorAll('h1, h2, h3')]
                         .find(e => e.innerText.includes(t)); h.scrollIntoView({block: 'start'}); }""", title)
@@ -593,7 +594,7 @@ def run(out):
                     clip_shot(page, out / "readme_audit.png", top, bottom)
 
             def review(page):
-                page.locator(".st-key-nav_review button").evaluate("button => button.click()")
+                page.locator(".st-key-nav_review button").click()
                 time.sleep(0.8)
                 page.get_by_role("textbox", name="Ранее выданные замечания").fill(
                     "- [КРИТИЧНЫЙ] Не указано шифрование ПДн при передаче между подсистемами\n"
@@ -729,8 +730,13 @@ def run(out):
 
             shots.scenario("home", home)
             if README_MODE and not SIDEBAR_MODE:
-                shots.scenario("dark", lambda page: page.screenshot(path=str(out / "home_dark.png")),
-                               color_scheme="dark")
+                def dark(page):
+                    page.get_by_placeholder(L("Задайте вопрос по базе знаний...")).wait_for()
+                    page.locator("#mint-theme-anchor[data-mode=dark]").wait_for(state="attached", timeout=10000)
+                    page.evaluate("() => document.fonts.ready")
+                    time.sleep(1.2)
+                    page.screenshot(path=str(out / "home_dark.png"))
+                shots.scenario("dark", dark, color_scheme="dark")
             if SIDEBAR_MODE:                       # список документов на боковой панели, «Новый чат», консультант
                 shots.scenario("sidebar", sidebar, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
                 shots.scenario("consult", consult, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
@@ -739,7 +745,7 @@ def run(out):
                 return
             if README_MODE:                        # снимки для README: чат и аудит, схемы Mermaid
                 shots.scenario("chat", chat, readme=True)
-                shots.scenario("audit", audit, readme=True)
+                shots.scenario("audit", audit, viewport=README_VIEWPORT, device_scale_factor=2)
                 readme_diagrams(browser, out, shots)
                 browser.close()
                 shots.save()
@@ -848,7 +854,7 @@ def expert(page, out, shots):
     tall(page, out / "15_card_draft.png", 3000)
     page.get_by_role("button", name="✕ Закрыть").click()
     time.sleep(1.0)
-    page.locator(".st-key-nav_audit button").evaluate("button => button.click()")
+    page.locator(".st-key-nav_audit button").click()
     time.sleep(0.8)
     upload(page, "Загрузить документ на согласование", EXPERT["spec"])
     page.get_by_text("готов к проверке").first.wait_for(timeout=60000)
@@ -867,7 +873,7 @@ def expert(page, out, shots):
 
 def expert_review(page, out, shots):
     """Сохранённый аудит из «📂 Мои аудиты» (его сохранил сценарий audit) и разбор замечаний экспертом."""
-    page.locator(".st-key-nav_audit button").evaluate("button => button.click()")
+    page.locator(".st-key-nav_audit button").click()
     time.sleep(0.8)
     page.get_by_text(L("📂 Мои аудиты")).first.click()
     time.sleep(1.2)
