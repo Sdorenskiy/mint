@@ -79,7 +79,7 @@ def _retain_inputs(page):
     if page != "draft":
         # Document-specific role, section, prompt and context keys include hashes.
         for key in list(state):
-            if key.startswith(("full_", "wizard_role_", "draft_pilot_role_", "target_review_note_", "ocd_instruction_")) or key in ("ocd_task", "ocd_follow_instruction", "ocd_followup", "ocd_action"):
+            if key.startswith(("full_", "wizard_role_", "draft_pilot_role_", "target_review_note_")):
                 value = state[key]
                 if isinstance(value, str) or (isinstance(value, list) and
                                               all(isinstance(v, (str, int)) for v in value)):

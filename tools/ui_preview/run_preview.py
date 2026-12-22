@@ -788,6 +788,7 @@ def run(out):
                     page.get_by_text(L("Точный текст запроса OpenCode"), exact=True).click()
                     attachment = page.locator('[data-testid="stText"]').filter(has_text='"role": "basis"').filter(has_text=spec.name)
                     attachment.wait_for()
+                    assert "Synthetic document" in attachment.inner_text()
                     shots.dom.append(dom_dump(page, "документы OpenCode с приложением"))
                     page.locator(".st-key-nav_consult button").click()
                     page.locator(".st-key-consult_executor").wait_for()
@@ -796,6 +797,7 @@ def run(out):
                     if not attachment.is_visible():
                         page.get_by_text(L("Точный текст запроса OpenCode"), exact=True).click()
                     attachment.wait_for()
+                    assert "Synthetic document" in attachment.inner_text()
                     assert task.input_value() == "Synthetic document"
                     assert start.is_disabled()
                     page.screenshot(path=str(out / "agent_documents.png"), full_page=True)

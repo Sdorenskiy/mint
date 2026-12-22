@@ -15,6 +15,29 @@ from .opencode_wiki_ui import _show, _show_answer, _show_candidates, render_prog
 from .prompt_library_ui import render_prompt_library
 
 
+def _remember_fields(*keys):
+    # Non-widget state survives an inactive page even when Streamlit reconstructs
+    # its keyed widgets. These drafts are still memory-only.
+    for key in keys:
+        st.session_state["ocd_saved_" + key] = st.session_state[key]
+
+
+def _restore_field(key, default):
+    state = st.session_state
+    state[key] = state.get("ocd_saved_" + key, state.get(key, default))
+
+
+def _text_field(label, key, *, height):
+    value = st.text_area(label, key=key, height=height, on_change=_remember_fields, args=(key,))
+    _remember_fields(key)
+    return value
+
+
+def _reset_instruction(key):
+    st.session_state[key] = default_text("opencode_wiki_instruction", get_lang())
+    _remember_fields(key)
+
+
 def _discard_workspace():
     state = st.session_state
     workspace = state.pop("ocd_workspace", None)
@@ -48,7 +71,7 @@ def _reset():
     _discard_workspace()
     for key in list(state):
         if (key.startswith(("ocd_", "_mint_upload_ocd_"))
-                and not key.startswith(("ocd_instruction_", "ocd_library_", "ocd_cleanup_warnings"))):
+                and not key.startswith(("ocd_instruction_", "ocd_saved_ocd_instruction_", "ocd_library_", "ocd_cleanup_warnings"))):
             state.pop(key, None)
 
 
@@ -88,11 +111,9 @@ def _submit(prompt, label, documents, workspace, *, approved, previous, instruct
 
 
 def _form_instruction(key):
-    state = st.session_state
-    state.setdefault(key, default_text("opencode_wiki_instruction", get_lang()))
     st.button(tr("Восстановить инструкцию OpenCode"), key="ocd_reset_instruction",
-              on_click=state.__setitem__, args=(key, default_text("opencode_wiki_instruction", get_lang())))
-    return st.text_area(tr("Инструкция для OpenCode"), key=key, height=180)
+              on_click=_reset_instruction, args=(key,))
+    return _text_field(tr("Инструкция для OpenCode"), key, height=180)
 
 
 def _preview(prompt, *, workspace, label, documents, previous=None, instruction=None, task=None):
@@ -111,9 +132,9 @@ def _initial():
     state = st.session_state
     lang = get_lang()
     key = "ocd_instruction_" + lang
-    state.setdefault(key, default_text("opencode_wiki_instruction", lang))
-    state.setdefault("ocd_task", "")
-    render_prompt_library("ocd_library_" + lang, key, "ocd_task")
+    _restore_field(key, default_text("opencode_wiki_instruction", lang))
+    _restore_field("ocd_task", "")
+    render_prompt_library("ocd_library_" + lang, key, "ocd_task", on_apply=_remember_fields)
     with st.expander(tr("Настройки OpenCode"), expanded=True):
         instruction = _form_instruction(key)
     with st.expander(tr("Настроенные MCP Вики")):
@@ -121,7 +142,7 @@ def _initial():
             _show_candidates(*wiki_config_candidates())
         except CliError as exc:
             st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=exc.code))
-    task = st.text_area(tr("Задание"), key="ocd_task", height=180)
+    task = _text_field(tr("Задание"), "ocd_task", height=180)
     template = session_upload(tr("Шаблон Word (необязательно)"), type=["docx"], key="ocd_template")
     bases = session_upload(tr("Документы-основания (необязательно)"), type=["docx", "pdf", "md", "txt"],
                            key="ocd_basis", accept_multiple_files=True) or []
@@ -229,14 +250,15 @@ def _conversation(job, snapshot):
             st.warning(tr("Продолжение этой сессии недоступно. Перед новым чатом проверьте завершение предыдущей задачи."))
             if not st.checkbox(tr("Начать новую сессию для этого документа"), key="ocd_restart"):
                 return
-        state.setdefault("ocd_follow_instruction", state["ocd_original_instruction"])
+        _restore_field("ocd_follow_instruction", state["ocd_original_instruction"])
         with st.expander(tr("Настройки OpenCode")):
-            instruction = st.text_area(tr("Инструкция для OpenCode"), key="ocd_follow_instruction")
+            instruction = _text_field(tr("Инструкция для OpenCode"), "ocd_follow_instruction", height=150)
         labels = {"chat": tr("Уточнение без изменения Word"),
                   "edit": tr("Доработать Word") if versions.current is not None else tr("Сформировать документ")}
         output = st.radio(tr("Действие"), list(labels), format_func=labels.get,
                           key="ocd_action", horizontal=True) == "edit"
-        question = st.text_area(tr("Уточнение"), key="ocd_followup", height=100)
+        _restore_field("ocd_followup", "")
+        question = _text_field(tr("Уточнение"), "ocd_followup", height=100)
         documents = state["ocd_inputs"] + versions.current_input()
         try:
             workspace = _workspace(documents, output)
@@ -259,7 +281,7 @@ def render_agent_documents():
     if job is None and not wiki_ui_enabled():
         return False
     if state.pop("ocd_clear_turn", False):
-        for key in ("ocd_followup", "ocd_approved", "ocd_restart"):
+        for key in ("ocd_followup", "ocd_saved_ocd_followup", "ocd_approved", "ocd_restart"):
             state.pop(key, None)
     labels = {"mint": "MINT", "opencode": tr("OpenCode (эксперимент)")}
     if running:
@@ -270,10 +292,6 @@ def render_agent_documents():
                       key="draft_executor", horizontal=True, disabled=running)
     state["draft_executor_saved"] = choice
     if choice == "mint":
-        # Preserve instructions and draft text when switching locally.
-        for key in list(state):
-            if key.startswith("ocd_instruction_") or key in ("ocd_task", "ocd_follow_instruction", "ocd_followup", "ocd_action"):
-                state[key] = state[key]
         _discard_workspace()
         _show_cleanup()
         return False

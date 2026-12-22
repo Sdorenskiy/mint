@@ -7,13 +7,15 @@ from ..i18n import tr
 from ..prompt_library import PromptLibrary, PromptProfile
 
 
-def render_prompt_library(prefix, instruction_key, task_key):
+def render_prompt_library(prefix, instruction_key, task_key, *, on_apply=None):
     state = st.session_state
     library = PromptLibrary()
     imported_profile = state.pop(prefix + "_profile_imported", None)
     if imported_profile is not None:
         state[instruction_key], state[task_key] = imported_profile.instruction, imported_profile.task
         state[prefix + "_profile_name"] = imported_profile.name
+        if on_apply is not None:
+            on_apply(instruction_key, task_key)
     with st.expander(tr("Библиотека промптов")):
         st.caption(tr("Сохраняются обе части только по вашей команде, локально в домашней папке. Не включайте секреты; экспортируйте только разрешённые данные."))
         try:
@@ -40,6 +42,8 @@ def render_prompt_library(prefix, instruction_key, task_key):
             state[instruction_key], state[task_key] = profile.instruction, profile.task
             state[prefix + "_profile_name"] = profile.name
             state[prefix + "_profile_loaded"] = (selected, profile)
+            if on_apply is not None:
+                on_apply(instruction_key, task_key)
             st.rerun()
         name = st.text_input(tr("Название промпта"), key=prefix + "_profile_name")
         loaded = state.get(prefix + "_profile_loaded")
