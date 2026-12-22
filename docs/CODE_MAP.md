@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `8ba7472826571625cb5893f12d41eee28125d59d`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `edb2e027e743c5c74c498a7b56db3e355aee28d7`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -54,6 +54,8 @@ UI: app — маршрутизация; tab_* — пользовательски
 ## OpenCode (эксперимент)
 
 PR135: `offline-pilot.yml` формирует опциональный архив штатного MINT с Wheels ядра и проверенным MCP SDK для Linux x86_64 CPython 3.11; проверяет установку без сети на Debian 12, реальный локальный stdio MCP и Wiki smoke. `tools/offline_bundle.py` проверяет хеши и точный список пакетов; `install.sh` проверяет явно выбранный комплект и устанавливает совместно фиксированные пакеты, `update.sh` проверяет комплект до замены кода, `check_install.py --local-only` отделяет установку от запросов к шлюзу и запуска страницы. Проверки: test_offline_bundle.py, test_check_install.py, test_update.py, test_real_install.py. Не меняет основной lock, настройки OpenCode или Wiki; Astra проверяется отдельно. Повторный аудит: корневая метка MINT-OFFLINE-PILOT сохраняет обязательность проверки при потере метаданных; исправная .venv определяет Python для обновления и установки; CI дополнительно проверяет реальную установку 21.4.54 и обновление ZIP без сети с сохранением настроек, окружения и данных.
+
+PR137: ui/tab_audit.py → ui/opencode_audit_ui.py → WikiJob. Отдельная сессия аудита, полный извлечённый текст при первом запросе, уточнения по ID, тесты test_opencode_wiki.py.
 
 PR136: ui/app.py выбирает один экран через mint_page. ui/tab_consult.py объединяет чат Вики, анализ и опциональный OpenCode. Вне Консультанта активное задание OpenCode доступно через статус и отмену в меню. ui/common.py сохраняет выбор файлов в сеансе. ui/sidebar.py вычисляет конфигурацию и без отрисовки настроек. Переходы проверяют test_streamlit_smoke.py и tools/ui_preview/run_preview.py.
 
@@ -236,6 +238,7 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/ui/graph_operator_ui.py
 - mint/ui/graph_search_ui.py
 - mint/ui/mcp_operator_ui.py
+- mint/ui/opencode_audit_ui.py
 - mint/ui/opencode_wiki_ui.py
 - mint/ui/project_graph_ui.py
 - mint/ui/prompts_page.py

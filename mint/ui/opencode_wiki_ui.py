@@ -190,15 +190,15 @@ def _show_diagnostics(job, snapshot, summary):
                       read=usage.cache_read, write=usage.cache_write, ms=snapshot.result.elapsed_ms))
 
 
-def _show(job, snapshot):
+def _show(job, snapshot, *, prefix="oc_"):
     summary = summarize(snapshot.counts, snapshot.observations)
     if snapshot.status == "VERIFYING":
         st.status(tr("Локальная проверка источников и цитат"), state="running", expanded=False)
-        if st.button(tr("Отменить проверку"), key="oc_cancel_verify"):
+        if st.button(tr("Отменить проверку"), key=prefix + "cancel_verify"):
             job.cancel()
     elif snapshot.status == "RUNNING":
         st.status(tr("OpenCode выполняет запрос."), state="running", expanded=False)
-        if st.button(tr("Отменить OpenCode"), key="oc_cancel"):
+        if st.button(tr("Отменить OpenCode"), key=prefix + "cancel"):
             job.cancel()
         # All text is tentative until the final step is complete.
         _show_progress(snapshot.text)
@@ -261,7 +261,20 @@ def _show(job, snapshot):
         st.caption(tr("Отчёт содержит только технические показатели без текстов, имён файлов и путей. Перед передачей проверьте правила контура."))
         st.download_button(tr("Скачать отчёт диагностики"), data=data,
                            file_name="mint-diagnostics.json", mime="application/json",
-                           key="oc_export_report")
+                           key=prefix + "export_report")
+
+
+def render_progress(job, *, prefix="oc_"):
+    """Refresh only the current reply, without resubmitting either workspace."""
+    @st.fragment(run_every=1)
+    def progress():
+        snapshot = job.snapshot()
+        if snapshot.status not in ("RUNNING", "VERIFYING"):
+            st.rerun()
+            return
+        with st.chat_message("assistant"):
+            _show(job, snapshot, prefix=prefix)
+    progress()
 
 
 def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
@@ -289,14 +302,7 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         with st.chat_message("user"):
             st.text(st.session_state.get("oc_current_question", ""))
     if running:
-        @st.fragment(run_every=1)
-        def progress():
-            snapshot = job.snapshot()
-            if snapshot.status not in ("RUNNING", "VERIFYING"):
-                st.rerun()
-            with st.chat_message("assistant"):
-                _show(job, snapshot)
-        progress()
+        render_progress(job)
         return
 
     if current is not None:

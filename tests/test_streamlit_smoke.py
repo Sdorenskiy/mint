@@ -168,9 +168,14 @@ try:
                 self.cancelled = True
         job = BackgroundJob()
         at.session_state["oc_wiki_job"] = job
+        audit_job = BackgroundJob()
+        at.session_state["oca_job"] = audit_job
         at.button(key="nav_review").click().run()
         at.button(key="nav_cancel_job").click().run()
-        assert job.cancelled and at.session_state["oc_wiki_job"] is job
+        assert job.cancelled and not audit_job.cancelled and at.session_state["oc_wiki_job"] is job
+        at.button(key="nav_cancel_audit").click().run()
+        assert audit_job.cancelled and at.session_state["oca_job"] is audit_job
+        del at.session_state["oca_job"]
         del at.session_state["oc_wiki_job"]
         at.run()
         # документы в базе: число документов и векторов, список; удаление: выбрать → «Удалить выбранные» →

@@ -502,6 +502,12 @@ def run(out):
         spec, spec_v2 = build_base_readme(work, env)
         if SIDEBAR_MODE:
             add_sidebar_docs(work, env)
+            # Show the optional review form only in this synthetic preview process.
+            # Isolate config discovery and never submit a request to an installed agent.
+            env.update(MINT_OPENCODE_UI="1", MINT_OPENCODE_CWD=str(work),
+                       HOME=str(work), XDG_CONFIG_HOME=str(work))
+            for key in ("OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT"):
+                env.pop(key, None)
     else:
         spec, spec_v2 = build_base_en(work, env) if LANG == "en" else build_base(work, env)
     log = open(out / "streamlit.log", "w", encoding="utf-8")
@@ -738,6 +744,25 @@ def run(out):
                     page.screenshot(path=str(out / "home_dark.png"))
                 shots.scenario("dark", dark, color_scheme="dark")
             if SIDEBAR_MODE:                       # список документов на боковой панели, «Новый чат», консультант
+                def agent_review(page):
+                    page.locator(".st-key-nav_audit button").click()
+                    page.locator(".st-key-audit_executor [role=radiogroup] label").nth(1).click()
+                    upload(page, L("Документ для аудита OpenCode"), spec)
+                    start = page.locator(".st-key-oca_start button")
+                    start.wait_for()
+                    assert start.is_disabled()
+                    focus = page.locator(".st-key-oca_focus textarea")
+                    focus.fill("Проверить сроки хранения" if LANG == "ru" else "Check retention periods")
+                    focus.press("Control+Enter")
+                    page.locator(".st-key-nav_consult button").click()
+                    page.locator(".st-key-consult_executor").wait_for()
+                    page.locator(".st-key-nav_audit button").click()
+                    page.locator(".st-key-forget_oca_upload").wait_for()
+                    start.wait_for()
+                    assert focus.input_value() and start.is_disabled()
+                    page.screenshot(path=str(out / "agent_review.png"), full_page=True)
+
+                shots.scenario("agent_review", agent_review)
                 shots.scenario("sidebar", sidebar, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
                 shots.scenario("consult", consult, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
                 browser.close()

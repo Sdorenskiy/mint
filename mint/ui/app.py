@@ -34,7 +34,7 @@ def _navigate(page):
         st.session_state.pop(overlay, None)
 
 
-def _background_status(job):
+def _background_status(job, *, audit=False):
     """Only poll the existing job. Never create or restart a job during navigation."""
     @st.fragment(run_every=1)
     def poll():
@@ -42,10 +42,11 @@ def _background_status(job):
         if status not in ("RUNNING", "VERIFYING"):
             st.rerun()
             return
+        st.caption(tr("Аудит документа") if audit else tr("Консультант"))
         st.caption(tr("OpenCode выполняет запрос.") if status == "RUNNING"
                    else tr("Локальная проверка источников и цитат"))
         cancel = tr("Отменить проверку") if status == "VERIFYING" else tr("Отменить OpenCode")
-        if st.button(cancel, key="nav_cancel_job", **btn_w):
+        if st.button(cancel, key="nav_cancel_audit" if audit else "nav_cancel_job", **btn_w):
             job.cancel()
     poll()
 
@@ -67,10 +68,13 @@ def _retain_inputs(page):
         "consult": ("oc_wiki_question",),
     }
     for owner, keys in groups.items():
-        if page != owner:
+        if page != owner or (owner == "audit" and state.get("audit_executor") == "opencode"):
             for key in keys:
                 if key in state:
                     state[key] = state[key]
+    for key in list(state):
+        if key.startswith(("oca_instruction_", "oca_criteria_")) or key == "oca_focus":
+            state[key] = state[key]
     if page != "draft":
         # Document-specific role, section, prompt and context keys include hashes.
         for key in list(state):
@@ -134,6 +138,12 @@ def main():
                 _background_status(job)
             else:
                 st.caption(tr("OpenCode · результат в Консультанте"))
+        audit_job = st.session_state.get("oca_job")
+        if audit_job is not None and page != "audit":
+            if audit_job.snapshot().status in ("RUNNING", "VERIFYING"):
+                _background_status(audit_job, audit=True)
+            else:
+                st.caption(tr("OpenCode · результат в Аудите"))
         options = st.expander(tr("Язык и профиль"), expanded=False)
         st.caption(tr("Версия MINT: {v}", v=MINT_VERSION))
     with options:

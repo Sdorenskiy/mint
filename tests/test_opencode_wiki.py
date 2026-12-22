@@ -15,6 +15,83 @@ from test_opencode_cli import event, sample
 
 
 class WikiTests(unittest.TestCase):
+    def test_review_ui_separate_session_full_text_followup_and_replacement(self):
+        try:
+            from streamlit.testing.v1 import AppTest
+        except ImportError:
+            self.skipTest("Real Streamlit unavailable")
+        with tempfile.TemporaryDirectory() as cwd, patch.dict(os.environ, {
+                "MINT_OPENCODE_UI": "0", "MINT_OPENCODE_CWD": cwd, "HOME": cwd, "XDG_CONFIG_HOME": cwd}), \
+                patch.object(cli.OpenCodeCliBackend, "run") as run:
+            run.side_effect = [
+                AgentResult("Review", AgentUsage(1, 2, 0, 0, 0), 10, "ses_review123"),
+                AgentResult("Clarification", AgentUsage(1, 2, 0, 0, 0), 10, "ses_review123"),
+                cli.CliError("CLI_EXIT_FAILED"),
+                AgentResult("New", AgentUsage(1, 2, 0, 0, 0), 10, "ses_new123")]
+            at = AppTest.from_string(
+                "from mint.i18n import set_lang\nset_lang('ru')\n"
+                "from mint.ui.opencode_audit_ui import render_agent_review\nrender_agent_review()")
+            at.run()
+            self.assertFalse(at.exception)
+            self.assertFalse(at.radio)
+            os.environ["MINT_OPENCODE_UI"] = "1"
+            at.run()
+            self.assertEqual(at.radio(key="audit_executor").value, "mint")
+            at.session_state["oc_history"] = [("private", "consult")]
+            at.session_state["tab2_final_report_data"] = "native"
+            at.radio(key="audit_executor").set_value("opencode").run()
+
+            def submit(body):
+                at.get("file_uploader")[0].upload("same.md", body.encode()).run()
+                self.assertFalse(at.exception)
+                self.assertTrue(at.button(key="oca_start").disabled)
+                self.assertEqual(at.session_state["oca_parsed"][2], body)
+                at.text_area(key="oca_instruction_ru").set_value("Custom").run()
+                at.button(key="oca_reset").click().run()
+                self.assertNotEqual(at.text_area(key="oca_instruction_ru").value, "Custom")
+                at.text_area(key="oca_instruction_ru").set_value("Custom").run()
+                at.text_area(key="oca_focus").set_value("Check").run()
+                at.checkbox[0].check().run()
+                at.button(key="oca_start").click().run()
+                finish()
+                self.assertTrue(run.call_args.args[0].startswith("Custom\n\n"))
+                self.assertIn("Check", run.call_args.args[0])
+                self.assertTrue(run.call_args.args[0].endswith(body))
+                self.assertIsNone(run.call_args.kwargs["session_id"])
+
+            def finish():
+                self.assertFalse(at.exception)
+                at.session_state["oca_job"]._thread.join(5)
+                at.run()
+                self.assertFalse(at.exception)
+
+            at.get("file_uploader")[0].upload("same.md", b"Old revision").run()
+            self.assertEqual(at.session_state["oca_parsed"][2], "Old revision")
+            at.checkbox[0].check().run()
+            submit("BEGIN\n" + "abc " * 40000 + "\nEND")
+            report = wiki.export_diagnostics(at.session_state["oca_job"].snapshot())
+            for private in ("same.md", "Custom", "BEGIN", "ses_review123"):
+                self.assertNotIn(private, report)
+            at.radio(key="audit_executor").set_value("mint").run()
+            at.radio(key="audit_executor").set_value("opencode").run()
+            self.assertEqual(run.call_count, 1)
+            at.chat_input(key="oca_followup").set_value("Why?").run()
+            finish()
+            self.assertEqual(run.call_args.args[0], "Why?")
+            self.assertEqual(run.call_args.kwargs["session_id"], "ses_review123")
+            at.chat_input(key="oca_followup").set_value("Again?").run()
+            finish()
+            self.assertFalse(at.chat_input)
+            self.assertEqual(at.session_state["oca_history"][1][:2], ("Why?", "Clarification"))
+            self.assertTrue(any(w.key == "oca_answer_0" for w in at.get("download_button")))
+            self.assertTrue(any(w.key == "oca_diagnostics_0" for w in at.get("download_button")))
+            self.assertEqual(run.call_count, 3)
+            at.button(key="oca_new").click().run()
+            submit("Replacement")
+            self.assertEqual(at.session_state["oca_history"], [])
+            self.assertEqual(at.session_state["oc_history"], [("private", "consult")])
+            self.assertEqual(at.session_state["tab2_final_report_data"], "native")
+
     def test_gate_and_directory(self):
         with patch.dict(os.environ, {"MINT_OPENCODE_UI": "0", "MINT_OPENCODE_CWD": "relative"}):
             self.assertFalse(wiki.wiki_ui_enabled())
