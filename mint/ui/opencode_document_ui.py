@@ -145,7 +145,7 @@ def _receive(snapshot, versions):
         state["ocd_offer_done"] = True
 
 
-def _versions(versions):
+def _versions(versions, *, running=False):
     if versions.current is None:
         st.info(tr("Документ пока не получен."))
         return
@@ -176,7 +176,7 @@ def _versions(versions):
             st.download_button(tr("Скачать Word"), artifact.data, file_name=f"mint-revision-{i+1}.docx",
                                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                                key=f"ocd_revision_{i}")
-            if i != current and versions.decisions[i] == "accepted" and versions.pending is None:
+            if not running and i != current and versions.decisions[i] == "accepted" and versions.pending is None:
                 if st.button(tr("Восстановить редакцию {n}", n=i+1), key=f"ocd_restore_{i}"):
                     versions.restore(i)
                     _discard_workspace()
@@ -189,7 +189,7 @@ def _conversation(job, snapshot):
     _receive(snapshot, versions)
     left, right = st.columns([3, 2], gap="medium")
     with left:
-        _versions(versions)
+        _versions(versions, running=snapshot.status in ("RUNNING", "VERIFYING"))
     with right:
         st.subheader(tr("Чат по документу"))
         for i, (label, old, report) in enumerate(state["ocd_history"]):
@@ -231,12 +231,10 @@ def _conversation(job, snapshot):
         state.setdefault("ocd_follow_instruction", state["ocd_original_instruction"])
         with st.expander(tr("Настройки OpenCode")):
             instruction = st.text_area(tr("Инструкция для OpenCode"), key="ocd_follow_instruction")
-        labels = {"chat": tr("Уточнение без изменения Word"), "edit": tr("Доработать Word")}
+        labels = {"chat": tr("Уточнение без изменения Word"),
+                  "edit": tr("Доработать Word") if versions.current is not None else tr("Сформировать документ")}
         output = st.radio(tr("Действие"), list(labels), format_func=labels.get,
                           key="ocd_action", horizontal=True) == "edit"
-        if versions.current is None:
-            # First file was not received; retry only by explicit new submission.
-            output = True
         question = st.text_area(tr("Уточнение"), key="ocd_followup", height=100)
         documents = state["ocd_inputs"] + versions.current_input()
         try:

@@ -1,4 +1,6 @@
 """Common explicit profile controls. Applying profiles never submits a request."""
+from collections import Counter
+
 import streamlit as st
 
 from ..i18n import tr
@@ -26,7 +28,8 @@ def render_prompt_library(prefix, instruction_key, task_key):
             state[selected_key] = state.pop(prefix + "_profile_next")
         if state.get(selected_key) not in profiles:
             state[selected_key] = None
-        labels = {identifier: (profile.name if sum(p.name == profile.name for p in profiles.values()) == 1
+        counts = Counter(p.name for p in profiles.values())
+        labels = {identifier: (profile.name if counts[profile.name] == 1
                                else f"{profile.name} · {identifier[:8]}")
                   for identifier, profile in profiles.items()}
         selected = st.selectbox(tr("Сохранённый промпт"), [None, *profiles],

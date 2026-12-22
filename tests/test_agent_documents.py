@@ -64,6 +64,8 @@ class DocumentsTests(unittest.TestCase):
         self.assertEqual(versions.current_input()[0].data, b"first")
         with self.assertRaises(ValueError):
             versions.offer(result(b"wrong"), base=0)
+        with self.assertRaises(ValueError):
+            versions.restore(0)
         versions.reject()
         versions.offer(result(b"third"), base=0)
         versions.accept()
@@ -165,12 +167,14 @@ class DocumentsTests(unittest.TestCase):
                         ws.path.write_bytes(data)
                     return AgentResult("Done", AgentUsage(1, 1, 0, 0, 0), 1, "ses_document")
                 agent.side_effect = run
+                expected = next(t.value for t in at.text if (str(ws.path) in t.value if expect_file else "Ответь на уточнение в чате" in t.value))
                 at.checkbox(key="ocd_approved").check().run()
                 at.button(key="ocd_start").click().run()
                 at.session_state["ocd_job"]._thread.join(5)
                 at.run()
                 self.assertFalse(at.exception)
                 self.assertEqual(bool(agent.call_args.kwargs.get("allow_empty_text")), expect_file)
+                self.assertEqual(agent.call_args.args[0], expected)
 
             submit(True)
             self.assertTrue(agent.call_args.args[0].startswith("Exact I\n\nExact Q"))
