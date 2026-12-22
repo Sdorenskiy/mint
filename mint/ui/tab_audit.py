@@ -11,6 +11,7 @@ from pathlib import Path
 import streamlit as st
 
 from .common import session_upload
+from .opencode_audit_ui import render_agent_review
 
 try:
     import docx  # noqa: F401  — нужен для «Документа с замечаниями» (.docx)
@@ -436,6 +437,8 @@ def _render_audit_settings(cfg):
 
 def render_audit_tab(cfg, gl):
     """Вкладка «Аудит документа»: проверка документа по критериям и нормам из базы."""
+    if render_agent_review():
+        return
     st.subheader(tr("🛡️ Экспертный аудит документа"))
     st.info(tr("Загрузите документ на проверку — любой: договор, положение, отчёт, техническое задание, курсовую. "
                "MINT проверит каждый раздел по вашим критериям и по документам из базы знаний."))

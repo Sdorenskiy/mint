@@ -1,4 +1,4 @@
 """Версия MINT."""
 
 
-MINT_VERSION = "21.4.56"
+MINT_VERSION = "21.4.57"
