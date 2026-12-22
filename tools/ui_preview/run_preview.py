@@ -783,11 +783,19 @@ def run(out):
                     start.wait_for()
                     assert start.is_disabled()
                     upload(page, L("Документы-основания (необязательно)"), spec)
-                    page.locator(".st-key-ocd_basis").get_by_text(spec.name, exact=True).wait_for()
+                    # Verify the actual attachment mapping in the exact request,
+                    # not the upload-widget's version-dependent filename markup.
+                    page.get_by_text(L("Точный текст запроса OpenCode"), exact=True).click()
+                    attachment = page.locator('[data-testid="stText"]').filter(has_text='"role": "basis"').filter(has_text=spec.name)
+                    attachment.wait_for()
+                    shots.dom.append(dom_dump(page, "документы OpenCode с приложением"))
                     page.locator(".st-key-nav_consult button").click()
                     page.locator(".st-key-consult_executor").wait_for()
                     page.locator(".st-key-nav_draft button").click()
                     page.locator(".st-key-forget_ocd_basis").wait_for()
+                    if not attachment.is_visible():
+                        page.get_by_text(L("Точный текст запроса OpenCode"), exact=True).click()
+                    attachment.wait_for()
                     assert task.input_value() == "Synthetic document"
                     assert start.is_disabled()
                     page.screenshot(path=str(out / "agent_documents.png"), full_page=True)

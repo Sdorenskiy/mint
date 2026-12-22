@@ -116,6 +116,7 @@ def _initial():
     render_prompt_library("ocd_library_" + lang, key, "ocd_task")
     with st.expander(tr("Настройки OpenCode"), expanded=True):
         instruction = _form_instruction(key)
+    with st.expander(tr("Настроенные MCP Вики")):
         try:
             _show_candidates(*wiki_config_candidates())
         except CliError as exc:
