@@ -1,0 +1,107 @@
+name: offline-pilot-wheels
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prepare Debian 12 reference images
+        run: |
+          docker build -t mint-offline-runtime - <<'EOF'
+          FROM debian:bookworm
+          RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates libgomp1 && rm -rf /var/lib/apt/lists/*
+          EOF
+          docker build -t mint-offline-builder - <<'EOF'
+          FROM mint-offline-runtime
+          RUN apt-get update && apt-get install -y --no-install-recommends python3-pip python3-dev build-essential && rm -rf /var/lib/apt/lists/*
+          EOF
+      - name: Resolve the core lock and optional MCP SDK together
+        run: |
+          mkdir -p bundle/mint-main
+          git archive HEAD | tar -x -C bundle/mint-main
+          printf '%s\n' 'MINT Linux x86_64 CPython 3.11 offline pilot' > bundle/mint-main/MINT-OFFLINE-PILOT
+          mkdir bundle/mint-main/wheels
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/bundle/mint-main:/mint" -w /mint mint-offline-builder             sh -ec 'python3 -m pip wheel --no-cache-dir -r requirements.lock mcp==2.0.0 pip -w wheels
+                    python3 tools/offline_bundle.py create wheels'
+          du -sh bundle/mint-main/wheels
+      - name: Fresh non-root install with no network, system pip or ensurepip
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)"             -v "$PWD/bundle/mint-main:/bundle:ro" mint-offline-runtime sh -ec '
+              export HOME=/tmp/mint-home PYTHONUTF8=1
+              mkdir -p "$HOME" /tmp/mint
+              cp -R /bundle/. /tmp/mint/
+              cd /tmp/mint
+              test ! -e .env
+              test ! -e .venv
+              ! python3 -m pip --version
+              ! python3 -m ensurepip --version
+              bash install.sh wheels
+              .venv/bin/python -m pip check
+              .venv/bin/python tests/test_real_install.py
+              .venv/bin/python tests/test_mcp_sdk_live.py
+              .venv/bin/python tests/test_wiki_mcp_live.py
+            '
+      - name: Real offline update from MINT 21.4.54 with existing Python environment
+        run: |
+          mkdir -p previous
+          git archive 53dd5626d2de335f7d793856430f8151ba620a71 | tar -x -C previous
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$PWD/bundle/mint-main:/bundle:ro" -v "$PWD/previous:/previous:ro" mint-offline-runtime sh -ec '
+              export HOME=/tmp/mint-home PYTHONUTF8=1
+              mkdir -p "$HOME" /tmp/installed
+              cp -R /previous/. /tmp/installed/
+              cd /tmp/installed
+              grep -q "21.4.54" mint/version.py
+              printf "%s\n" "LLM_API_URL=" "EMBED_API_URL=" "KB_DIR=/tmp/installed/knowledge_base" "LOG_DIR=/tmp/installed/mint_logs" > .env
+              mkdir knowledge_base mint_logs
+              echo fixture > knowledge_base/marker
+              echo fixture > mint_logs/marker
+              cp .env /tmp/env.before
+              echo "{}" > config.yaml
+              cp config.yaml /tmp/config.before
+              # Install the actual previous core using the same local wheels.
+              bash install.sh /bundle/wheels
+              .venv/bin/python -m pip check
+              echo keep-venv > .venv/update-marker
+              # The existing updater runs from the previously installed release.
+              # A wrong system interpreter must not override its healthy 3.11 venv.
+              python3 -m zipfile -c /tmp/pilot.zip /bundle
+              PYTHON=/bin/false bash update.sh /tmp/pilot.zip
+              grep -q "21.4.55" mint/version.py
+              cmp .env /tmp/env.before
+              cmp config.yaml /tmp/config.before
+              grep -qx fixture knowledge_base/marker
+              grep -qx fixture mint_logs/marker
+              grep -qx keep-venv .venv/update-marker
+              .venv/bin/python -m pip check
+              .venv/bin/python tests/test_mcp_sdk_live.py
+              .venv/bin/python tests/test_wiki_mcp_live.py
+              # Current updater must fail before mutating code if the pilot is incomplete.
+              mkdir -p /tmp/damaged/mint
+              sed "s/21.4.55/99.0.0/" mint/version.py > /tmp/damaged/mint/version.py
+              cp MINT-OFFLINE-PILOT /tmp/damaged/
+              if bash update.sh /tmp/damaged; then exit 1; fi
+              grep -q "21.4.55" mint/version.py
+              cmp .env /tmp/env.before
+            '
+      - name: Upload normal MINT folder with Wheels (no private settings)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mint-offline-pilot-linux-x86_64-py311
+          path: bundle/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

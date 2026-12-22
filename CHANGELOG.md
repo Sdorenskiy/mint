@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Optional Linux x86_64 Python 3.11 offline pilot bundle: core locked Wheels and the tested MCP SDK, checksum inventory, isolated CI installation without network or administrator privileges. Linux installation checks local components before gateway setup; normal update flow preserved.
+
 - Move the experimental OpenCode conversation into Consultant with an explicit executor switch, isolated chat histories, distinct MINT and configured MCP base information, and collapsed OpenCode options. Default MINT unchanged; no automatic fallback or profile changes.
 
 - Keep a session-local OpenCode chat with explicit session-ID continuation, distinct new chats, and per-turn diagnostics. Never replay history or automatically retry. No agent configuration or prompt changes.

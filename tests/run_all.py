@@ -78,7 +78,7 @@ SUITES = [
     (".env, ошибки подключения, словарь", ["test_env.py"]),
     ("Оценка поиска с реранкером", ["test_eval.py"]),
     ("Оценка поиска без реранкера", ["test_eval.py", "--no-rerank"]),
-    ("Самопроверка установки", ["test_check_install.py"]),
+    ("Самопроверка установки", ["test_check_install.py", "test_offline_bundle.py"]),
     ("Обновление на месте (update.sh)", ["test_update.py"]),
     ("Английский интерфейс и поиск, полнота перевода", ["test_i18n.py"]),
     ("Страница на настоящем Streamlit (смоук)", ["test_streamlit_smoke.py"]),

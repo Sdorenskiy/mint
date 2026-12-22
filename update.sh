@@ -65,6 +65,27 @@ SRC=$(cd "$SRC" && pwd)
 [ "$SRC" = "$HERE" ] && fail "This is the same folder / это та же папка"
 [ -z "$NEO4J" ] || [ -z "$SKIP_INSTALL" ] || fail "--neo4j cannot be combined with SKIP_INSTALL."
 
+if [ -z "$WHEELS" ] && [ -d "$SRC/wheels" ]; then
+    WHEELS="$SRC/wheels"
+fi
+PILOT=""
+if [ -e "$SRC/MINT-OFFLINE-PILOT" ] || [ -L "$SRC/MINT-OFFLINE-PILOT" ] ||
+    { [ -n "$WHEELS" ] && { [ -e "$WHEELS/MINT-PILOT.json" ] || [ -L "$WHEELS/MINT-PILOT.json" ] ||
+      [ -e "$WHEELS/MINT-PILOT.lock" ] || [ -L "$WHEELS/MINT-PILOT.lock" ]; }; }; then
+    PILOT=1
+elif [ -z "$SKIP_INSTALL" ] && { [ -e MINT-OFFLINE-PILOT ] || [ -L MINT-OFFLINE-PILOT ]; }; then
+    # A previously installed pilot must not become an online update by accident.
+    PILOT=1
+fi
+if [ -n "$PILOT" ]; then
+    [ -n "$WHEELS" ] || fail "Pilot requires Wheels / для пилота нужна папка Wheels"
+    "$PY" "$SRC/tools/offline_bundle.py" verify "$WHEELS" || fail "Invalid pilot bundle / неверный офлайн-комплект"
+    if [ -z "$SKIP_INSTALL" ] && [ -d .venv ]; then
+        [ -x .venv/bin/python ] && .venv/bin/python -m pip --version >/dev/null 2>&1 ||
+            fail "Incomplete pilot .venv; repair before update / восстановите окружение перед обновлением"
+    fi
+fi
+
 ver() { sed -n 's/^MINT_VERSION = "\(.*\)"/\1/p' "$1" 2>/dev/null; }
 OLD=$(ver mint/version.py)
 NEW=$(ver "$SRC/mint/version.py")
@@ -100,9 +121,6 @@ if [ -n "$SKIP_INSTALL" ]; then
     echo "Packages not installed (SKIP_INSTALL). / Пакеты не устанавливались (SKIP_INSTALL)."
     exit 0
 fi
-if [ -z "$WHEELS" ] && [ -d "$SRC/wheels" ]; then
-    WHEELS="$SRC/wheels"                           # новая версия с офлайн-комплектом — пакеты из него
-fi
 if [ -n "$NEO4J" ] && [ -n "$WHEELS" ]; then
     if [ -d "$SRC/neo4j-offline" ]; then
         MINT_NEO4J_BUNDLE_DIR="$SRC/neo4j-offline"
@@ -113,7 +131,9 @@ if [ -n "$NEO4J" ] && [ -n "$WHEELS" ]; then
     fi
     export MINT_NEO4J_BUNDLE_DIR
 fi
-if [ -n "$WHEELS" ]; then
+if [ -n "$PILOT" ]; then
+    PYTHON="$PY" ./install.sh "$WHEELS" $NEO4J
+elif [ -n "$WHEELS" ]; then
     ./install.sh "$WHEELS" $NEO4J
 else
     ./install.sh $NEO4J
