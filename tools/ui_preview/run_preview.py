@@ -759,11 +759,20 @@ def run(out):
                     page.locator(".st-key-nav_audit button").click()
                     page.locator(".st-key-forget_oca_upload").wait_for()
                     start.wait_for()
-                    assert focus.input_value() and start.is_disabled()
+                    assert focus.input_value() == ("Проверить сроки хранения" if LANG == "ru" else "Check retention periods")
+                    assert start.is_disabled()
                     page.screenshot(path=str(out / "agent_review.png"), full_page=True)
 
                 def agent_artifact(page):
                     page.locator(".st-key-consult_executor [role=radiogroup] label").nth(2).click()
+                    task = page.locator(".st-key-oc_wiki_question textarea")
+                    task.fill("Synthetic question")
+                    task.press("Control+Enter")
+                    page.locator(".st-key-nav_audit button").click()
+                    page.locator(".st-key-audit_executor").wait_for()
+                    page.locator(".st-key-nav_consult button").click()
+                    task.wait_for()
+                    assert task.input_value() == "Synthetic question"
                     page.locator(".st-key-oc_artifact_kind [role=radiogroup] label").nth(1).click()
                     start = page.locator(".st-key-oc_start button")
                     start.wait_for()

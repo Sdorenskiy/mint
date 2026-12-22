@@ -9,8 +9,9 @@ from ..opencode_wiki import WikiJob, export_diagnostics, wiki_config_candidates,
 from ..parsing import DocumentUnreadable, SUPPORTED_FORMATS, document_to_markdown
 from ..prompts import default_audit_focus, default_text, get_profile
 from .common import session_upload
+from .agent_form_ui import executor_choice, remember_fields, restore_field, text_field
 from .prompt_library_ui import render_prompt_library
-from .opencode_wiki_ui import _show, _show_answer, _show_candidates, render_progress
+from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress
 
 
 def _instruction():
@@ -19,7 +20,7 @@ def _instruction():
 
 def _new_review():
     for key in list(st.session_state):
-        if key.startswith(("oca_instruction_", "oca_criteria_")):
+        if key.startswith(("oca_instruction_", "oca_criteria_", "oca_saved_oca_instruction_", "oca_saved_oca_criteria_")):
             # Reuse explicitly edited criteria/instructions for the next review.
             st.session_state[key] = st.session_state[key]
             continue
@@ -69,22 +70,23 @@ def _prepare():
     st.caption(tr("Извлечено символов: {n}. Проверьте таблицы и полноту текста перед отправкой.", n=len(body)))
     scope = get_lang() + "_" + get_profile()
     criteria_key = "oca_criteria_" + scope
-    state.setdefault(criteria_key, default_audit_focus())
+    restore_field(criteria_key, default_audit_focus())
     key = "oca_instruction_" + get_lang()
-    state.setdefault(key, _instruction())
-    render_prompt_library("oca_library_" + scope, key, criteria_key)
-    criteria = st.text_area(tr("Критерии аудита"), key=criteria_key, height=150)
-    focus = st.text_area(tr("Особое внимание"), key="oca_focus")
+    restore_field(key, _instruction())
+    restore_field("oca_focus", "")
+    render_prompt_library("oca_library_" + scope, key, criteria_key, on_apply=remember_fields)
+    criteria = text_field(tr("Критерии аудита"), criteria_key, height=150)
+    focus = text_field(tr("Особое внимание"), "oca_focus")
     with st.expander(tr("Настройки OpenCode")):
-        key = "oca_instruction_" + get_lang()
-        state.setdefault(key, _instruction())
-        st.button(tr("Восстановить инструкцию OpenCode"), key="oca_reset",
-                  on_click=state.__setitem__, args=(key, _instruction()))
-        instruction = st.text_area(tr("Инструкция для OpenCode"), key=key, height=190)
-        try:
-            _show_candidates(*wiki_config_candidates())
-        except CliError as exc:
-            st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=exc.code))
+        def reset():
+            state[key] = _instruction()
+            remember_fields(key)
+        st.button(tr("Восстановить инструкцию OpenCode"), key="oca_reset", on_click=reset)
+        instruction = text_field(tr("Инструкция для OpenCode"), key, height=150)
+    try:
+        show_configured_wiki(*wiki_config_candidates())
+    except CliError as exc:
+        st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=exc.code))
     prompt = (instruction + "\n\n" + tr("Критерии аудита") + "\n" + criteria + "\n\n"
               + tr("Особое внимание") + "\n" + focus + "\n\n" + tr("Текст документа")
               + " (" + upload.name + ")\n" + body)
@@ -147,13 +149,7 @@ def render_agent_review():
     current = job.snapshot() if job is not None else None
     active = current is not None and current.status in ("RUNNING", "VERIFYING")
     labels = {"mint": "MINT", "opencode": tr("OpenCode (эксперимент)")}
-    if active:
-        state["audit_executor"] = "opencode"
-    else:
-        state.setdefault("audit_executor", state.get("audit_executor_saved", "mint"))
-    choice = st.radio(tr("Исполнитель запроса"), list(labels), format_func=labels.get,
-                      key="audit_executor", horizontal=True, disabled=active)
-    state["audit_executor_saved"] = choice
+    choice = executor_choice("audit_executor", labels, active=active)
     if choice == "mint":
         return False
     st.subheader(tr("Аудит документа · OpenCode"))

@@ -1,4 +1,6 @@
 """Experimental conversational Wiki UI; the corporate agent owns tool selection."""
+from pathlib import Path
+
 import streamlit as st
 
 from ..i18n import get_lang, tr
@@ -7,6 +9,7 @@ from ..opencode_cli import CliError
 from ..opencode_wiki import WikiJob, wiki_config_candidates, export_diagnostics
 from ..prompts import default_text
 from .prompt_library_ui import render_prompt_library
+from .agent_form_ui import clear_field, remember_fields, restore_field, text_field
 from .opencode_artifact_ui import discard_pending, prepare_delivery, show_artifact, show_pending_cleanup_warnings
 
 
@@ -24,6 +27,23 @@ def _show_candidates(candidates, unavailable):
             st.caption(tr("В этом файле сервер отключён."))
     if unavailable:
         st.caption(tr("Часть настроек не удалось прочитать; проверка может быть неполной."))
+
+
+def show_configured_wiki(candidates, unavailable, *, mint_kb_path=None):
+    """Common concise configuration summary; actual use is reported after execution."""
+    paths = sorted({c.path for c in candidates if c.enabled})
+    if paths:
+        st.caption(tr("Настроенные базы OpenCode (не подтверждение использования):")
+                   + " " + ", ".join(Path(path).name or path for path in paths))
+    else:
+        st.info(tr("В доступных файлах настроек не найдены явные пути MCP MINT."))
+    if any(c.missing_hash for c in candidates):
+        st.warning(tr("В локальных настройках Вики есть база с документами без хеша. Подробности в диагностике."))
+    with st.expander(tr("Настроенные MCP Вики")):
+        if mint_kb_path is not None:
+            st.caption(tr("База MINT: {path}", path=str(mint_kb_path)))
+        _show_candidates(candidates, unavailable)
+        st.caption(tr("Используется существующий профиль OpenCode и его MCP MINT. MINT не меняет модель, настройки или права и не подтверждает вызовы инструментов автоматически."))
 
 
 def _show_observations(snapshot):
@@ -303,15 +323,14 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         st.session_state.pop("oc_capture", None)
         st.session_state.pop("oc_measure_wiki", None)
         st.session_state.pop("oc_export_confirm", None)
-        st.session_state.pop("oc_wiki_question", None)
+        clear_field("oc_wiki_question")
         st.session_state.pop("oc_artifact_kind", None)
     if mint_kb_path is None:
         st.subheader(tr("OpenCode — вопросы по Вики (эксперимент)"))
     else:
-        st.caption(tr("База MINT: {path}", path=str(mint_kb_path)))
+        # The exact paths are available under MCP settings below.
         st.caption(tr("OpenCode использует Вики из своего профиля MCP, а не базу в разделе «База знаний» MINT."))
-    st.warning(tr("Только доверенный локальный однопользовательский режим. Вопрос передаётся через stdin, не через аргументы CLI. Соблюдайте корпоративные правила: OpenCode может хранить сессию."))
-    st.caption(tr("Используется существующий профиль OpenCode и его MCP MINT. MINT не меняет модель, настройки или права и не подтверждает вызовы инструментов автоматически."))
+    st.caption(tr("Только доверенный локальный однопользовательский режим. Вопрос передаётся через stdin, не через аргументы CLI. Соблюдайте корпоративные правила: OpenCode может хранить сессию."))
     job = st.session_state.get("oc_wiki_job")
     current = snapshot if snapshot is not None else job.snapshot() if job is not None else None
     running = current is not None and current.status in ("RUNNING", "VERIFYING")
@@ -375,49 +394,31 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=error.code))
         return
 
-    if mint_kb_path is not None:
-        # A candidate is NOT an active connection or a selector that changes tools.
-        enabled_paths = sorted({c.path for c in candidates if c.enabled})
-        if enabled_paths:
-            st.caption(tr("Настроенные базы OpenCode (не подтверждение использования):"))
-            for path in enabled_paths:
-                st.text(path)
-        else:
-            st.info(tr("В доступных файлах настроек не найдены явные пути MCP MINT."))
-        with st.expander(tr("Настроенные MCP Вики")):
-            _show_candidates(candidates, unavailable)
-    elif current is None:
-        with st.expander(tr("Настроенные MCP Вики"), expanded=True):
-            _show_candidates(candidates, unavailable)
+    if mint_kb_path is not None or current is None:
+        show_configured_wiki(candidates, unavailable, mint_kb_path=mint_kb_path)
 
     lang = get_lang()
     key = "oc_wiki_prompt_" + lang
     default = default_text("opencode_wiki_instruction", lang)
-    # Keep edits across language switching and reruns; no disk writes.
-    saved = key + "_saved"
-    if key not in st.session_state:
-        st.session_state[key] = st.session_state.get(saved, default)
-
-    def save():
-        st.session_state[saved] = st.session_state[key]
+    restore_field(key, st.session_state.get(key + "_saved", default))
+    restore_field("oc_wiki_question", "")
 
     def reset():
         st.session_state[key] = default
-        save()
+        remember_fields(key)
 
     if current is None:
-        render_prompt_library("oc_library_" + lang, key, "oc_wiki_question")
-        st.session_state[saved] = st.session_state[key]
+        render_prompt_library("oc_library_" + lang, key, "oc_wiki_question", on_apply=remember_fields)
     with st.expander(tr("Настройки OpenCode")):
         st.button(tr("Восстановить инструкцию OpenCode"), key="oc_reset", on_click=reset)
-        instruction = st.text_area(tr("Инструкция для OpenCode"), key=key, on_change=save)
+        instruction = text_field(tr("Инструкция для OpenCode"), key, height=150)
         measure = st.checkbox(tr("Измерить операции Wiki MCP в контролируемом интервале"), key="oc_measure_wiki")
         if measure:
             st.caption(tr("Только локальный Unix. Не запускайте параллельные задачи с этой установкой MCP. Измерения могут включать их обращения; данные остаются в памяти."))
         capture = st.checkbox(tr("Собрать исходные события инструментов для диагностики"), key="oc_capture")
         if capture:
             st.warning(tr("Сбор только для текущего запроса, в памяти. Используйте синтетическую Вики: данные не обезличиваются."))
-    question = st.text_area(tr("Вопрос по Вики") if current is None else tr("Уточнение"), key="oc_wiki_question")
+    question = text_field(tr("Вопрос по Вики") if current is None else tr("Уточнение"), "oc_wiki_question", height=150)
     prompt = instruction + "\n\n" + question if instruction else question
     delivery, workspace, delivery_ok = prepare_delivery()
     if delivery:
@@ -427,7 +428,7 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
     approved = st.checkbox(tr("Подтверждаю разрешённый профиль OpenCode и доступ к нужной Вики."),
                            key="oc_approved")
     show_pending_cleanup_warnings()
-    if st.button(tr("Создать файл OpenCode") if workspace is not None else tr("Спросить OpenCode"), key="oc_start", disabled=not (approved and question.strip() and delivery_ok)):
+    if st.button(tr("Создать файл OpenCode") if workspace is not None else tr("Спросить OpenCode"), key="oc_start", type="primary", disabled=not (approved and question.strip() and delivery_ok)):
         try:
             new_job = WikiJob(prompt, approved=approved, capture_events=capture, measure_wiki=measure, previous=job,
                               **({"artifact_workspace": workspace} if workspace is not None else {}))

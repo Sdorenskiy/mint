@@ -93,26 +93,12 @@ def render_consult_tab(cfg, gl, *, include_chat=False):
     # WikiJob still checks the current opt-in before accepting another request.
     agent_available = wiki_ui_enabled() or job is not None
     if include_chat or agent_available:
-        # Widget state may be discarded when another full-page tool is opened.
-        # Keep the user's choice separately in the browser session.
-        key = "consult_executor"
-        saved = "consult_executor_saved"
+        from .agent_form_ui import executor_choice
         labels = ({"chat": tr("Чат MINT (RAG)"), "mint": tr("Анализ и схемы")}
                   if include_chat else {"mint": tr("MINT (RAG)")})
         if agent_available:
             labels["opencode"] = tr("OpenCode (эксперимент)")
-        if active:
-            st.session_state[key] = "opencode"
-            st.session_state[saved] = "opencode"
-        elif st.session_state.get(key) not in labels:
-            choice = st.session_state.get(saved)
-            st.session_state[key] = choice if choice in labels else next(iter(labels))
-
-        def save_executor():
-            st.session_state[saved] = st.session_state[key]
-
-        executor = st.radio(tr("Консультант") if include_chat else tr("Исполнитель запроса"), list(labels), format_func=labels.get,
-                            key=key, horizontal=True, disabled=active, on_change=save_executor)
+        executor = executor_choice("consult_executor", labels, active=active)
         if executor == "chat":
             from .tab_chat import render_chat_tab
             render_chat_tab(cfg, gl)
