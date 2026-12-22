@@ -1,0 +1,78 @@
+"""Optional file output for the existing OpenCode conversation."""
+import streamlit as st
+
+from ..agent_artifact import ArtifactWorkspace
+from ..i18n import get_lang, tr
+from ..prompts import default_text, fill
+
+
+def discard_pending():
+    workspace = st.session_state.pop("oc_pending_artifact", None)
+    if workspace is not None and not workspace.close():
+        st.session_state.setdefault("oc_cleanup_warnings", []).append(str(workspace.root))
+
+
+def show_pending_cleanup_warnings():
+    for path in st.session_state.pop("oc_cleanup_warnings", []):
+        st.warning(tr("Не удалось удалить временную папку результата. Проверьте её локально:"))
+        st.text(path)
+
+
+def prepare_delivery():
+    """Reserve the actual output target before the exact-prompt preview."""
+    labels = {"text": tr("Ответ в чате"), "md": "Markdown (.md)", "docx": "Word (.docx)"}
+    kind = st.selectbox(tr("Формат результата"), list(labels), format_func=labels.get,
+                        key="oc_artifact_kind")
+    workspace = st.session_state.get("oc_pending_artifact")
+    if workspace is not None and workspace.kind != kind:
+        discard_pending()
+        workspace = None
+    if kind == "text":
+        return "", None, True
+    st.caption(tr("OpenCode запишет файл во временную папку задачи. Это не песочница: права профиля OpenCode не меняются. "
+                  "Открывайте только доверенные документы."))
+    if workspace is None:
+        try:
+            workspace = ArtifactWorkspace(kind)
+        except OSError:
+            st.error(tr("Не удалось создать временную папку результата."))
+            return "", None, False
+        st.session_state["oc_pending_artifact"] = workspace
+    delivery = fill(default_text("opencode_artifact_delivery", get_lang()),
+                    {"format": labels[kind], "path": str(workspace.path)}, name="opencode_artifact_delivery")
+    return delivery, workspace, True
+
+
+def show_artifact(artifact, *, prefix):
+    """Render from the immutable captured bytes; never reopen the output path."""
+    if artifact.cleanup_ok is False:
+        st.warning(tr("Не удалось удалить временную папку результата. Проверьте её локально:"))
+        st.text(artifact.cleanup_path)
+    if artifact.status != "ready":
+        messages = {
+            "missing": tr("OpenCode не создал ожидаемый файл."),
+            "empty": tr("Файл пуст или не содержит читаемого текста."),
+            "invalid_format": tr("Файл не соответствует выбранному формату или повреждён."),
+            "unsafe_path": tr("Путь результата небезопасен: файл не принят."),
+            "unsafe_format": tr("В файле обнаружены неподдерживаемые или потенциально опасные элементы."),
+            "changed": tr("Файл изменился при чтении. Результат не принят."),
+            "unreadable": tr("Не удалось прочитать файл результата."),
+            "cancelled": tr("Получение файла отменено."),
+            "not_completed": tr("Запрос не завершён: файл не принят."),
+        }
+        st.warning(messages.get(artifact.status, tr("Файл результата не получен.")))
+        return
+    st.subheader(tr("Документ OpenCode"))
+    st.caption(tr("Получено {size} байт, SHA-256: {digest}", size=len(artifact.data), digest=artifact.digest))
+    if artifact.kind == "md":
+        st.markdown(artifact.text.replace("![", "&#33;["), unsafe_allow_html=False)
+        mime = "text/markdown"
+    else:
+        st.caption(tr("Текстовый предпросмотр Word: без точного отображения страниц, таблиц, рисунков и оформления. "
+                      "Скачиваемый файл — оригинал OpenCode."))
+        st.text(artifact.text)
+        mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    st.caption(tr("Проверено чтение формата и извлечённого текста, а не смысловая полнота документа или отсутствие вредоносного кода."))
+    st.download_button(tr("Скачать документ OpenCode"), data=artifact.data,
+                       file_name="mint-result." + artifact.kind, mime=mime,
+                       key=prefix + "artifact_download")

@@ -173,9 +173,9 @@ class _TextEvents:
                              "".join(self.text[self.step_text_start:]))
         return "ACCEPTED"
 
-    def result(self, elapsed_ms):
+    def result(self, elapsed_ms, *, allow_empty_text=False):
         text = "".join(self.text)
-        if not self.finished or self.in_step or not text.strip() or self.usage is None:
+        if not self.finished or self.in_step or (not allow_empty_text and not text.strip()) or self.usage is None:
             raise CliError("INCOMPLETE_STEP")
         return AgentResult(text, self.usage, elapsed_ms, self.session)
 
@@ -342,7 +342,7 @@ class OpenCodeCliBackend:
         self.event_diagnostics = ()
         self.event_count = self.tool_count = self.unknown_count = 0
 
-    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None, on_tool=None, on_step=None, on_raw_tool=None, session_id=None):
+    def run(self, prompt, *, timeout=None, cancel=None, cwd=None, on_event=None, env=None, on_tool=None, on_step=None, on_raw_tool=None, session_id=None, allow_empty_text=False):
         self._reset_diagnostics()
         if not self.approved:
             raise CliError("EXECUTION_NOT_APPROVED")
@@ -397,7 +397,7 @@ class OpenCodeCliBackend:
                              cwd=cwd, deadline=deadline, cancel=cancel, on_line=feed, live=True,
                              env=env, input_data=input_data)
                 try:
-                    return events.result(round((monotonic() - start) * 1000))
+                    return events.result(round((monotonic() - start) * 1000), allow_empty_text=allow_empty_text is True)
                 except CliError as error:
                     raise CliError(error.code, remote_state_unknown=True) from None
             finally:
