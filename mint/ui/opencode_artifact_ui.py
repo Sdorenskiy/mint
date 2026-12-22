@@ -21,8 +21,8 @@ def show_pending_cleanup_warnings():
 def prepare_delivery():
     """Reserve the actual output target before the exact-prompt preview."""
     labels = {"text": tr("Ответ в чате"), "md": "Markdown (.md)", "docx": "Word (.docx)"}
-    kind = st.selectbox(tr("Формат результата"), list(labels), format_func=labels.get,
-                        key="oc_artifact_kind")
+    kind = st.radio(tr("Формат результата"), list(labels), format_func=labels.get,
+                    key="oc_artifact_kind", horizontal=True)
     workspace = st.session_state.get("oc_pending_artifact")
     if workspace is not None and workspace.kind != kind:
         discard_pending()

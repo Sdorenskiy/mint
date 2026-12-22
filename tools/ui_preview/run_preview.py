@@ -764,10 +764,7 @@ def run(out):
 
                 def agent_artifact(page):
                     page.locator(".st-key-consult_executor [role=radiogroup] label").nth(2).click()
-                    selector = page.locator(".st-key-oc_artifact_kind")
-                    selector.wait_for()
-                    selector.get_by_text(L("Ответ в чате"), exact=True).click()
-                    page.get_by_text("Word (.docx)", exact=True).last.click()
+                    page.locator(".st-key-oc_artifact_kind [role=radiogroup] label").nth(2).click()
                     start = page.locator(".st-key-oc_start button")
                     start.wait_for()
                     assert start.is_disabled()

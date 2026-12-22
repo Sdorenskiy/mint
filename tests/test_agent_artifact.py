@@ -301,7 +301,7 @@ class ArtifactTests(unittest.TestCase):
                 "from mint.i18n import set_lang\nset_lang('ru')\n"
                 "from mint.ui.opencode_wiki_ui import render_opencode_wiki\nrender_opencode_wiki()")
             at.run()
-            at.selectbox(key="oc_artifact_kind").select("md").run()
+            at.radio(key="oc_artifact_kind").set_value("md").run()
             workspace = at.session_state["oc_pending_artifact"]
             self.addCleanup(workspace.close)
             at.text_area(key="oc_wiki_prompt_ru").set_value("Full replacement").run()
@@ -322,7 +322,7 @@ class ArtifactTests(unittest.TestCase):
             self.assertTrue(any(b.key == "oc_artifact_download" for b in at.get("download_button")))
             self.assertTrue(any("END" in t.value for t in at.markdown))
             self.assertFalse(workspace.root.exists())
-            self.assertEqual(at.selectbox(key="oc_artifact_kind").value, "text")
+            self.assertEqual(at.radio(key="oc_artifact_kind").value, "text")
             agent.side_effect = None
             agent.return_value = AgentResult("Clarification", AgentUsage(1, 1, 0, 0, 0), 1, "ses_fixture")
             at.text_area(key="oc_wiki_question").set_value("Clarify").run()
