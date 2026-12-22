@@ -367,6 +367,7 @@ def _documents(cfg, names, saved):
             filename, template = saved[4:]
             st.text(filename)
             if st.button(tr("Заменить шаблон"), key="full_replace"):
+                state.pop("_mint_upload_full_template", None)
                 state["full_replace_template"] = True
                 st.rerun()
         else:

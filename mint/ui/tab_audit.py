@@ -1,5 +1,6 @@
 """Интерфейс: вкладка «Аудит документа»."""
 
+import hashlib
 import json
 import logging
 import os
@@ -469,7 +470,10 @@ def render_audit_tab(cfg, gl):
     just_ran = False
     if audit_file is not None:
         st.success(tr("Файл '{name}' готов к проверке.", name=audit_file.name))
-        if (st.session_state.get("compiled_markdown_filename") != audit_file.name
+        # A replacement can have exactly the same filename as the retained upload.
+        digest = hashlib.sha256(audit_file.getbuffer()).hexdigest()
+        if (st.session_state.get("compiled_markdown_sha256") != digest
+                or st.session_state.get("compiled_markdown_filename") != audit_file.name
                 or "compiled_markdown_data" not in st.session_state):
             with st.spinner(tr("🔍 Разбор документа...")):
                 try:
@@ -479,6 +483,7 @@ def render_audit_tab(cfg, gl):
                     st.error(str(e))
                     return
                 st.session_state["compiled_markdown_filename"] = audit_file.name
+                st.session_state["compiled_markdown_sha256"] = digest
 
         col_md, _ = st.columns([0.4, 0.6])
         with col_md:

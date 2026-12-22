@@ -306,6 +306,7 @@ try:
     check(run_ui(buttons={"cards_close_btn"}) == "ok", "закрыть черновик карточки")
 
     st.session_state["ui_lang"] = "ru"
+    st.session_state["mint_page"] = "audit"
     check(run_ui() == "ok" and "Интеллектуальная RAG-система: ответы по базе знаний" in log_text(), "обратно на русский")
     check(st.session_state["tab2_user_focus"] == app.DEFAULT_AUDIT_FOCUS, "критерии аудита по умолчанию сменили язык")
 except Exception:

@@ -972,7 +972,7 @@ try:
           and rows_[1]["text"][:40] not in xml_, "в документе — ✅ и свои замечания, неверных нет")
     check(json.loads((audit_dir / "review.json").read_text(encoding="utf-8"))["added"] == rv_["added"],
           "своё замечание не задваивается после перерисовки")
-    for k_ in [k_ for k_ in st.session_state if str(k_).startswith(("tab2_", "rv"))]:
+    for k_ in [k_ for k_ in st.session_state if str(k_).startswith(("tab2_", "rv", "_mint_upload_"))]:
         del st.session_state[k_]        # как новый сеанс: заключения на экране нет
     check(run_ui() == "ok" and ("markdown", "## 📄 Итоговое экспертное заключение") not in st.LOG
           and any(x[0] == "selectbox_options" and "ТЗ.docx · test-llm" in str(x[1]) and "разобрано 2 из" in str(x[1])
@@ -1346,9 +1346,9 @@ except Exception:
 
 print("19в. [сквозной] Черновик карточки системы по базе")
 try:
-    check(any(x == ("button", "🗂️ Собрать черновик карточки системы по базе") for x in st.LOG),
-          "вход — в блоке «Для аудита» боковой панели")
     st.session_state["mint_page"] = "kb"
+    check(run_ui() == "ok" and any(x == ("button", "🗂️ Собрать черновик карточки системы по базе")
+                                   for x in st.LOG), "вход — в разделе базы знаний")
     check(run_ui(buttons={"cards_open_btn"}) == "ok" and st.session_state.get("cards_open")
           and ("subheader", "🗂️ Черновик карточки системы") in st.LOG
           and ("button_disabled", "🗂️ Собрать черновик") in st.LOG

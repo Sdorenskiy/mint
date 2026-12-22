@@ -370,6 +370,7 @@ def render_knowledge_base(cfg):
             else:
                 st.success(f"✅ **{_name}** — {_msg}")
         if st.button(tr("➕ Загрузить новые документы в базу"), key="kb_reset_btn", **btn_w):
+            st.session_state.pop("_mint_upload_kb_uploader", None)
             st.session_state.pop("_kb_batch_done", None)
             st.session_state.pop("_kb_batch_results", None)
             st.rerun()

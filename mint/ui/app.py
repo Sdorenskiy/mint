@@ -47,6 +47,37 @@ def _background_status(job):
     poll()
 
 
+def _retain_inputs(page):
+    """Detach inputs of inactive workspaces from Streamlit's widget cleanup.
+
+    Leave the active workspace alone: its own wizard must be able to discard
+    controls between steps. Do not retain button triggers or approval widgets.
+    """
+    state = st.session_state
+    groups = {
+        "settings": ("cfg_llm_model", "cfg_temperature", "cfg_top_k"),
+        "audit": ("tab2_special_focus", "tab2_user_focus", "tab2_wiki_rag",
+                  "tab2_deep", "tab2_whole", "tab2_reference"),
+        "review": ("tab3_remarks_area", "tab3_wiki_rag_toggle"),
+        "draft": ("draft_engine", "draft_mode", "draft_registry_only", "draft_sources",
+                  "full_sources", "atomic_sources", "wizard_sources", "wizard_reference_sources"),
+        "consult": ("oc_wiki_question",),
+    }
+    for owner, keys in groups.items():
+        if page != owner:
+            for key in keys:
+                if key in state:
+                    state[key] = state[key]
+    if page != "draft":
+        # Document-specific role, section, prompt and context keys include hashes.
+        for key in list(state):
+            if key.startswith(("full_", "wizard_role_", "draft_pilot_role_", "target_review_note_")):
+                value = state[key]
+                if isinstance(value, str) or (isinstance(value, list) and
+                                              all(isinstance(v, (str, int)) for v in value)):
+                    state[key] = value
+
+
 def _navigation():
     pages = {
         "consult": tr("🧠 Консультант"),
@@ -88,16 +119,6 @@ def main():
     server = _server_info_cached(base_cfg.llm_base, base_cfg.embed_url, base_cfg.rerank_url,
                                  base_cfg.embed_model, base_cfg.rerank_model, _conn_sig(base_cfg), lang, base_cfg)
 
-    # Keep editable controls when Streamlit removes the inactive page's widgets.
-    # Never copy button triggers, uploader state or request/consent controls.
-    for key in ("cfg_llm_model", "cfg_temperature", "cfg_top_k", "tab2_special_focus",
-                "tab2_user_focus", "tab2_wiki_rag", "tab2_deep", "tab2_whole",
-                "tab2_reference", "draft_engine", "draft_mode", "full_sources",
-                "atomic_sources", "wizard_sources", "oc_wiki_question",
-                "tab3_remarks_area", "tab3_wiki_rag_toggle"):
-        if key in st.session_state:
-            st.session_state[key] = st.session_state[key]
-
     with st.sidebar:
         render_header()
         page = _navigation()
@@ -127,6 +148,7 @@ def main():
                              "странице «📝 Промпты»."))
 
     overlay = any(st.session_state.get(key) for key in (OPEN, PROMPTS_OPEN, CARDS_OPEN))
+    _retain_inputs(None if overlay else page)
     settings = page == "settings" and not overlay
     cfg = render_settings(base_cfg, config_notes, server, manual, manual_limits, interactive=settings)
     if settings:

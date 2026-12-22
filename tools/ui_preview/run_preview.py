@@ -708,7 +708,7 @@ def run(out):
                 page.on("request", lambda r: external.append(r.url) if not r.url.startswith(
                     (f"http://localhost:{PORT}", "data:", "blob:")) else None)
                 time.sleep(2.0)
-                page.locator(".st-key-consult_executor label").nth(1).click()
+                page.locator(".st-key-consult_executor [role=radiogroup] label").nth(1).click()
                 time.sleep(1.2)
                 page.screenshot(path=str(out / "consult_empty.png"))
                 box = page.get_by_placeholder(L("Опишите проблему или задачу — например, «нарисуй схему…»"))
@@ -728,6 +728,9 @@ def run(out):
                 tall(page, out / "consult_answer.png", 2400)
 
             shots.scenario("home", home)
+            if README_MODE and not SIDEBAR_MODE:
+                shots.scenario("dark", lambda page: page.screenshot(path=str(out / "home_dark.png")),
+                               color_scheme="dark")
             if SIDEBAR_MODE:                       # список документов на боковой панели, «Новый чат», консультант
                 shots.scenario("sidebar", sidebar, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
                 shots.scenario("consult", consult, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
@@ -775,6 +778,7 @@ def run(out):
 
 def quality(page, out, shots):
     """Проверка качества: настройки, таблица вопросов с фрагментом, результаты."""
+    page.locator(".st-key-nav_settings button").click()
     page.get_by_role("button", name="Открыть проверку качества").click()
     page.get_by_role("button", name="Составить вопросы").wait_for(timeout=30000)
     time.sleep(1.2)
@@ -798,6 +802,7 @@ def quality(page, out, shots):
 
 def prompts(page, out, shots):
     """Промпты: страница, правка без формата ссылки (ошибка), «Проверить правку» → проверка ответов чата."""
+    page.locator(".st-key-nav_settings button").click()
     page.get_by_role("button", name="Открыть промпты").click()
     page.get_by_role("button", name="Попробовать в сеансе").wait_for(timeout=30000)
     time.sleep(1.2)
@@ -825,6 +830,7 @@ def prompts(page, out, shots):
 
 def expert(page, out, shots):
     """Знания эксперта: правила и карточки в боковой панели, чек-лист по типу документа, блоки в заключении."""
+    page.locator(".st-key-nav_kb button").click()
     page.get_by_text("Для аудита: правила экспертов и карточки систем").click()
     time.sleep(1.2)
     page.get_by_text("Для аудита: правила экспертов и карточки систем").scroll_into_view_if_needed()

@@ -151,6 +151,28 @@ try:
         assert at.text_area(key="tab2_special_focus").value == "Проверить доступ"
         assert at.session_state["messages"][-1]["role"] == "assistant"
         res["focus_general"] = at.text_area(key="tab2_user_focus").value
+        for revision in ("first", "second"):
+            at.get("file_uploader")[0].upload("fixture.md", ("# Document\n" + revision).encode()).run()
+            assert revision in at.session_state["compiled_markdown_data"], errors(at)
+            at.button(key="nav_review").click().run()
+            at.button(key="nav_audit").click().run()
+            assert has_button(at, "tab2_run_btn") and has_button(at, "forget_tab2_audit_uploader")
+        at.button(key="forget_tab2_audit_uploader").click().run()
+        assert not has_button(at, "tab2_run_btn")
+        from types import SimpleNamespace
+        class BackgroundJob:
+            cancelled = False
+            def snapshot(self):
+                return SimpleNamespace(status="VERIFYING")
+            def cancel(self):
+                self.cancelled = True
+        job = BackgroundJob()
+        at.session_state["oc_wiki_job"] = job
+        at.button(key="nav_review").click().run()
+        at.button(key="nav_cancel_job").click().run()
+        assert job.cancelled and at.session_state["oc_wiki_job"] is job
+        del at.session_state["oc_wiki_job"]
+        at.run()
         # документы в базе: число документов и векторов, список; удаление: выбрать → «Удалить выбранные» →
         # подтвердить (настоящие виджеты и колбэки)
         from mint.kb import list_kb_documents, process_and_add_to_kb
@@ -371,6 +393,9 @@ try:
             res["wizard_result"] = at.session_state["draft_wizard_step"] == 4 and derive_.call_count == 1
             res["wizard_exact_scope"] = derive_.call_args.kwargs["selection"] == ["R1"]
             at.button(key="wizard_stage_3").click().run()
+            at.button(key="nav_graph").click().run()
+            assert not has_button(at, "target_decompose") and not errors(at)
+            at.button(key="nav_draft").click().run()
             res["wizard_review_retained"] = at.text_area(key="target_review_note_wizard-run_G1").value == "fixture note"
             at.button(key="target_decompose").click().run()
             at.button(key="wizard_stage_2").click().run()
