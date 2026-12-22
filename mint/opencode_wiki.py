@@ -45,6 +45,8 @@ class WikiSnapshot:
     job_elapsed_ms: int | None = None
     wiki_mcp_interval: dict | None = None
     artifact: ArtifactResult | None = None
+    input_cleanup_ok: bool | None = None
+    input_cleanup_path: str = ""
 
     def split_answer(self):
         """Separate a terminal text-only step; never discard ambiguous text."""
@@ -104,6 +106,8 @@ def export_diagnostics(snapshot):
         "verification": verification_report(snapshot.verification),
         "wiki_mcp_interval": snapshot.wiki_mcp_interval or {"status": "disabled"},
     }
+    if snapshot.input_cleanup_ok is not None:
+        report["input_cleanup_ok"] = snapshot.input_cleanup_ok
     if snapshot.artifact is not None:
         artifact = snapshot.artifact
         report["artifact"] = {
@@ -168,8 +172,11 @@ class WikiJob:
         self._measure_wiki = measure_wiki is True
         self._wiki_mcp_interval = None
         self._artifact_workspace = artifact_workspace
+        self._input_cleanup_ok = None
+        self._input_cleanup_path = ""
+        self._expects_file = artifact_workspace is not None and artifact_workspace.kind is not None
         self._artifact = (ArtifactResult(artifact_workspace.kind, "pending")
-                          if artifact_workspace is not None else None)
+                          if self._expects_file else None)
         self._continued = False
         self._session_id = None
         if previous is not None:
@@ -250,6 +257,14 @@ class WikiJob:
         workspace = self._artifact_workspace
         if workspace is None:
             return None
+        if not self._expects_file:
+            try:
+                cleaned = workspace.close()
+            except Exception:
+                cleaned = False
+            self._input_cleanup_ok = cleaned
+            self._input_cleanup_path = "" if cleaned else str(workspace.root)
+            return None
         try:
             outcome = (workspace.collect(self._cancel) if completed else
                        ArtifactResult(workspace.kind, "not_completed"))
@@ -286,7 +301,7 @@ class WikiJob:
                 result = OpenCodeCliBackend(approved=True).run(
                     prompt, cwd=cwd, cancel=self._cancel, on_event=self._event, env=env, on_tool=self._observe, on_step=self._step,
                     on_raw_tool=self._capture if self._capture_events else None, session_id=self._session_id,
-                    **({"allow_empty_text": True} if self._artifact_workspace is not None else {}))
+                    **({"allow_empty_text": True} if self._expects_file else {}))
             finally:
                 # Close before the local citation verifier performs its own reads.
                 if interval is not None:
@@ -344,4 +359,5 @@ class WikiJob:
                                 self._config_unavailable, tuple(self._observations),
                                 tuple(self._steps), self._verification,
                                 round((self._finished - self._started) * 1000)
-                                if self._finished is not None else None, self._wiki_mcp_interval, self._artifact)
+                                if self._finished is not None else None, self._wiki_mcp_interval, self._artifact,
+                                self._input_cleanup_ok, self._input_cleanup_path)

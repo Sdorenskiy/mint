@@ -21,9 +21,12 @@ from .draft_wizard_ui import render_draft_wizard
 from .draft_atomic_ui import render_atomic_sample
 from .draft_full_context_ui import render_full_context
 from .draft_progress_ui import render_progress
+from .opencode_document_ui import render_agent_documents
 
 
 def render_template_draft_tab(cfg, glossary, *, server_window=None):
+    if render_agent_documents():
+        return
     progress, controls = st.columns([4, 1])
     menu = controls.popover(tr("Настройки"), use_container_width=True)
     with menu.expander(tr("Генератор документа")):

@@ -77,12 +77,19 @@ class ArtifactWorkspace:
     On Windows, reparse points and identity changes are rejected before/after
     opening. Neither OS can defend against arbitrary code as the same user.
     """
-    def __init__(self, kind):
-        if kind not in FORMATS:
+    def __init__(self, kind, *, inputs=()):
+        if kind is not None and kind not in FORMATS:
             raise ArtifactError("invalid_format")
         self.kind = kind
+        self.inputs = tuple(inputs)
+        names = set()
+        for name, data in self.inputs:
+            if (not re.fullmatch(r"input-[0-9]+\.(?:docx|pdf|md|txt)", name)
+                    or name in names or not isinstance(data, bytes) or not data):
+                raise ArtifactError("unsafe_path")
+            names.add(name)
         self.root = Path(tempfile.mkdtemp(prefix="mint-artifact-"))
-        self.path = self.root / ("result." + kind)
+        self.path = self.root / ("result." + kind) if kind is not None else None
         self._root_id = _identity(self.root.lstat())
         self._claimed = False
         self._closed = False
@@ -100,6 +107,28 @@ class ArtifactWorkspace:
         self._check_root()
         if any(self.root.iterdir()):
             raise ArtifactError("unsafe_path")
+        # Copies are created only on explicit submission, never on preview.
+        # The agent can modify its copies; original bytes remain in MINT memory.
+        dir_fd = None
+        try:
+            if self.inputs and os.name == "posix":
+                dir_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                if _identity(os.fstat(dir_fd)) != self._root_id:
+                    raise ArtifactError("unsafe_path")
+            for name, data in self.inputs:
+                self._check_root()
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+                fd = (os.open(name, flags | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+                      if dir_fd is not None else os.open(self.root / name, flags, 0o600))
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(data)
+            self._check_root()
+        except (OSError, ArtifactError):
+            self.close()
+            raise
+        finally:
+            if dir_fd is not None:
+                os.close(dir_fd)
         self._claimed = True
 
     def _read(self, cancel):
@@ -151,7 +180,7 @@ class ArtifactWorkspace:
     def collect(self, cancel=None):
         """Return an immutable copy, not a reference to a mutable on-disk file."""
         try:
-            if not self._claimed or self._closed:
+            if not self._claimed or self._closed or self.kind is None:
                 raise ArtifactError("unsafe_path")
             _cancelled(cancel)
             data = self._read(cancel)
@@ -180,6 +209,7 @@ class ArtifactWorkspace:
         except (OSError, ArtifactError):
             return False
         self._closed = True
+        self.inputs = ()
         return True
 
     def __del__(self):

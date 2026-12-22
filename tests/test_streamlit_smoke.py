@@ -525,7 +525,7 @@ rows = [json.loads(x) for x in fb.read_text(encoding="utf-8").splitlines()] if f
 check([x.get("rating") for x in rows] == ["up", "comment"], f"оценка и комментарий записаны: {[x.get('rating') for x in rows]}")
 check(res.get("messages_after_clear") == 0, "«Новый чат» очищает историю")
 check(any("An intelligent RAG system" in t for t in res.get("titles_en", [])) and "Document review" in res.get("tabs_en", [])
-      and "Consultant" in res.get("tabs_en", []) and "Document drafting" in res.get("tabs_en", [])
+      and "Consultant" in res.get("tabs_en", []) and "Documents" in res.get("tabs_en", [])
       and "System graph" in res.get("tabs_en", []),
       "переключатель языка: интерфейс на английском", f"{str(res.get('titles_en'))[-200:]}, {res.get('tabs_en')}")
 check(str(res.get("answer_en", "")).startswith("Answer from the context"), f"чат на английском: {res.get('answer_en')!r}")

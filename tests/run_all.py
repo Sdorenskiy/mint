@@ -16,6 +16,7 @@ SUITES = [
     ("OpenCode: optional CLI synthetic pilot", ["test_opencode_cli.py"]),
     ("OpenCode: experimental Wiki UI", ["test_opencode_wiki.py"]),
     ("Agent artifact: full local file, validation and UI", ["test_agent_artifact.py"]),
+    ("Agent documents: inputs, profiles, revisions and UI", ["test_agent_documents.py"]),
     ("MINT: сервер MCP для Вики", ["test_wiki_mcp.py"]),
     ("MINT: прямой эксперимент A2/A3", ["test_draft_direct_experiment.py"]),
     ("MINT: шаги подготовки документа", ["test_document_steps.py"]),

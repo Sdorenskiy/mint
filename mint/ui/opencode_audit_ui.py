@@ -9,6 +9,7 @@ from ..opencode_wiki import WikiJob, export_diagnostics, wiki_config_candidates,
 from ..parsing import DocumentUnreadable, SUPPORTED_FORMATS, document_to_markdown
 from ..prompts import default_audit_focus, default_text, get_profile
 from .common import session_upload
+from .prompt_library_ui import render_prompt_library
 from .opencode_wiki_ui import _show, _show_answer, _show_candidates, render_progress
 
 
@@ -69,6 +70,9 @@ def _prepare():
     scope = get_lang() + "_" + get_profile()
     criteria_key = "oca_criteria_" + scope
     state.setdefault(criteria_key, default_audit_focus())
+    key = "oca_instruction_" + get_lang()
+    state.setdefault(key, _instruction())
+    render_prompt_library("oca_library_" + scope, key, criteria_key)
     criteria = st.text_area(tr("Критерии аудита"), key=criteria_key, height=150)
     focus = st.text_area(tr("Особое внимание"), key="oca_focus")
     with st.expander(tr("Настройки OpenCode")):

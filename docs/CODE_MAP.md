@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `43bb14020374646e60f1338cf2aa798b300a1039`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `a2760217ee605408d0102d34d33a8322959926a8`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -52,6 +52,8 @@ static/                # статические ресурсы
 UI: app — маршрутизация; tab_* — пользовательские сценарии; draft_*_ui — интерфейс одноимённого ядра; draft_wizard_state — переходы и сброс; draft_review_view — области согласования; document_edit_chat — правки старого Word; graph_*_ui, project_graph_ui, mcp_operator_ui — граф и MCP; common, theme — общие элементы и оформление; sidebar — база и настройки; audit_review — разбор аудита; cards_page — карточки; feedback — обратная связь; prompts_page — промпты; quality — диагностика.
 
 ## OpenCode (эксперимент)
+
+PR139: ui/tab_template_draft.py → ui/opencode_document_ui.py → agent_documents.py, WikiJob, agent_artifact.py. Отдельный исполнитель в «Документах», нативные генераторы сохранены. Два поля передаются дословно, затем видимые технические контракты. Обязательное задание, необязательные оригинальные файлы шаблона/оснований; путь фиксированной копии и роль в JSON-приложении; копии записываются только при отправке и удаляются по возможности. Повторно передаётся именно принятая редакция Word и исходные приложения; в чат-запросе нет обязательного файла результата. Предложения принимаются/отклоняются, откат восстанавливает принятые байты; история только в памяти. Общая локальная библиотека двухчастных промптов для OpenCode в Консультанте, Аудите (инструкция и критерии) и Документах: prompt_library.py → ui/prompt_library_ui.py; явно сохраняемые JSON в домашней папке, импорт в поля без отправки, экспорт/удаление. Не меняет prompts.yaml или конфигурацию. Тесты test_agent_documents.py, test_agent_artifact.py, test_opencode_wiki.py и Chromium. Смысл, оформление и права корпоративного агента требуют испытаний.
 
 PR135: `offline-pilot.yml` формирует опциональный архив штатного MINT с Wheels ядра и проверенным MCP SDK для Linux x86_64 CPython 3.11; проверяет установку без сети на Debian 12, реальный локальный stdio MCP и Wiki smoke. `tools/offline_bundle.py` проверяет хеши и точный список пакетов; `install.sh` проверяет явно выбранный комплект и устанавливает совместно фиксированные пакеты, `update.sh` проверяет комплект до замены кода, `check_install.py --local-only` отделяет установку от запросов к шлюзу и запуска страницы. Проверки: test_offline_bundle.py, test_check_install.py, test_update.py, test_real_install.py. Не меняет основной lock, настройки OpenCode или Wiki; Astra проверяется отдельно. Повторный аудит: корневая метка MINT-OFFLINE-PILOT сохраняет обязательность проверки при потере метаданных; исправная .venv определяет Python для обновления и установки; CI дополнительно проверяет реальную установку 21.4.54 и обновление ZIP без сети с сохранением настроек, окружения и данных.
 
@@ -124,6 +126,7 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/agent_artifact.py
 - mint/agent_backend.py
 - mint/agent_diagnostics.py
+- mint/agent_documents.py
 - mint/audit.py
 - mint/audit_store.py
 - mint/basis.py
@@ -199,6 +202,7 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/pdfparse.py
 - mint/project_graph.py
 - mint/project_graph_store.py
+- mint/prompt_library.py
 - mint/prompts/__init__.py
 - mint/requirement_scope.py
 - mint/review.py
@@ -243,8 +247,10 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/ui/mcp_operator_ui.py
 - mint/ui/opencode_artifact_ui.py
 - mint/ui/opencode_audit_ui.py
+- mint/ui/opencode_document_ui.py
 - mint/ui/opencode_wiki_ui.py
 - mint/ui/project_graph_ui.py
+- mint/ui/prompt_library_ui.py
 - mint/ui/prompts_page.py
 - mint/ui/quality.py
 - mint/ui/sidebar.py
