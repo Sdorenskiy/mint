@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `a80cb5681629a2c461940d84fb5dfe6a5505793b`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `fd6f9451b2a19312dbb8ac3b4a4f2dda6664e624`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -39,6 +39,7 @@ static/                # статические ресурсы
 | Индекс | ui/sidebar.py → parsing.py, kb.py → search.py, bm25.py | test_embedding_compatibility.py, test_app.py |
 | Промпты и переводы | prompts/, i18n/, ui/prompts_page.py | test_prompts.py, test_i18n.py |
 | Граф/MCP | graph_*.py, project_graph*.py, mcp_*.py, wiki_mcp.py; соответствующие UI | искать tests/test_*graph*, tests/test_*mcp*; CI mcp-smoke.yml |
+| Офлайн-пилот | START-HERE.md, docs/ru/PILOT.md, tools/offline_bundle.py, install.sh, run_mint.sh, update.sh | test_offline_bundle.py, offline-pilot.yml |
 | UI и установка | ui/app.py, install.sh, install.bat | test_streamlit_smoke.py, test_real_install.py |
 
 ## Назначение модулей ядра

@@ -1,5 +1,7 @@
 # Installing MINT
 
+For colleagues: [offline pilot quick start](PILOT.md).
+
 **English** · [Русский](ru/INSTALL.md)
 
 MINT runs on your own computer: the page opens in your browser at `http://localhost:8501` and is visible only

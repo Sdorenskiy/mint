@@ -33,6 +33,22 @@ jobs:
           mkdir -p bundle/mint-main
           git archive HEAD | tar -x -C bundle/mint-main
           printf '%s\n' 'MINT Linux x86_64 CPython 3.11 offline pilot' > bundle/mint-main/MINT-OFFLINE-PILOT
+          # Artifact provenance is visible without opening GitHub or executing MINT.
+          python3 - <<'PYBUILD'
+          import runpy
+          from pathlib import Path
+          import os
+          root = Path("bundle/mint-main")
+          version = runpy.run_path(str(root / "mint/version.py"))["MINT_VERSION"]
+          (root / "PILOT-BUILD.txt").write_text(
+              f"MINT_VERSION={version}\nSOURCE_COMMIT={os.environ['GITHUB_SHA']}\n"
+              "TARGET=linux-x86_64-cpython311\n", encoding="utf-8")
+          for name in (".env", ".venv", "config.yaml", "opencode.json", "knowledge_base", "mint_logs", ".git"):
+              if (root / name).exists() or (root / name).is_symlink():
+                  raise SystemExit(f"Unexpected user data in bundle: {name}")
+          for name in ("START-HERE.md", "docs/ru/PILOT.md", "docs/PILOT.md"):
+              assert (root / name).is_file(), name
+          PYBUILD
           mkdir bundle/mint-main/wheels
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/bundle/mint-main:/mint" -w /mint mint-offline-builder             sh -ec 'python3 -m pip wheel --no-cache-dir -r requirements.lock mcp==2.0.0 pip -w wheels
                     python3 tools/offline_bundle.py create wheels'
@@ -50,9 +66,26 @@ jobs:
               ! python3 -m ensurepip --version
               bash install.sh wheels
               .venv/bin/python -m pip check
+              .venv/bin/python check_install.py --local-only
+              grep -Fq "TARGET=linux-x86_64-cpython311" PILOT-BUILD.txt
               .venv/bin/python tests/test_real_install.py
               .venv/bin/python tests/test_mcp_sdk_live.py
               .venv/bin/python tests/test_wiki_mcp_live.py
+              bash run_mint.sh --server.address 127.0.0.1 --server.headless true > /tmp/mint-launch.log 2>&1 &
+              pid=$!
+              trap "kill $pid 2>/dev/null || true; cat /tmp/mint-launch.log" EXIT
+              .venv/bin/python - <<"PYHEALTH"
+          import time, urllib.request
+          for i in range(60):
+              try:
+                  with urllib.request.urlopen("http://127.0.0.1:8501/_stcore/health", timeout=1) as response:
+                      if response.status == 200: break
+              except OSError:
+                  time.sleep(1)
+          else:
+              raise SystemExit("MINT launcher did not become healthy")
+          PYHEALTH
+              kill -0 "$pid"
             '
       - name: Real offline update from MINT 21.4.54 with existing Python environment
         run: |
@@ -72,6 +105,10 @@ jobs:
               cp .env /tmp/env.before
               echo "{}" > config.yaml
               cp config.yaml /tmp/config.before
+              echo "{}" > opencode.json
+              cp opencode.json /tmp/opencode.before
+              mkdir -p "$HOME/.mint/prompt-library"
+              echo fixture > "$HOME/.mint/prompt-library/marker"
               # Install the actual previous core using the same local wheels.
               bash install.sh /bundle/wheels
               .venv/bin/python -m pip check
@@ -83,6 +120,9 @@ jobs:
               cmp mint/version.py /bundle/mint/version.py
               cmp .env /tmp/env.before
               cmp config.yaml /tmp/config.before
+              cmp opencode.json /tmp/opencode.before
+              grep -qx fixture "$HOME/.mint/prompt-library/marker"
+              cmp PILOT-BUILD.txt /bundle/PILOT-BUILD.txt
               grep -qx fixture knowledge_base/marker
               grep -qx fixture mint_logs/marker
               grep -qx keep-venv .venv/update-marker
