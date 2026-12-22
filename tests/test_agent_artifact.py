@@ -214,6 +214,58 @@ class ArtifactTests(unittest.TestCase):
             self.assertTrue(job.can_continue())
             agent.assert_called_once()
 
+    def test_real_stdin_to_artifact_with_no_chat_text(self):
+        from test_opencode_cli import sample
+        ws = self.workspace()
+        data = ("# Synthetic file\n" + "complete " * 20000 + "FINAL").encode()
+        start, _, finish = sample()
+        events = start + b"\n" + finish + b"\n"
+        prompt = json.dumps({"output": str(ws.path), "instruction": "SYNTHETIC_INPUT"})
+        child = (
+            "import json,sys; from pathlib import Path; "
+            "request=json.loads(sys.stdin.buffer.read()); "
+            "assert request['instruction']=='SYNTHETIC_INPUT'; "
+            "Path(request['output']).write_bytes(b'# Synthetic file\\n'+b'complete '*20000+b'FINAL'); "
+            "sys.stdout.buffer.write(" + repr(events) + ")")
+        real_process = cli._run_process
+        def process(argv, **kwargs):
+            self.assertNotIn(str(ws.path), " ".join(argv))
+            self.assertNotIn("SYNTHETIC_INPUT", " ".join(argv))
+            self.assertNotIn("--auto", argv)
+            self.assertEqual(kwargs["input_data"], prompt.encode())
+            return real_process([sys.executable, "-B", "-c", child], **kwargs)
+        with tempfile.TemporaryDirectory() as cwd, patch.dict(os.environ, {
+                "MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd}), \
+                patch.object(cli.shutil, "which", return_value="opencode.exe"), \
+                patch.object(cli, "_run_process", side_effect=process) as run:
+            job = wiki.WikiJob(prompt, approved=True, artifact_workspace=ws)
+            job._thread.join(10)
+            snap = job.snapshot()
+            self.assertEqual(snap.status, "DONE")
+            self.assertEqual(snap.text, "")
+            self.assertEqual(snap.artifact.data, data)
+            self.assertFalse(ws.root.exists())
+            self.assertEqual(snap.result.session_id, "ses_fixture")
+            run.assert_called_once()
+
+    def test_reject_file_replaced_during_read(self):
+        ws = self.workspace()
+        ws.claim()
+        ws.path.write_text("before")
+        original = Path.lstat
+        checks = 0
+        def change(path, *args, **kwargs):
+            nonlocal checks
+            if path == ws.path:
+                checks += 1
+                if checks == 2:
+                    path.write_text("new content after read")
+            return original(path, *args, **kwargs)
+        with patch.object(Path, "lstat", change):
+            result = ws.collect()
+        self.assertEqual(result.status, "changed")
+        self.assertFalse(result.data)
+
     def test_missing_or_failed_job_never_accepts_file_and_never_retries(self):
         for mode in ("missing", "error", "cancel"):
             ws = self.workspace()

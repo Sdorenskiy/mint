@@ -270,7 +270,7 @@ def _docx_text(data, cancel):
         with zipfile.ZipFile(BytesIO(data)) as archive:
             entries = archive.infolist()
             names = set()
-            exact_names = set(archive.namelist())
+            exact_names = {entry.filename for entry in entries if not entry.is_dir()}
             for info in entries:
                 _cancelled(cancel)
                 name = info.filename
@@ -297,20 +297,35 @@ def _docx_text(data, cancel):
                     if name == "[Content_Types].xml":
                         if root.tag != _CT + "Types":
                             raise ArtifactError("invalid_format")
+                        overrides = set()
                         for element in root:
+                            part_name = element.get("PartName")
+                            if part_name:
+                                if part_name.casefold() in overrides:
+                                    raise ArtifactError("invalid_format")
+                                overrides.add(part_name.casefold())
                             content_type = element.get("ContentType", "")
                             if _active(content_type):
                                 raise ArtifactError("unsafe_format")
                             if element.get("PartName") == "/word/document.xml" and content_type == _MAIN:
                                 main_type = True
-                    elif name.endswith(".rels"):
+                    elif name.lower().endswith(".rels"):
                         if root.tag != _REL + "Relationships":
                             raise ArtifactError("invalid_format")
+                        relation_ids = set()
                         for element in root:
+                            if not isinstance(element.tag, str):
+                                continue
+                            if element.tag != _REL + "Relationship":
+                                raise ArtifactError("invalid_format")
+                            rid = element.get("Id")
+                            if not rid or rid in relation_ids:
+                                raise ArtifactError("invalid_format")
+                            relation_ids.add(rid)
                             relation = element.get("Type", "")
                             target = element.get("Target", "")
                             mode = element.get("TargetMode", "Internal")
-                            if _active(relation) or _active(target):
+                            if _active(relation) or (mode == "Internal" and _active(target)):
                                 raise ArtifactError("unsafe_format")
                             if mode != "Internal":
                                 # Ordinary click-to-open web/mail references are
@@ -326,7 +341,7 @@ def _docx_text(data, cancel):
                     elif name == "word/document.xml":
                         if root.tag != _W + "document" or root.find(_W + "body") is None:
                             raise ArtifactError("invalid_format")
-                    if name.startswith("word/"):
+                    if name.casefold().startswith("word/") or (isinstance(root.tag, str) and root.tag.startswith(_W)):
                         if any(node.tag in (_W + "object", _W + "altChunk", _W + "control")
                                for node in root.iter()):
                             raise ArtifactError("unsafe_format")
