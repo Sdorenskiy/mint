@@ -65,10 +65,11 @@ def _retain_inputs(page):
         "review": ("tab3_remarks_area", "tab3_wiki_rag_toggle"),
         "draft": ("draft_engine", "draft_mode", "draft_registry_only", "draft_sources",
                   "full_sources", "atomic_sources", "wizard_sources", "wizard_reference_sources"),
-        "consult": ("oc_wiki_question",),
+        "consult": ("oc_wiki_question", "oc_artifact_kind"),
     }
     for owner, keys in groups.items():
-        if page != owner or (owner == "audit" and state.get("audit_executor") == "opencode"):
+        if (page != owner or (owner == "audit" and state.get("audit_executor") == "opencode")
+                or (owner == "consult" and state.get("consult_executor") != "opencode")):
             for key in keys:
                 if key in state:
                     state[key] = state[key]

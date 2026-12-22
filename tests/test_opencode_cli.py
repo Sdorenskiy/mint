@@ -27,6 +27,17 @@ def sample():
 
 
 class EventTest(unittest.TestCase):
+    def test_artifact_mode_accepts_empty_text_only_after_completed_step(self):
+        start, _, finish = sample()
+        parser = cli._TextEvents()
+        parser.feed(start)
+        with self.assertRaisesRegex(cli.CliError, "INCOMPLETE_STEP"):
+            parser.result(5, allow_empty_text=True)
+        parser.feed(finish)
+        with self.assertRaisesRegex(cli.CliError, "INCOMPLETE_STEP"):
+            parser.result(5)
+        self.assertEqual(parser.result(5, allow_empty_text=True).text, "")
+
     def test_observed_fixture(self):
         parser = cli._TextEvents()
         for line in sample():

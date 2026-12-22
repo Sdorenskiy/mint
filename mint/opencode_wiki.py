@@ -1,11 +1,12 @@
 """Session-local experimental Wiki question through the approved corporate CLI."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 import os
 import json
 from time import monotonic
 from threading import Event, Lock, Thread
 
+from .agent_artifact import ArtifactResult
 from .opencode_cli import CliError, OpenCodeCliBackend, valid_session_id
 from .opencode_trace import configured_wikis, observe_tools, with_revisions
 from .source_verification import Verification, verify_answer
@@ -43,6 +44,7 @@ class WikiSnapshot:
     verification: Verification = Verification()
     job_elapsed_ms: int | None = None
     wiki_mcp_interval: dict | None = None
+    artifact: ArtifactResult | None = None
 
     def split_answer(self):
         """Separate a terminal text-only step; never discard ambiguous text."""
@@ -102,6 +104,17 @@ def export_diagnostics(snapshot):
         "verification": verification_report(snapshot.verification),
         "wiki_mcp_interval": snapshot.wiki_mcp_interval or {"status": "disabled"},
     }
+    if snapshot.artifact is not None:
+        artifact = snapshot.artifact
+        report["artifact"] = {
+            "kind": artifact.kind if artifact.kind in ("md", "docx") else "unknown",
+            "status": artifact.status if artifact.status in (
+                "ready", "missing", "empty", "invalid_format", "unsafe_path", "unsafe_format",
+                "unreadable", "changed", "cancelled", "not_completed"
+            ) else "unknown",
+            "bytes": len(artifact.data) if artifact.status == "ready" else None,
+            "cleanup_ok": artifact.cleanup_ok,
+        }
     return json.dumps(report, ensure_ascii=True, allow_nan=False, indent=2, sort_keys=True)
 
 
@@ -122,7 +135,7 @@ def wiki_config_candidates():
 
 class WikiJob:
     """One explicitly submitted question; worker never calls Streamlit."""
-    def __init__(self, prompt, *, approved=False, capture_events=False, measure_wiki=False, previous=None):
+    def __init__(self, prompt, *, approved=False, capture_events=False, measure_wiki=False, previous=None, artifact_workspace=None):
         if approved is not True:
             raise CliError("EXECUTION_NOT_APPROVED")
         cwd = wiki_work_directory()
@@ -154,6 +167,9 @@ class WikiJob:
         self._raw_events = []
         self._measure_wiki = measure_wiki is True
         self._wiki_mcp_interval = None
+        self._artifact_workspace = artifact_workspace
+        self._artifact = (ArtifactResult(artifact_workspace.kind, "pending")
+                          if artifact_workspace is not None else None)
         self._continued = False
         self._session_id = None
         if previous is not None:
@@ -163,9 +179,18 @@ class WikiJob:
                 self._session_id = previous._result.session_id
                 previous._continued = True
         self._thread = Thread(target=self._run, args=(prompt, cwd, env), daemon=True)
+        claimed = False
         try:
+            if artifact_workspace is not None:
+                try:
+                    artifact_workspace.claim()
+                    claimed = True
+                except Exception:
+                    raise CliError("ARTIFACT_WORKSPACE_UNAVAILABLE") from None
             self._thread.start()
         except Exception:
+            if claimed:
+                artifact_workspace.close()
             if previous is not None:
                 with previous._lock:
                     previous._continued = False
@@ -221,6 +246,21 @@ class WikiJob:
             self._capture_events = False
             self._raw_events.clear()
 
+    def _finish_artifact(self, completed):
+        workspace = self._artifact_workspace
+        if workspace is None:
+            return None
+        try:
+            outcome = (workspace.collect(self._cancel) if completed else
+                       ArtifactResult(workspace.kind, "not_completed"))
+        except Exception:
+            outcome = ArtifactResult(workspace.kind, "unreadable")
+        try:
+            cleaned = workspace.close()
+        except Exception:
+            cleaned = False
+        return replace(outcome, cleanup_ok=cleaned, cleanup_path="" if cleaned else str(workspace.root))
+
     def _run(self, prompt, cwd, env):
         try:
             try:
@@ -245,7 +285,8 @@ class WikiJob:
             try:
                 result = OpenCodeCliBackend(approved=True).run(
                     prompt, cwd=cwd, cancel=self._cancel, on_event=self._event, env=env, on_tool=self._observe, on_step=self._step,
-                    on_raw_tool=self._capture if self._capture_events else None, session_id=self._session_id)
+                    on_raw_tool=self._capture if self._capture_events else None, session_id=self._session_id,
+                    **({"allow_empty_text": True} if self._artifact_workspace is not None else {}))
             finally:
                 # Close before the local citation verifier performs its own reads.
                 if interval is not None:
@@ -254,14 +295,18 @@ class WikiJob:
                     except Exception:
                         self._wiki_mcp_interval = {"status": "unavailable"}
         except CliError as error:
+            artifact = self._finish_artifact(False)
             with self._lock:
+                self._artifact = artifact
                 self._status = "CANCELLED" if error.code == "CANCELLED" else "ERROR"
                 self._error = error.code
                 self._remote_state_unknown = error.remote_state_unknown
                 self._finished = monotonic()
         except Exception:
             # Never expose raw exceptions, argv, paths or tool payloads.
+            artifact = self._finish_artifact(False)
             with self._lock:
+                self._artifact = artifact
                 self._status = "ERROR"
                 self._error = "INTERNAL_ERROR"
                 self._remote_state_unknown = True
@@ -272,8 +317,16 @@ class WikiJob:
                 self._status = "VERIFYING"
                 interim = WikiSnapshot("DONE", result.text, self._counts, result, "", False,
                                        observations=tuple(self._observations), steps=tuple(self._steps))
-            verification = verify_answer(interim.split_answer()[1], interim.observations, self._cancel)
+            artifact = self._finish_artifact(True)
+            if artifact is None:
+                verification = verify_answer(interim.split_answer()[1], interim.observations, self._cancel)
+            elif artifact.status == "ready":
+                # The file, not the agent's short notification, is the deliverable.
+                verification = verify_answer(artifact.text, interim.observations, self._cancel)
+            else:
+                verification = Verification("unavailable")
             with self._lock:
+                self._artifact = artifact
                 self._verification = verification
                 self._result = result
                 self._parts.clear()
@@ -291,4 +344,4 @@ class WikiJob:
                                 self._config_unavailable, tuple(self._observations),
                                 tuple(self._steps), self._verification,
                                 round((self._finished - self._started) * 1000)
-                                if self._finished is not None else None, self._wiki_mcp_interval)
+                                if self._finished is not None else None, self._wiki_mcp_interval, self._artifact)

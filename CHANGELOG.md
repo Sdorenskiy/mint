@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Optional OpenCode artifact delivery in Consultant: complete Markdown (the shared delivery mechanism also supports DOCX for Documents), isolated output directory, immutable verified file, local text preview, download and source checks against the file itself.
+
 - Optional OpenCode document review with an isolated conversation for the uploaded revision, Markdown downloads and diagnostics.
 
 - Vertical navigation with one active workspace. Consultant brings together Wiki chat, analysis with diagrams and optional OpenCode. Settings and knowledge management have dedicated pages. Uploaded files stay in session memory across navigation and active OpenCode jobs remain cancellable.

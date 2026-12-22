@@ -6,6 +6,7 @@ from ..agent_diagnostics import summarize
 from ..opencode_cli import CliError
 from ..opencode_wiki import WikiJob, wiki_config_candidates, export_diagnostics
 from ..prompts import default_text
+from .opencode_artifact_ui import discard_pending, prepare_delivery, show_artifact, show_pending_cleanup_warnings
 
 
 def _show_candidates(candidates, unavailable):
@@ -203,19 +204,31 @@ def _show(job, snapshot, *, prefix="oc_"):
         # All text is tentative until the final step is complete.
         _show_progress(snapshot.text)
     elif snapshot.status == "DONE":
-        st.success(tr("OpenCode завершил запрос."))
+        if snapshot.artifact is None or snapshot.artifact.status == "ready":
+            st.success(tr("OpenCode завершил запрос."))
+        else:
+            st.warning(tr("OpenCode завершил запрос, но файл результата не принят."))
         progress, answer, separated = snapshot.split_answer()
         if progress:
             with st.expander(tr("Ход работы OpenCode")):
                 st.text(progress)
-        if snapshot.steps and not separated:
+        if snapshot.steps and snapshot.text and not separated:
             st.caption(tr("Финальный шаг не отделён однозначно: показан весь текст."))
-        _show_answer(answer)
+        if snapshot.artifact is None:
+            _show_answer(answer)
+        else:
+            show_artifact(snapshot.artifact, prefix=prefix)
+            if answer:
+                with st.expander(tr("Сообщение OpenCode")):
+                    st.text(answer)
+            st.caption(tr("Локальная сверка выполняется по извлечённому тексту файла результата, не по сообщению агента."))
         _show_verification(snapshot.verification)
     else:
         st.error(tr("OpenCode: запрос не завершён ({code}).", code=snapshot.error))
         if snapshot.remote_state_unknown:
             st.warning(tr("Остановка фоновой задачи OpenCode не подтверждена. Проверьте её перед новым запросом."))
+        if snapshot.artifact is not None:
+            show_artifact(snapshot.artifact, prefix=prefix)
         if snapshot.text:
             st.caption(tr("Неполный ответ"))
             st.text(snapshot.text)
@@ -283,6 +296,7 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         st.session_state.pop("oc_measure_wiki", None)
         st.session_state.pop("oc_export_confirm", None)
         st.session_state.pop("oc_wiki_question", None)
+        st.session_state.pop("oc_artifact_kind", None)
     if mint_kb_path is None:
         st.subheader(tr("OpenCode — вопросы по Вики (эксперимент)"))
     else:
@@ -293,11 +307,25 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
     job = st.session_state.get("oc_wiki_job")
     current = snapshot if snapshot is not None else job.snapshot() if job is not None else None
     running = current is not None and current.status in ("RUNNING", "VERIFYING")
-    for question, answer in st.session_state.get("oc_history", []):
+    show_pending_cleanup_warnings()
+    archive = st.session_state.get("oc_artifact_history", {})
+    for turn, (question, answer) in enumerate(st.session_state.get("oc_history", [])):
         with st.chat_message("user"):
             st.text(question)
         with st.chat_message("assistant"):
-            st.markdown(_answer_markdown(answer), unsafe_allow_html=False)
+            if turn in archive:
+                artifact, verification, report = archive[turn]
+                show_artifact(artifact, prefix=f"oc_history_{turn}_")
+                if answer:
+                    with st.expander(tr("Сообщение OpenCode")):
+                        st.text(answer)
+                _show_verification(verification)
+                if report is not None:
+                    st.download_button(tr("Скачать отчёт диагностики"), data=report,
+                                       file_name=f"mint-diagnostics-{turn + 1}.json",
+                                       mime="application/json", key=f"oc_history_{turn}_diagnostics")
+            else:
+                st.markdown(_answer_markdown(answer), unsafe_allow_html=False)
     if current is not None:
         with st.chat_message("user"):
             st.text(st.session_state.get("oc_current_question", ""))
@@ -323,7 +351,8 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         st.caption(tr("Новый чат очищает диалог MINT, но не удаляет сессию из OpenCode. После изменения профиля или Вики начните новый чат."))
         if st.button(tr("Новый чат"), key="oc_clear"):
             job.discard_capture()
-            for state_key in ("oc_wiki_job", "oc_history", "oc_current_question"):
+            discard_pending()
+            for state_key in ("oc_wiki_job", "oc_history", "oc_current_question", "oc_artifact_history"):
                 st.session_state.pop(state_key, None)
             st.session_state["oc_capture_reset"] = True
             st.rerun()
@@ -379,21 +408,35 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
             st.warning(tr("Сбор только для текущего запроса, в памяти. Используйте синтетическую Вики: данные не обезличиваются."))
     question = st.text_area(tr("Вопрос по Вики") if current is None else tr("Уточнение"), key="oc_wiki_question")
     prompt = instruction + "\n\n" + question if instruction else question
+    delivery, workspace, delivery_ok = prepare_delivery()
+    if delivery:
+        prompt += "\n\n" + delivery
     with st.expander(tr("Точный текст запроса OpenCode")):
         st.text(prompt)
     approved = st.checkbox(tr("Подтверждаю разрешённый профиль OpenCode и доступ к нужной Вики."),
                            key="oc_approved")
-    if st.button(tr("Спросить OpenCode"), key="oc_start", disabled=not (approved and question.strip())):
+    show_pending_cleanup_warnings()
+    if st.button(tr("Создать файл OpenCode") if workspace is not None else tr("Спросить OpenCode"), key="oc_start", disabled=not (approved and question.strip() and delivery_ok)):
         try:
-            new_job = WikiJob(prompt, approved=approved, capture_events=capture, measure_wiki=measure, previous=job)
+            new_job = WikiJob(prompt, approved=approved, capture_events=capture, measure_wiki=measure, previous=job,
+                              **({"artifact_workspace": workspace} if workspace is not None else {}))
+            # Job now owns the one-use folder, not the Streamlit form.
+            st.session_state.pop("oc_pending_artifact", None)
             if job is not None:
-                st.session_state.setdefault("oc_history", []).append(
+                history = st.session_state.setdefault("oc_history", [])
+                if current.artifact is not None:
+                    st.session_state.setdefault("oc_artifact_history", {})[len(history)] = (
+                        current.artifact, current.verification, export_diagnostics(current))
+                history.append(
                     (st.session_state["oc_current_question"], current.split_answer()[1]))
                 job.discard_capture()
             st.session_state["oc_wiki_job"] = new_job
             st.session_state["oc_capture_reset"] = True
             st.session_state["oc_current_question"] = question
         except CliError as error:
+            if error.code == "ARTIFACT_WORKSPACE_UNAVAILABLE":
+                discard_pending()
+                show_pending_cleanup_warnings()
             st.error(tr("OpenCode: запрос не завершён ({code}).", code=error.code))
         else:
             st.rerun()

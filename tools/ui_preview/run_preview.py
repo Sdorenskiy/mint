@@ -762,6 +762,17 @@ def run(out):
                     assert focus.input_value() and start.is_disabled()
                     page.screenshot(path=str(out / "agent_review.png"), full_page=True)
 
+                def agent_artifact(page):
+                    page.locator(".st-key-consult_executor [role=radiogroup] label").nth(2).click()
+                    page.locator(".st-key-oc_artifact_kind [role=radiogroup] label").nth(1).click()
+                    start = page.locator(".st-key-oc_start button")
+                    start.wait_for()
+                    assert start.is_disabled()
+                    page.get_by_text(L("OpenCode запишет файл во временную папку задачи. Это не песочница: права профиля OpenCode не меняются. "
+                                       "Открывайте только доверенные документы.")).wait_for()
+                    page.screenshot(path=str(out / "agent_artifact.png"), full_page=True)
+
+                shots.scenario("agent_artifact", agent_artifact)
                 shots.scenario("agent_review", agent_review)
                 shots.scenario("sidebar", sidebar, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
                 shots.scenario("consult", consult, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
