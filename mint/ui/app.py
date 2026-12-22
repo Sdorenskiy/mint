@@ -69,14 +69,15 @@ def _retain_inputs(page):
     }
     for owner, keys in groups.items():
         if (page != owner or (owner == "audit" and state.get("audit_executor") == "opencode")
-                or (owner == "consult" and state.get("consult_executor") != "opencode")):
+                or (owner == "consult" and state.get("consult_executor") != "opencode")
+                or (owner == "draft" and state.get("draft_executor") == "opencode")):
             for key in keys:
                 if key in state:
                     state[key] = state[key]
     for key in list(state):
         if key.startswith(("oca_instruction_", "oca_criteria_")) or key == "oca_focus":
             state[key] = state[key]
-    if page != "draft":
+    if page != "draft" or state.get("draft_executor") == "opencode":
         # Document-specific role, section, prompt and context keys include hashes.
         for key in list(state):
             if key.startswith(("full_", "wizard_role_", "draft_pilot_role_", "target_review_note_")):
