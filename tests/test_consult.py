@@ -227,6 +227,7 @@ import streamlit as st  # noqa: E402  (заглушка)
 
 def run_ui(chat=None, buttons=()):
     st.LOG.clear()
+    st.session_state["consult_executor"] = "chat" if isinstance(chat, str) else "mint"
     st.SCRIPT["chat_input"] = chat
     st.SCRIPT["buttons"] = set(buttons)
     st.SCRIPT["file_uploader"] = {}

@@ -5,6 +5,8 @@ from collections import Counter
 
 import streamlit as st
 
+from .common import session_upload
+
 from ..draft_target_analysis import (prepare_target_analysis, collect_target_requirements,
                                      decompose_target_requirements, extend_function_preview, function_hierarchy)
 from ..draft_target_review import MAX_NOTE
@@ -418,7 +420,7 @@ def render_saved_review():
     """Read-only local import, independent of the active wizard and its inputs."""
     if st.checkbox(tr("Открыть сохранённый снимок реестра (только просмотр)"), key="target_saved_review_mode"):
         st.caption(tr("Снимок содержит исходные тексты. Используйте только внутри разрешённого контура. Он не восстанавливает согласование и не запускает модель."))
-        upload = st.file_uploader(tr("Локальный снимок реестра"), type=["json"], key="target_saved_review_upload")
+        upload = session_upload(tr("Локальный снимок реестра"), type=["json"], key="target_saved_review_upload")
         if upload is not None:
             try:
                 raw = upload.getvalue()
@@ -810,7 +812,7 @@ def _render_diagnostics(prepared, result, key, identity, finished):
             snapshot = regression_snapshot(prepared, result)
             st.download_button(tr("Скачать контрольный снимок реестра"), json.dumps(snapshot, ensure_ascii=False, indent=2),
                                file_name="mint_registry_baseline.json", mime="application/json", key="target_baseline_export")
-            baseline = st.file_uploader(tr("Контрольный снимок прошлого прогона"), type=["json"], key="target_baseline_import")
+            baseline = session_upload(tr("Контрольный снимок прошлого прогона"), type=["json"], key="target_baseline_import")
             if baseline is not None:
                 try:
                     delta = compare_registries(json.loads(baseline.getvalue()), snapshot)

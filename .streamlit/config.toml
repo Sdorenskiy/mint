@@ -23,9 +23,5 @@ toolbarMode = "minimal"
 
 [theme]
 # MINT colours; the rest of the look is in mint/ui/assets/mint.css / цвета MINT, остальное — в mint.css
-base = "light"
 primaryColor = "#12a37a"
-backgroundColor = "#f4f7f5"
-secondaryBackgroundColor = "#e9f0ec"
-textColor = "#1f2d2a"
 font = "sans serif"

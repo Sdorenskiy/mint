@@ -5,6 +5,8 @@ from dataclasses import replace
 
 import streamlit as st
 
+from .common import session_upload
+
 from ..cache import _process_cache
 from ..config import FALLBACK_LIMITS, check_settings, env_file_candidates
 from ..expert import load_expert_materials, load_roles, save_roles
@@ -27,41 +29,36 @@ from .common import (
 from .theme import doc_matches, kb_docs_html
 
 
-def render_settings(base_cfg, config_notes, server, manual, manual_limits):
-    """Боковая панель: подключения, основные настройки, модели и лимиты, экспертные настройки."""
-    # ---------------- Состояние подключений ----------------
-    problems = check_settings(base_cfg)
-    for level, msg in problems:
-        (st.error if level == "error" else st.warning)(f"⚠️ {msg}")
-    if base_cfg.env_files:
-        st.caption(tr("📄 .env прочитан: {env_files}", env_files=base_cfg.env_files)
-                   + (f" — {base_cfg.env_parser}" if base_cfg.env_parser != "python-dotenv" else ""))
-    elif problems:
-        st.warning(tr("Файл .env не найден. MINT ищет его здесь: ")
-                   + tr(" и ").join(str(p) for p in dict.fromkeys(env_file_candidates()))
-                   + tr(". Имя — ровно «.env» (без .txt и без .example)."))
-    else:
-        st.caption(tr("📄 .env не найден — используются переменные окружения системы"))
-    for note in config_notes:
-        st.warning(f"config.yaml: {note}")
-    st.caption(tr("🔑 Ключ API задан") if base_cfg.llm_api_key
-               else tr("🔑 Ключ API не задан — подходит для локальных серверов без авторизации"))
-    r_code, r_desc = _probe_reranker_cached(base_cfg.rerank_url, base_cfg.rerank_model, _conn_sig(base_cfg),
-                                            get_lang(), base_cfg)
-    if r_code is None:
-        st.caption(tr("🎯 Реранкер: {r_desc}", r_desc=r_desc))
-    elif r_code == 200:
-        st.success(tr("🟢 Реранкер: доступен"))
-    elif r_code:
-        st.warning(tr("⚠️ Реранкер: {r_desc}", r_desc=r_desc))
-    else:
-        st.error(tr("❌ Реранкер: {r_desc}", r_desc=r_desc))
-
-    # ---------------- Уровень 1: основные настройки ----------------
+def _settings_controls(base_cfg, config_notes, server, models, auto_k):
     st.header(tr("⚙️ Настройки"))
-    models = list(server.get("llm_models") or [])
-    if base_cfg.llm_model and base_cfg.llm_model not in models:
-        models.insert(0, base_cfg.llm_model)
+    with st.expander(tr("Подключения и диагностика")):
+        problems = check_settings(base_cfg)
+        for level, msg in problems:
+            (st.error if level == "error" else st.warning)(f"⚠️ {msg}")
+        if base_cfg.env_files:
+            st.caption(tr("📄 .env прочитан: {env_files}", env_files=base_cfg.env_files)
+                       + (f" — {base_cfg.env_parser}" if base_cfg.env_parser != "python-dotenv" else ""))
+        elif problems:
+            st.warning(tr("Файл .env не найден. MINT ищет его здесь: ")
+                       + tr(" и ").join(str(p) for p in dict.fromkeys(env_file_candidates()))
+                       + tr(". Имя — ровно «.env» (без .txt и без .example)."))
+        else:
+            st.caption(tr("📄 .env не найден — используются переменные окружения системы"))
+        for note in config_notes:
+            st.warning(f"config.yaml: {note}")
+        st.caption(tr("🔑 Ключ API задан") if base_cfg.llm_api_key
+                   else tr("🔑 Ключ API не задан — подходит для локальных серверов без авторизации"))
+        r_code, r_desc = _probe_reranker_cached(base_cfg.rerank_url, base_cfg.rerank_model, _conn_sig(base_cfg),
+                                                get_lang(), base_cfg)
+        if r_code is None:
+            st.caption(tr("🎯 Реранкер: {r_desc}", r_desc=r_desc))
+        elif r_code == 200:
+            st.success(tr("🟢 Реранкер: доступен"))
+        elif r_code:
+            st.warning(tr("⚠️ Реранкер: {r_desc}", r_desc=r_desc))
+        else:
+            st.error(tr("❌ Реранкер: {r_desc}", r_desc=r_desc))
+
     if models:
         default_idx = models.index(base_cfg.llm_model) if base_cfg.llm_model in models else 0
         llm_model = st.selectbox(
@@ -80,13 +77,29 @@ def render_settings(base_cfg, config_notes, server, manual, manual_limits):
         tr("Чем ниже, тем ближе ответ к тексту регламентов; чем выше, тем больше вариативности и риск "
            "домыслов. Для регламентов обычно 0.0–0.2.\n\n**По умолчанию:** {temperature}.", temperature=base_cfg.temperature),
     )
-    auto_k = base_cfg.top_k or kb_default_top_k(base_cfg)
     top_k = _slider(
         tr("Глубина поиска (Top-K):"), "cfg_top_k", 2, 8, 1, auto_k,
         tr("Сколько фрагментов попадёт в контекст модели. Больше — полнее ответ, но больше шума; при "
            "маленьком окне модели каждый фрагмент станет короче.\n\n**По умолчанию:** {auto_k} (4 при базе "
            "до 300 фрагментов, иначе 5).", auto_k=auto_k),
     )
+    return llm_model, temperature, top_k
+
+
+def render_settings(base_cfg, config_notes, server, manual, manual_limits, *, interactive=True):
+    """Resolve the same configuration on every page without mounting hidden widgets."""
+    models = list(server.get("llm_models") or [])
+    if base_cfg.llm_model and base_cfg.llm_model not in models:
+        models.insert(0, base_cfg.llm_model)
+    auto_k = base_cfg.top_k or kb_default_top_k(base_cfg)
+    if interactive:
+        llm_model, temperature, top_k = _settings_controls(base_cfg, config_notes, server, models, auto_k)
+    else:
+        llm_model = st.session_state.get("cfg_llm_model")
+        if llm_model not in models:
+            llm_model = base_cfg.llm_model or next(iter(models), "")
+        temperature = st.session_state.get("cfg_temperature", base_cfg.temperature)
+        top_k = st.session_state.get("cfg_top_k", auto_k)
     level1 = {"llm_model": llm_model, "temperature": temperature, "top_k": top_k}
 
     # ---------------- Расчёт: лимиты моделей → зависимые параметры ----------------
@@ -98,6 +111,9 @@ def render_settings(base_cfg, config_notes, server, manual, manual_limits):
     cfg, info = resolve_settings(base_cfg, limits, {**manual, **level1})
     # настройки аудита — во вкладке «Аудит документа» (render_audit_settings): те же ручные значения сеанса
     st.session_state["_mint_audit_settings"] = (base_cfg, info)
+
+    if not interactive:
+        return cfg
 
     # ---------------- Уровень 2: модели и лимиты ----------------
     with st.expander(tr("🧩 Модели и лимиты"), expanded=False):
@@ -359,7 +375,7 @@ def render_knowledge_base(cfg):
             st.rerun()
         st.write("---")
 
-    kb_files = st.file_uploader(
+    kb_files = session_upload(
         tr("Загрузить документы в общую Wiki (.docx, .pdf, .md, .txt)"), type=list(SUPPORTED_FORMATS),
         accept_multiple_files=True, key="kb_uploader",
         help=tr("Документ разбирается (.docx — Docling; .pdf — по текстовому слою, без моделей: заголовки из "

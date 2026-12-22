@@ -26,7 +26,9 @@ def _css():
 
 def inject_theme():
     """Стили страницы. Якорь нужен, чтобы контейнер со стилями не занимал места (см. mint.css)."""
-    st.markdown(f"<style>{_css()}</style><span id=\"mint-theme-anchor\"></span>", unsafe_allow_html=True)
+    theme = getattr(getattr(st, "context", None), "theme", None)
+    mode = "dark" if getattr(theme, "type", None) == "dark" else "light"
+    st.markdown(f"<style>{_css()}</style><span id=\"mint-theme-anchor\" data-mode=\"{mode}\"></span>", unsafe_allow_html=True)
 
 
 _LEAF = ('<svg class="mint-mark" viewBox="0 0 48 48" aria-hidden="true">'
@@ -48,7 +50,7 @@ def render_header():
 def empty_chat_html(docs, shown=6):
     """Пустой чат: что лежит в базе и чего ждать от ответа."""
     if not docs:
-        text = tr("База знаний пока пуста. Добавьте документы на боковой панели («Добавить регламенты в базу») — "
+        text = tr("База знаний пока пуста. Добавьте документы в разделе «База знаний» («Добавить регламенты в базу») — "
                   "и задавайте вопросы: ответ придёт со ссылками на разделы.")
         return f'<div class="mint-empty"><p>{html.escape(text)}</p></div>'
     text = tr("Документов в базе: {n}. Задайте вопрос — ответ придёт со ссылками на разделы, из которых он взят.",

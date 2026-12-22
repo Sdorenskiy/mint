@@ -33,7 +33,7 @@ def _render_settings(cfg):
             st.caption(f"**{tr(title)}**")
             for spec in specs:
                 _expert_widget(spec, base_cfg, info, manual)
-        st.caption(tr("Модель — та же, что в боковой панели. Тексты — страница «📝 Промпты», группа «Консультант». "
+        st.caption(tr("Модель — та же, что в настройках. Тексты — страница «📝 Промпты», группа «Консультант». "
                       "Постоянные значения — в config.yaml, раздел consult."))
 
 
@@ -84,30 +84,39 @@ def _previous_context(messages, turns):
     return "\n\n".join(c for c in ctx[-max(1, turns):] if c)
 
 
-def render_consult_tab(cfg, gl):
+def render_consult_tab(cfg, gl, *, include_chat=False):
     """Choose the executor explicitly, with independent conversation state."""
     job = st.session_state.get("oc_wiki_job")
     snapshot = job.snapshot() if job is not None else None
     active = snapshot is not None and snapshot.status in ("RUNNING", "VERIFYING")
     # Keep a started job/result reachable even if opt-in is disabled later.
     # WikiJob still checks the current opt-in before accepting another request.
-    if wiki_ui_enabled() or job is not None:
+    agent_available = wiki_ui_enabled() or job is not None
+    if include_chat or agent_available:
         # Widget state may be discarded when another full-page tool is opened.
         # Keep the user's choice separately in the browser session.
         key = "consult_executor"
         saved = "consult_executor_saved"
+        labels = ({"chat": tr("💬 Интерактивный чат (RAG)"), "mint": tr("Анализ и схемы")}
+                  if include_chat else {"mint": tr("MINT (RAG)")})
+        if agent_available:
+            labels["opencode"] = tr("OpenCode (эксперимент)")
         if active:
             st.session_state[key] = "opencode"
             st.session_state[saved] = "opencode"
-        elif key not in st.session_state:
-            st.session_state[key] = st.session_state.get(saved, "mint")
-        labels = {"mint": tr("MINT (RAG)"), "opencode": tr("OpenCode (эксперимент)")}
+        elif st.session_state.get(key) not in labels:
+            choice = st.session_state.get(saved)
+            st.session_state[key] = choice if choice in labels else next(iter(labels))
 
         def save_executor():
             st.session_state[saved] = st.session_state[key]
 
         executor = st.radio(tr("Исполнитель запроса"), list(labels), format_func=labels.get,
                             key=key, horizontal=True, disabled=active, on_change=save_executor)
+        if executor == "chat":
+            from .tab_chat import render_chat_tab
+            render_chat_tab(cfg, gl)
+            return
         if executor == "opencode":
             st.subheader(tr("Консультант: проблемы, схемы, объяснения"))
             render_opencode_wiki(mint_kb_path=cfg.kb_path, snapshot=snapshot)

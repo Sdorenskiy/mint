@@ -190,6 +190,7 @@ spec_v2 = make_docx(W / "spec_v2.docx", [
 try:
     check(run_ui() == "ok" and "Интеллектуальная RAG-система: ответы по базе знаний" in log_text(), "по умолчанию (MINT_LANG=ru) — русский")
     st.session_state["ui_lang"] = "en"
+    st.session_state["mint_page"] = "settings"
     check(run_ui() == "ok", "переключение на английский")
     txt = log_text()
     check("An intelligent RAG system: answers from your knowledge base" in txt and "⚙️ Settings" in txt, f"английский заголовок: {txt[:200]}")
@@ -201,17 +202,20 @@ try:
           "в элементах интерфейса нет русского текста",
           str([x for x in st.LOG if re.search(r"[а-яА-ЯёЁ]{4,}", str(x[1])) and "Язык / Language" not in str(x[1])][:5]))
 
+    st.session_state["mint_page"] = "kb"
     check(run_ui(uploads={"kb_uploader": [Upl("policy.docx", kb_doc)]}, buttons={"kb_index_all_btn"}) == "rerun",
           "загрузка английского документа")
     res = st.session_state.get("_kb_batch_results") or []
     check(res and res[0][1] and res[0][2].startswith("Added"), f"сообщение о загрузке на английском: {res}")
     kb_lang = app.kb_language(app.load_settings()[0])
     check(kb_lang[0] == "en", f"язык базы — английский: {kb_lang}")
+    st.session_state["mint_page"] = "settings"
     check(run_ui(buttons={"detect_limits_btn"}) == "rerun"
           and "measured on English text" in st.session_state.get("_limits_msg", "")
           and "Server: " in st.session_state["_limits_msg"],
           f"«символов на токен» измерено на английском: {st.session_state.get('_limits_msg', '')[:300]}")
 
+    st.session_state["mint_page"] = "consult"
     check(run_ui(chat="How long are security logs retained?") == "ok", "вопрос в чате")
     last = st.session_state["messages"][-1]
     check(last["content"].startswith("Answer from the context") and last["sources"], f"английский ответ: {last['content']}")
@@ -225,6 +229,7 @@ try:
     gl = app.load_glossary(app.load_settings()[0])
     check(gl.entries.get("PKI") == "Public Key Infrastructure", f"сокращение из английского документа: {gl.entries}")
 
+    st.session_state["mint_page"] = "audit"
     check(run_ui(uploads={"tab2_audit_uploader": Upl("spec.docx", spec_doc)}, buttons={"tab2_run_btn"}) == "ok",
           "аудит английского документа")
     report = st.session_state.get("tab2_final_report_data", "")
@@ -241,6 +246,7 @@ try:
         check("[CRITICAL]" in comments, "примечания Word с английской критичностью")
 
     st.session_state["tab3_remarks_area"] = "- [CRITICAL] The channel encryption for personal data is not specified"
+    st.session_state["mint_page"] = "review"
     check(run_ui(uploads={"tab3_v2_uploader": Upl("spec_v2.docx", spec_v2)}, buttons={"tab3_run_btn"}) == "ok",
           "контроль исправлений по-английски")
     rows = (st.session_state.get("tab3_result") or {}).get("rows") or []
@@ -250,6 +256,7 @@ try:
 
     # проверка качества по-английски: вопросы на языке фрагмента, подписи и отчёт — английские
     st.session_state["qa_n"] = 5
+    st.session_state["mint_page"] = "settings"
     check(run_ui(buttons={"qa_open_btn"}) == "ok" and ("button", "✨ Write questions") in st.LOG,
           "проверка качества открывается по-английски")
     check(run_ui(buttons={"qa_gen_btn"}) == "rerun", "вопросы составлены")
@@ -284,6 +291,7 @@ try:
 
     # черновик карточки системы по-английски: страница и сам черновик
     st.session_state["cards_system"] = "System A"
+    st.session_state["mint_page"] = "kb"
     check(run_ui(buttons={"cards_open_btn"}) == "ok" and run_ui(buttons={"cards_run_btn"}) == "ok"
           and ("subheader", "🗂️ System card draft") in st.LOG, "страница черновика карточки — по-английски")
     card_md = (st.session_state.get("cards_result") or {}).get("markdown", "")

@@ -4,6 +4,8 @@ import json
 
 import streamlit as st
 
+from .common import session_upload
+
 from ..draft_section_pilot import pilot_sections
 from ..draft_v3_functions import assemble_functions, function_members, infer_v3_context
 from ..draft_v3_section import derive_section, render_section
@@ -70,7 +72,7 @@ def render_v3_flow(cfg, semantic, kb_names):
         st.text(name)
         roles[name] = st.selectbox(tr("Роль основания"), ["unspecified", "need", "architecture", "normative", "mixed"],
                                    format_func=role_labels.get, key=f"{prefix}_role_{n}")
-    uploaded = st.file_uploader(tr("Шаблон Word для V3"), type=["docx"], key=prefix + "_template")
+    uploaded = session_upload(tr("Шаблон Word для V3"), type=["docx"], key=prefix + "_template")
     template = uploaded.getvalue() if uploaded is not None else None
     fields = {"target": tr("Целевая система"), "objective": tr("Цель изменения"),
               "scope": tr("Границы работ"), "participants": tr("Участники взаимодействия")}

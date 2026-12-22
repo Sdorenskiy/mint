@@ -3,6 +3,8 @@ import json
 
 import streamlit as st
 
+from .common import session_upload
+
 from ..draft_atomic import (MAX_SAMPLE, MODE_STAGES, atomic_diagnostics, extract_atomic_sample, prepare_atomic_sources,
                             fact_rows, fact_in_group, atomic_private_diagnostics)
 from ..draft_checkpoint import _identity
@@ -399,7 +401,7 @@ def render_atomic_sample(cfg):
                               state="complete")
     if mode == "semantic" and not manual:
         with st.expander(tr("Продолжить с сохранённого реестра V3")):
-            upload = st.file_uploader(tr("Локальный реестр mint_semantic_private.json"), type=["json"],
+            upload = session_upload(tr("Локальный реестр mint_semantic_private.json"), type=["json"],
                                       key="atomic_restore_file")
             st.caption(tr("Выберите те же оригиналы. Mint проверит их ревизии и восстановит положения без нового запроса к модели."))
             if st.button(tr("Восстановить реестр"), key="atomic_restore", disabled=not sources or upload is None):

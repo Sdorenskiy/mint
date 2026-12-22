@@ -5,6 +5,8 @@ import json
 
 import streamlit as st
 
+from .common import session_upload
+
 from ..config import extra_body
 from ..document_window import load_window, save_window
 from .theme import document_card, document_progress
@@ -356,7 +358,7 @@ def _documents(cfg, names, saved):
         sources = st.multiselect(tr("Документы-основания из вики"), names, key="full_sources",
                                  placeholder=tr("Поиск по названию"), label_visibility="collapsed")
         if not names:
-            st.info(tr("Сначала добавьте документы в базу знаний на боковой панели."))
+            st.info(tr("Сначала добавьте документы в разделе «База знаний»."))
         roles = _document_roles(cfg, sources)
     with right.container(border=True):
         document_card(tr("Шаблон Word"), tr("Загрузите файл DOCX с разделами для заполнения."), icon="template")
@@ -368,7 +370,7 @@ def _documents(cfg, names, saved):
                 state["full_replace_template"] = True
                 st.rerun()
         else:
-            uploaded = st.file_uploader(tr("Шаблон Word (.docx)"), type=["docx"], key="full_template",
+            uploaded = session_upload(tr("Шаблон Word (.docx)"), type=["docx"], key="full_template",
                                         label_visibility="collapsed")
             if uploaded is not None:
                 filename, template = uploaded.name, uploaded.getvalue()
@@ -416,7 +418,7 @@ def _source_preview(prepared, roles, filename, prefix):
 def _import_draft(cfg, prepared, roles, prefix):
     state = st.session_state
     restore_history = st.checkbox(tr("Восстановить сохранённую переписку"), key=prefix + "_restore_discussion")
-    upload = st.file_uploader(tr("Локальный черновик mint_full_context_private.json"), type=["json"],
+    upload = session_upload(tr("Локальный черновик mint_full_context_private.json"), type=["json"],
                               key=prefix + "_draft_import")
     if upload is None:
         return

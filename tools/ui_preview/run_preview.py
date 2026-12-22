@@ -554,9 +554,9 @@ def run(out):
                     clip_shot(page, out / "readme_chat.png", top, bottom)
 
             def audit(page):
-                page.get_by_role("tab", name=L("📋 Аудит документа")).click()
+                page.locator(".st-key-nav_audit button").evaluate("button => button.click()")
                 time.sleep(0.8)
-                settings = page.get_by_test_id("stTabs").get_by_text(L("⚙️ Настройки аудита"), exact=True)
+                settings = page.get_by_text(L("⚙️ Настройки аудита"), exact=True)
                 settings.click()
                 time.sleep(1.2)
                 shots.dom.append(dom_dump(page, "настройки аудита"))
@@ -566,6 +566,11 @@ def run(out):
                 upload(page, L("Загрузить документ на согласование (.docx, .pdf, .md, .txt)"), spec)
                 page.get_by_text(L("Файл '{name}' готов к проверке.").split("' ")[-1].rstrip(".")).first.wait_for(
                     timeout=60000)
+                # Check a real uploaded file survives Streamlit removing its widget.
+                page.locator(".st-key-nav_review button").evaluate("button => button.click()")
+                page.locator(".st-key-tab3_remarks_area").wait_for()
+                page.locator(".st-key-nav_audit button").evaluate("button => button.click()")
+                page.locator(".st-key-forget_tab2_audit_uploader").wait_for()
                 page.get_by_role("button", name=L("🚀 Запустить аудит документа")).click()
                 time.sleep(0.6)
                 page.screenshot(path=str(out / "03_audit_running.png"))
@@ -588,7 +593,7 @@ def run(out):
                     clip_shot(page, out / "readme_audit.png", top, bottom)
 
             def review(page):
-                page.get_by_role("tab", name="Контроль исправления замечаний").click()
+                page.locator(".st-key-nav_review button").evaluate("button => button.click()")
                 time.sleep(0.8)
                 page.get_by_role("textbox", name="Ранее выданные замечания").fill(
                     "- [КРИТИЧНЫЙ] Не указано шифрование ПДн при передаче между подсистемами\n"
@@ -645,6 +650,8 @@ def run(out):
                 time.sleep(2.5)
                 sb = page.locator('[data-testid="stSidebar"]')
                 page.screenshot(path=str(out / "sidebar_chat_header.png"), clip={"x": 0, "y": 0, "width": 1440, "height": 320})
+                page.locator(".st-key-nav_kb button").click()
+                sb = page.get_by_test_id("stMainBlockContainer")
                 head = sb.get_by_text(L("📁 Документы в базе"), exact=True)
                 head.evaluate("e => e.scrollIntoView({block: 'start'})")
                 time.sleep(0.8)
@@ -684,6 +691,7 @@ def run(out):
                 head.evaluate("e => e.scrollIntoView({block: 'start'})")
                 sb.screenshot(path=str(out / "sidebar_deleted.png"))
                 shots.dom.append(dom_dump(page, "после удаления"))
+                page.locator(".st-key-nav_consult button").click()
                 box = page.get_by_placeholder(L("Задайте вопрос по базе знаний..."))   # поле чата (у консультанта — своё)
                 box.fill(README_TEXT[LANG]["question"])
                 box.press("Enter")
@@ -700,7 +708,7 @@ def run(out):
                 page.on("request", lambda r: external.append(r.url) if not r.url.startswith(
                     (f"http://localhost:{PORT}", "data:", "blob:")) else None)
                 time.sleep(2.0)
-                page.get_by_role("tab", name=L("🧠 Консультант")).click()
+                page.locator(".st-key-consult_executor label").nth(1).click()
                 time.sleep(1.2)
                 page.screenshot(path=str(out / "consult_empty.png"))
                 box = page.get_by_placeholder(L("Опишите проблему или задачу — например, «нарисуй схему…»"))
@@ -834,7 +842,7 @@ def expert(page, out, shots):
     tall(page, out / "15_card_draft.png", 3000)
     page.get_by_role("button", name="✕ Закрыть").click()
     time.sleep(1.0)
-    page.get_by_role("tab", name="Аудит документа").click()
+    page.locator(".st-key-nav_audit button").evaluate("button => button.click()")
     time.sleep(0.8)
     upload(page, "Загрузить документ на согласование", EXPERT["spec"])
     page.get_by_text("готов к проверке").first.wait_for(timeout=60000)
@@ -853,7 +861,7 @@ def expert(page, out, shots):
 
 def expert_review(page, out, shots):
     """Сохранённый аудит из «📂 Мои аудиты» (его сохранил сценарий audit) и разбор замечаний экспертом."""
-    page.get_by_role("tab", name=L("📋 Аудит документа")).click()
+    page.locator(".st-key-nav_audit button").evaluate("button => button.click()")
     time.sleep(0.8)
     page.get_by_text(L("📂 Мои аудиты")).first.click()
     time.sleep(1.2)
