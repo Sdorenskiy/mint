@@ -772,6 +772,27 @@ def run(out):
                                        "Открывайте только доверенные документы.")).wait_for()
                     page.screenshot(path=str(out / "agent_artifact.png"), full_page=True)
 
+                def agent_documents(page):
+                    page.locator(".st-key-nav_draft button").click()
+                    page.locator(".st-key-draft_executor [role=radiogroup] label").nth(1).click()
+                    task = page.locator(".st-key-ocd_task textarea")
+                    task.wait_for()
+                    task.fill("Synthetic document")
+                    task.press("Control+Enter")
+                    start = page.locator(".st-key-ocd_start button")
+                    start.wait_for()
+                    assert start.is_disabled()
+                    upload(page, L("Документы-основания (необязательно)"), spec)
+                    page.locator(".st-key-ocd_basis").get_by_text(spec.name, exact=True).wait_for()
+                    page.locator(".st-key-nav_consult button").click()
+                    page.locator(".st-key-consult_executor").wait_for()
+                    page.locator(".st-key-nav_draft button").click()
+                    page.locator(".st-key-forget_ocd_basis").wait_for()
+                    assert task.input_value() == "Synthetic document"
+                    assert start.is_disabled()
+                    page.screenshot(path=str(out / "agent_documents.png"), full_page=True)
+
+                shots.scenario("agent_documents", agent_documents)
                 shots.scenario("agent_artifact", agent_artifact)
                 shots.scenario("agent_review", agent_review)
                 shots.scenario("sidebar", sidebar, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)

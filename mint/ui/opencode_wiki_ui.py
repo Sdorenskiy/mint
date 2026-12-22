@@ -6,6 +6,7 @@ from ..agent_diagnostics import summarize
 from ..opencode_cli import CliError
 from ..opencode_wiki import WikiJob, wiki_config_candidates, export_diagnostics
 from ..prompts import default_text
+from .prompt_library_ui import render_prompt_library
 from .opencode_artifact_ui import discard_pending, prepare_delivery, show_artifact, show_pending_cleanup_warnings
 
 
@@ -191,8 +192,11 @@ def _show_diagnostics(job, snapshot, summary):
                       read=usage.cache_read, write=usage.cache_write, ms=snapshot.result.elapsed_ms))
 
 
-def _show(job, snapshot, *, prefix="oc_"):
+def _show(job, snapshot, *, prefix="oc_", display_artifact=True):
     summary = summarize(snapshot.counts, snapshot.observations)
+    if snapshot.input_cleanup_ok is False:
+        st.warning(tr("Не удалось удалить временную папку результата. Проверьте её локально:"))
+        st.text(snapshot.input_cleanup_path)
     if snapshot.status == "VERIFYING":
         st.status(tr("Локальная проверка источников и цитат"), state="running", expanded=False)
         if st.button(tr("Отменить проверку"), key=prefix + "cancel_verify"):
@@ -217,7 +221,11 @@ def _show(job, snapshot, *, prefix="oc_"):
         if snapshot.artifact is None:
             _show_answer(answer)
         else:
-            show_artifact(snapshot.artifact, prefix=prefix)
+            if display_artifact or snapshot.artifact.status != "ready":
+                show_artifact(snapshot.artifact, prefix=prefix)
+            elif snapshot.artifact.cleanup_ok is False:
+                st.warning(tr("Не удалось удалить временную папку результата. Проверьте её локально:"))
+                st.text(snapshot.artifact.cleanup_path)
             if answer:
                 with st.expander(tr("Сообщение OpenCode")):
                     st.text(answer)
@@ -397,6 +405,9 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         st.session_state[key] = default
         save()
 
+    if current is None:
+        render_prompt_library("oc_library_" + lang, key, "oc_wiki_question")
+        st.session_state[saved] = st.session_state[key]
     with st.expander(tr("Настройки OpenCode")):
         st.button(tr("Восстановить инструкцию OpenCode"), key="oc_reset", on_click=reset)
         instruction = st.text_area(tr("Инструкция для OpenCode"), key=key, on_change=save)

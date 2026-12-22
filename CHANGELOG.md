@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Documents: optional OpenCode executor, two-part editable prompts with explicit local profiles, optional original template/supporting files, Word generation and separate chat with immutable revisions, acceptance/rejection and rollback.
+
 - Optional OpenCode artifact delivery in Consultant: complete Markdown (the shared delivery mechanism also supports DOCX for Documents), isolated output directory, immutable verified file, local text preview, download and source checks against the file itself.
 
 - Optional OpenCode document review with an isolated conversation for the uploaded revision, Markdown downloads and diagnostics.

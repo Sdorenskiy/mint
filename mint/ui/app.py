@@ -34,7 +34,7 @@ def _navigate(page):
         st.session_state.pop(overlay, None)
 
 
-def _background_status(job, *, audit=False):
+def _background_status(job, *, audit=False, documents=False):
     """Only poll the existing job. Never create or restart a job during navigation."""
     @st.fragment(run_every=1)
     def poll():
@@ -42,11 +42,11 @@ def _background_status(job, *, audit=False):
         if status not in ("RUNNING", "VERIFYING"):
             st.rerun()
             return
-        st.caption(tr("Аудит документа") if audit else tr("Консультант"))
+        st.caption(tr("Документы") if documents else tr("Аудит документа") if audit else tr("Консультант"))
         st.caption(tr("OpenCode выполняет запрос.") if status == "RUNNING"
                    else tr("Локальная проверка источников и цитат"))
         cancel = tr("Отменить проверку") if status == "VERIFYING" else tr("Отменить OpenCode")
-        if st.button(cancel, key="nav_cancel_audit" if audit else "nav_cancel_job", **btn_w):
+        if st.button(cancel, key="nav_cancel_document" if documents else "nav_cancel_audit" if audit else "nav_cancel_job", **btn_w):
             job.cancel()
     poll()
 
@@ -79,7 +79,7 @@ def _retain_inputs(page):
     if page != "draft":
         # Document-specific role, section, prompt and context keys include hashes.
         for key in list(state):
-            if key.startswith(("full_", "wizard_role_", "draft_pilot_role_", "target_review_note_")):
+            if key.startswith(("full_", "wizard_role_", "draft_pilot_role_", "target_review_note_", "ocd_instruction_")) or key in ("ocd_task", "ocd_follow_instruction", "ocd_followup", "ocd_action"):
                 value = state[key]
                 if isinstance(value, str) or (isinstance(value, list) and
                                               all(isinstance(v, (str, int)) for v in value)):
@@ -90,7 +90,7 @@ def _navigation():
     pages = {
         "consult": (tr("Консультант"), "forum"),
         "audit": (tr("Аудит документа"), "fact_check"),
-        "draft": (tr("Документ по шаблону"), "description"),
+        "draft": (tr("Документы"), "description"),
         "review": (tr("Контроль исправлений"), "checklist"),
         "kb": (tr("База знаний"), "folder_open"),
         "graph": (tr("Граф систем"), "hub"),
@@ -145,6 +145,12 @@ def main():
                 _background_status(audit_job, audit=True)
             else:
                 st.caption(tr("OpenCode · результат в Аудите"))
+        document_job = st.session_state.get("ocd_job")
+        if document_job is not None and page != "draft":
+            if document_job.snapshot().status in ("RUNNING", "VERIFYING"):
+                _background_status(document_job, documents=True)
+            else:
+                st.caption(tr("OpenCode · результат в Документах"))
         options = st.expander(tr("Язык и профиль"), expanded=False)
         st.caption(tr("Версия MINT: {v}", v=MINT_VERSION))
     with options:

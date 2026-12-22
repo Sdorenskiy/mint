@@ -1,0 +1,197 @@
+"""Synthetic document workspace, local prompt profiles and full revision lifecycle."""
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mint.agent_artifact import ArtifactError, ArtifactResult, ArtifactWorkspace
+from mint.agent_backend import AgentResult, AgentUsage
+from mint.agent_documents import DocumentInput, DocumentVersions, document_prompt, make_workspace
+from mint.prompt_library import PromptLibrary, PromptProfile
+from mint import opencode_wiki as wiki, opencode_cli as cli
+from test_agent_artifact import docx_bytes
+
+
+class DocumentsTests(unittest.TestCase):
+    def test_prompt_and_bytes_originals_not_indexed(self):
+        data = docx_bytes()
+        inputs = (DocumentInput("template", "A.docx", data),
+                  DocumentInput("basis", "../B.pdf", b"PDF synthetic"),
+                  DocumentInput("basis", "B.pdf", b"other"))
+        ws = make_workspace(inputs, output=True)
+        self.addCleanup(ws.close)
+        prompt = document_prompt("  Instruction {{literal}}\n", "[Task]\n  ", inputs, ws, lang="en")
+        self.assertTrue(prompt.startswith("  Instruction {{literal}}\n\n\n[Task]\n  "))
+        self.assertFalse(list(ws.root.iterdir()))
+        self.assertIn(str(ws.path), prompt)
+        ws.claim()
+        self.assertEqual((ws.root / "input-1.docx").read_bytes(), data)
+        self.assertEqual((ws.root / "input-2.pdf").read_bytes(), b"PDF synthetic")
+        self.assertEqual((ws.root / "input-3.pdf").read_bytes(), b"other")
+        (ws.root / "input-1.docx").write_bytes(b"agent changes its own copy")
+        self.assertEqual(inputs[0].data, data)
+        self.assertFalse(ws.path.exists())
+        self.assertTrue(ws.close())
+        self.assertFalse(ws.root.exists())
+        with self.assertRaises(ArtifactError):
+            ArtifactWorkspace("docx", inputs=[("../outside.docx", data)])
+
+    def test_no_attachments_and_explicit_chat_contract(self):
+        ws = make_workspace((), output=True)
+        self.addCleanup(ws.close)
+        prompt = document_prompt("", "Create", (), ws, lang="en")
+        self.assertTrue(prompt.startswith("Create\n\nOutput mode:"))
+        self.assertNotIn("Local user attachments", prompt)
+        inp = (DocumentInput("current", "current.docx", docx_bytes()),)
+        chat = make_workspace(inp, output=False)
+        self.addCleanup(chat.close)
+        prompt = document_prompt("I", "Q", inp, chat, lang="en")
+        self.assertIn("Answer the follow-up in chat", prompt)
+        self.assertNotIn("Output mode:", prompt)
+        self.assertIsNone(chat.path)
+
+    def test_versions_rejection_rollback_and_exact_edit_input(self):
+        versions = DocumentVersions()
+        def result(data):
+            return ArtifactResult("docx", "ready", data, "text")
+        versions.offer(result(b"first"), base=None)
+        self.assertEqual(versions.current_input()[0].data, b"first")
+        versions.offer(result(b"second"), base=0)
+        self.assertEqual(versions.current_input()[0].data, b"first")
+        with self.assertRaises(ValueError):
+            versions.offer(result(b"wrong"), base=0)
+        versions.reject()
+        versions.offer(result(b"third"), base=0)
+        versions.accept()
+        self.assertEqual(versions.current_input()[0].data, b"third")
+        versions.restore(0)
+        self.assertEqual(versions.current_input()[0].data, b"first")
+        with self.assertRaises(ValueError):
+            versions.restore(1)
+        with self.assertRaises(ValueError):
+            versions.offer(result(b"stale"), base=2)
+        self.assertEqual([v.data for v in versions.items], [b"first", b"second", b"third"])
+
+    def test_worker_input_only_uses_same_session_and_no_empty_answer(self):
+        data = docx_bytes()
+        inputs = (DocumentInput("basis", "example.txt", b"original"),)
+        with tempfile.TemporaryDirectory() as cwd, patch.dict(os.environ, {
+                "MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd}):
+            first = make_workspace(inputs, output=True)
+            chat = make_workspace(inputs + (DocumentInput("current", "doc.docx", data),), output=False)
+            self.addCleanup(first.close)
+            self.addCleanup(chat.close)
+            def run(prompt, **kwargs):
+                if kwargs["session_id"] is None:
+                    self.assertEqual((first.root / "input-1.txt").read_bytes(), b"original")
+                    self.assertTrue(kwargs["allow_empty_text"])
+                    first.path.write_bytes(data)
+                    return AgentResult("", AgentUsage(1, 1, 0, 0, 0), 1, "ses_document")
+                self.assertEqual(kwargs["session_id"], "ses_document")
+                self.assertNotIn("allow_empty_text", kwargs)
+                self.assertEqual((chat.root / "input-2.docx").read_bytes(), data)
+                return AgentResult("Clarification", AgentUsage(1, 1, 0, 0, 0), 1, "ses_document")
+            with patch.object(cli.OpenCodeCliBackend, "run", side_effect=run) as agent:
+                a = wiki.WikiJob("first", approved=True, artifact_workspace=first)
+                a._thread.join(5)
+                self.assertEqual(a.snapshot().artifact.data, data)
+                b = wiki.WikiJob("chat", approved=True, previous=a, artifact_workspace=chat)
+                b._thread.join(5)
+                s = b.snapshot()
+                self.assertEqual(s.status, "DONE")
+                self.assertIsNone(s.artifact)
+                self.assertTrue(s.input_cleanup_ok)
+                self.assertFalse(chat.root.exists())
+                self.assertNotIn(str(chat.root), wiki.export_diagnostics(s))
+                self.assertEqual(agent.call_count, 2)
+
+    def test_prompt_library_exact_explicit_save_update_export_and_corruption(self):
+        profile = PromptProfile("Synthetic", "  I\n{{keep}} ", "\n[Q]\r\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "private"
+            library = PromptLibrary(root)
+            self.assertEqual(library.list(), ({}, 0))
+            self.assertFalse(root.exists())
+            ident = library.save(profile)
+            self.assertEqual(PromptLibrary(root).list(), ({ident: profile}, 0))
+            self.assertEqual(PromptProfile.decode(profile.encode()), profile)
+            changed = PromptProfile("Changed", "I2", "Q2")
+            library.save(changed, identifier=ident, expected=profile)
+            with self.assertRaises(ValueError):
+                library.save(profile, identifier=ident, expected=profile)
+            self.assertEqual(library.list()[0][ident], changed)
+            if os.name == "posix":
+                self.assertEqual((root / (ident + ".json")).stat().st_mode & 0o777, 0o600)
+            (root / "broken.json").write_text("not JSON")
+            self.assertEqual(library.list()[1], 1)
+            library.delete(ident, expected=changed)
+            self.assertEqual(library.list(), ({}, 1))
+            for invalid in (b"[]", b'{"version":true,"name":"x","instruction":"x","task":"q"}'):
+                with self.assertRaises(ValueError):
+                    PromptProfile.decode(invalid)
+
+    def test_streamlit_no_template_chat_and_edit_with_rollback(self):
+        try:
+            from streamlit.testing.v1 import AppTest
+        except ImportError:
+            self.skipTest("Real Streamlit unavailable")
+        data = docx_bytes()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": tmp}), \
+                patch("mint.prompt_library.library_path", return_value=Path(tmp)/"profiles"), \
+                patch.object(cli.OpenCodeCliBackend, "run") as agent:
+            at = AppTest.from_string(
+                "from mint.i18n import set_lang\nset_lang('ru')\n"
+                "from mint.ui.opencode_document_ui import render_agent_documents\nrender_agent_documents()")
+            at.run()
+            self.assertFalse(at.exception)
+            at.radio(key="draft_executor").set_value("opencode").run()
+            self.assertFalse(at.exception)
+            at.text_area(key="ocd_instruction_ru").set_value("Exact I").run()
+            at.text_area(key="ocd_task").set_value("Exact Q").run()
+            at.text_input(key="ocd_library_ru_profile_name").set_value("Synthetic prompt").run()
+            at.button(key="ocd_library_ru_profile_new").click().run()
+            self.assertFalse(at.exception)
+            self.assertEqual(len(PromptLibrary(Path(tmp)/"profiles").list()[0]), 1)
+
+            def submit(expect_file):
+                ws = at.session_state["ocd_workspace"]
+                def run(prompt, **kwargs):
+                    if expect_file:
+                        ws.path.write_bytes(data)
+                    return AgentResult("Done", AgentUsage(1, 1, 0, 0, 0), 1, "ses_document")
+                agent.side_effect = run
+                at.checkbox(key="ocd_approved").check().run()
+                at.button(key="ocd_start").click().run()
+                at.session_state["ocd_job"]._thread.join(5)
+                at.run()
+                self.assertFalse(at.exception)
+                self.assertEqual(bool(agent.call_args.kwargs.get("allow_empty_text")), expect_file)
+
+            submit(True)
+            self.assertTrue(agent.call_args.args[0].startswith("Exact I\n\nExact Q"))
+            self.assertEqual(at.session_state["ocd_versions"].current, 0)
+            at.text_area(key="ocd_followup").set_value("Explain").run()
+            submit(False)
+            self.assertEqual(agent.call_args.kwargs["session_id"], "ses_document")
+            self.assertEqual(len(at.session_state["ocd_versions"].items), 1)
+            at.radio(key="ocd_action").set_value("edit").run()
+            at.text_area(key="ocd_followup").set_value("Revise").run()
+            submit(True)
+            self.assertEqual(at.session_state["ocd_versions"].pending, 1)
+            at.button(key="ocd_accept").click().run()
+            self.assertEqual(at.session_state["ocd_versions"].current, 1)
+            at.button(key="ocd_restore_0").click().run()
+            self.assertEqual(at.session_state["ocd_versions"].current, 0)
+            at.button(key="ocd_new").click().run()
+            self.assertFalse(at.exception)
+            self.assertNotIn("ocd_job", at.session_state)
+            self.assertEqual(agent.call_count, 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
