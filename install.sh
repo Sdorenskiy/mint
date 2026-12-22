@@ -33,7 +33,24 @@ fail() {
     exit 1
 }
 
-# 1. Python 3.10+
+# A pilot archive has an independent root marker, so missing both wheel metadata
+# files (or the entire wheel directory) cannot silently select a normal install.
+PILOT=""
+if [ -e MINT-OFFLINE-PILOT ] || [ -L MINT-OFFLINE-PILOT ] || { [ -n "$WHEELS" ] &&
+    { [ -e "$WHEELS/MINT-PILOT.json" ] || [ -L "$WHEELS/MINT-PILOT.json" ] ||
+      [ -e "$WHEELS/MINT-PILOT.lock" ] || [ -L "$WHEELS/MINT-PILOT.lock" ]; }; }; then
+    PILOT=1
+    [ -n "$WHEELS" ] || fail "Pilot requires explicit Wheels folder / укажите папку Wheels пилота"
+    if [ -d .venv ] && [ -z "$CLEAN" ]; then
+        # The existing environment is authoritative. Never delete it after
+        # selecting its interpreter. For repair use --clean and system CPython 3.11.
+        [ -x .venv/bin/python ] && .venv/bin/python -m pip --version >/dev/null 2>&1 ||
+            fail "Incomplete pilot .venv; repair with --clean / неполное окружение, используйте --clean"
+        PY=.venv/bin/python
+    fi
+fi
+
+# 1. Python 3.10+ (exact pilot target is checked below)
 if ! "$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
     fail "Python 3.10+ is required, found: $("$PY" --version 2>&1). See docs/INSTALL.md" \
          "Нужен Python 3.10 или новее, найден: $("$PY" --version 2>&1). Astra Linux 1.7 — см. docs/ru/INSTALL.md"
@@ -43,13 +60,8 @@ REQ=requirements.txt
 if [ -n "$WHEELS" ] && [ ! -d "$WHEELS" ]; then
     fail "Folder not found: $WHEELS / папка не найдена: $WHEELS"
 fi
-PILOT=""
-if [ -n "$WHEELS" ] && { [ -e "$WHEELS/MINT-PILOT.json" ] || [ -e "$WHEELS/MINT-PILOT.lock" ]; }; then
+if [ -n "$PILOT" ]; then
     "$PY" tools/offline_bundle.py verify "$WHEELS" || fail "Invalid pilot bundle / неверный офлайн-комплект"
-    if [ -x .venv/bin/python ] && [ -z "$CLEAN" ]; then
-        .venv/bin/python tools/offline_bundle.py verify "$WHEELS" || fail "Incompatible existing .venv / несовместимое окружение .venv"
-    fi
-    PILOT=1
 fi
 echo "Python: $("$PY" --version 2>&1); packages: $REQ${WHEELS:+; offline bundle: $WHEELS}"
 
@@ -57,6 +69,7 @@ echo "Python: $("$PY" --version 2>&1); packages: $REQ${WHEELS:+; offline bundle:
 #    .venv: пересоздаётся по --clean или если она неполная (без pip — например, после прерванной первой попытки)
 [ -n "$CLEAN" ] && rm -rf .venv
 if [ -d .venv ] && ! .venv/bin/python -m pip --version >/dev/null 2>&1; then
+    [ -z "$PILOT" ] || fail "Incomplete pilot .venv; repair with --clean / неполное окружение, используйте --clean"
     echo "Incomplete .venv (no pip) — recreating / неполная .venv (без pip) — создаю заново"
     rm -rf .venv
 fi
@@ -80,8 +93,13 @@ if [ ! -x .venv/bin/python ]; then
                  "Нет pip для окружения: нет пакета python3-venv, нет системного pip и нет pip-*.whl в ${WHEELS:-wheels}." \
                  "Что сделать: положите pip-*.whl в папку wheels (офлайн-комплект, docs/ru/INSTALL.md) или попросите администратора поставить python3-venv."
         fi
-        .venv/bin/python "$PIPWHL/pip" install -q --no-index "$PIPWHL" \
-            || { rm -rf .venv; fail "Cannot install pip into .venv / не удалось поставить pip в .venv"; }
+        if [ -n "$PILOT" ]; then
+            PIP_CONFIG_FILE=/dev/null .venv/bin/python "$PIPWHL/pip" install --isolated -q --disable-pip-version-check --no-index --no-deps "$PIPWHL" \
+                || { rm -rf .venv; fail "Cannot install pip into .venv / не удалось поставить pip в .venv"; }
+        else
+            .venv/bin/python "$PIPWHL/pip" install -q --no-index "$PIPWHL" \
+                || { rm -rf .venv; fail "Cannot install pip into .venv / не удалось поставить pip в .venv"; }
+        fi
     fi
 fi
 

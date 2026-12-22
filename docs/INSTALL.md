@@ -42,8 +42,14 @@ not authenticity. The usual core requirements and manually assembled Wheels rema
 
 For an update, stop MINT, make a backup and run `bash update.sh /path/to/mint-offline-pilot-linux-x86_64-py311.zip`
 from the existing MINT folder. The configuration and knowledge base are retained, but no transactional
-rollback is promised if installation fails. Older updaters check the wheel bundle only after copying code.
-Keep the ZIP separately; its wheel folder is not copied into the working directory.
+rollback is promised if installation fails. A healthy existing virtual environment selects the Python interpreter even if the system Python differs.
+The new updater refuses an incompatible or incomplete environment before copying files.
+The old updater in 21.4.54 cannot validate before copying; for the first upgrade extract the archive
+and run `.venv/bin/python /path/to/mint-main/tools/offline_bundle.py verify /path/to/mint-main/wheels`
+from the existing MINT folder before proceeding with the usual update.sh.
+The retained `MINT-OFFLINE-PILOT` marker requires verified Wheels; an explicit `SKIP_INSTALL=1`
+permits source-only updates when dependencies need no changes. A damaged pilot must not silently
+become a normal or online installation. Keep the ZIP separately; its wheel folder is not copied.
 
 ## What install.sh and run_mint.sh are for
 

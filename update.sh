@@ -68,8 +68,22 @@ SRC=$(cd "$SRC" && pwd)
 if [ -z "$WHEELS" ] && [ -d "$SRC/wheels" ]; then
     WHEELS="$SRC/wheels"
 fi
-if [ -n "$WHEELS" ] && { [ -e "$WHEELS/MINT-PILOT.json" ] || [ -e "$WHEELS/MINT-PILOT.lock" ]; }; then
+PILOT=""
+if [ -e "$SRC/MINT-OFFLINE-PILOT" ] || [ -L "$SRC/MINT-OFFLINE-PILOT" ] ||
+    { [ -n "$WHEELS" ] && { [ -e "$WHEELS/MINT-PILOT.json" ] || [ -L "$WHEELS/MINT-PILOT.json" ] ||
+      [ -e "$WHEELS/MINT-PILOT.lock" ] || [ -L "$WHEELS/MINT-PILOT.lock" ]; }; }; then
+    PILOT=1
+elif [ -z "$SKIP_INSTALL" ] && { [ -e MINT-OFFLINE-PILOT ] || [ -L MINT-OFFLINE-PILOT ]; }; then
+    # A previously installed pilot must not become an online update by accident.
+    PILOT=1
+fi
+if [ -n "$PILOT" ]; then
+    [ -n "$WHEELS" ] || fail "Pilot requires Wheels / для пилота нужна папка Wheels"
     "$PY" "$SRC/tools/offline_bundle.py" verify "$WHEELS" || fail "Invalid pilot bundle / неверный офлайн-комплект"
+    if [ -z "$SKIP_INSTALL" ] && [ -d .venv ]; then
+        [ -x .venv/bin/python ] && .venv/bin/python -m pip --version >/dev/null 2>&1 ||
+            fail "Incomplete pilot .venv; repair before update / восстановите окружение перед обновлением"
+    fi
 fi
 
 ver() { sed -n 's/^MINT_VERSION = "\(.*\)"/\1/p' "$1" 2>/dev/null; }
@@ -117,7 +131,9 @@ if [ -n "$NEO4J" ] && [ -n "$WHEELS" ]; then
     fi
     export MINT_NEO4J_BUNDLE_DIR
 fi
-if [ -n "$WHEELS" ]; then
+if [ -n "$PILOT" ]; then
+    PYTHON="$PY" ./install.sh "$WHEELS" $NEO4J
+elif [ -n "$WHEELS" ]; then
     ./install.sh "$WHEELS" $NEO4J
 else
     ./install.sh $NEO4J

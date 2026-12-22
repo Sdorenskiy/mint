@@ -118,6 +118,41 @@ check(r.returncode != 0 and "неверный офлайн-комплект" in 
       "проверка пилотного комплекта до копирования кода", r.stdout + r.stderr)
 (NEW / "wheels" / "MINT-PILOT.json").unlink()
 
+print("2c. Независимая метка пилота, даже при потере обеих метаданных или папки Wheels")
+write(NEW / "MINT-OFFLINE-PILOT", "pilot\n")
+# Both metadata files are absent. Verifier must still be invoked and reject.
+r = update(str(NEW))
+check(r.returncode != 0 and "неверный офлайн-комплект" in r.stdout
+      and 'MINT_VERSION = "99.0"' in (OLD / "mint" / "version.py").read_text(encoding="utf-8"),
+      "метка не позволяет перейти к обычным Wheels", r.stdout + r.stderr)
+shutil.copy(harness.ROOT / "install.sh", NEW / "install.sh")
+r = subprocess.run(["sh", str(NEW / "install.sh"), "wheels"], cwd=NEW, capture_output=True, text=True,
+                   env={**os.environ, "PYTHON": sys.executable})
+check(r.returncode != 0 and "неверный офлайн-комплект" in r.stdout and not (NEW / ".venv").exists(),
+      "прямая установка повреждённого пилота не создаёт окружение", r.stdout + r.stderr)
+r = subprocess.run(["sh", str(NEW / "install.sh")], cwd=NEW, capture_output=True, text=True)
+check(r.returncode != 0 and "укажите папку Wheels" in r.stdout and not (NEW / ".venv").exists(),
+      "прямая установка пилота без Wheels не обращается к PyPI", r.stdout + r.stderr)
+shutil.rmtree(NEW / "wheels")
+r = update(str(NEW))
+check(r.returncode != 0 and "нужна папка Wheels" in r.stdout
+      and 'MINT_VERSION = "99.0"' in (OLD / "mint" / "version.py").read_text(encoding="utf-8"),
+      "отсутствующая папка не запускает онлайн-установку", r.stdout + r.stderr)
+
+# The existing venv is deliberately used for verification and passed to install, even
+# when the system interpreter setting points to an unusable executable.
+write(NEW / "wheels" / "MINT-PILOT.json", "{}")
+write(NEW / "tools" / "offline_bundle.py", "raise SystemExit(0)\n")
+write(OLD / ".venv" / "bin" / "python", "#!/bin/sh\nexit 0\n")
+(OLD / ".venv" / "bin" / "python").chmod(0o755)
+write(NEW / "install.sh", '#!/bin/sh\nprintf "%s\\n" "$PYTHON" > chosen-python.txt\n')
+r = update(str(NEW), env={"PYTHON": "/bin/false"})
+check(r.returncode == 0 and (OLD / "chosen-python.txt").read_text().strip() == ".venv/bin/python",
+      "проверка и установка используют один Python", r.stdout + r.stderr)
+shutil.copy(harness.ROOT / "update.sh", OLD / "update.sh")
+(OLD / "MINT-OFFLINE-PILOT").unlink()
+(NEW / "MINT-OFFLINE-PILOT").unlink()
+
 print("3. Ошибки")
 r = update(str(W / "nothing.zip"))
 check(r.returncode != 0 and "не найдено" in r.stdout, "нет архива — понятная ошибка", r.stdout)
