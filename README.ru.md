@@ -97,6 +97,8 @@ flowchart TB
 Нужен Python 3.10 или новее. Подробно, в том числе для Astra Linux, Windows и установки без интернета, —
 в [docs/ru/INSTALL.md](docs/ru/INSTALL.md).
 
+**Пилот в закрытом контуре:** [быстрая установка и обновление](docs/ru/PILOT.md) (Linux x86_64, Python 3.11).
+
 ```bash
 ./install.sh                         # Windows: install.bat — ставит пакеты в .venv, создаёт .env
 #   впишите в .env адреса API (LLM_API_URL, EMBED_API_URL) и ключ (LLM_API_KEY)

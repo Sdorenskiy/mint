@@ -100,6 +100,8 @@ reproduced.
 Python 3.10 or newer is required. Full instructions, including Windows, Linux and offline installation, are in
 [docs/INSTALL.md](docs/INSTALL.md).
 
+**Offline pilot:** [quick installation and update](docs/PILOT.md) (Linux x86_64, Python 3.11).
+
 ```bash
 git clone https://github.com/Sdorenskiy/mint.git && cd mint
 ./install.sh                         # Windows: install.bat — installs packages into .venv, creates .env
