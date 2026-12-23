@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Documents: compact session continuation, editable action-specific prompts, original assignment as an attachment and automatic current-version selection with rollback.
+
 - OpenCode MCP inventory and manual refresh in three workspaces. Documents now has a dedicated editable instruction.
 
 - Offline pilot: quick-start guides in the distribution, build provenance, explicit local install check and disconnected loopback launcher smoke; upgrade tests preserve the OpenCode project and prompt-library data.

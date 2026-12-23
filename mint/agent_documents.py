@@ -17,11 +17,14 @@ class DocumentInput:
     data: bytes
 
     def __post_init__(self):
-        if self.role not in ("template", "basis", "current") or not self.name or not self.data:
+        if self.role not in ("template", "basis", "current", "assignment") or not self.name or not self.data:
             raise ValueError("invalid_input")
         if not isinstance(self.data, bytes) or self.extension not in ("docx", "pdf", "txt", "md"):
             raise ValueError("invalid_input")
         if self.role in ("template", "current") and self.extension != "docx":
+            raise ValueError("invalid_input")
+
+        if self.role == "assignment" and self.extension != "txt":
             raise ValueError("invalid_input")
 
     @property
@@ -34,7 +37,7 @@ def make_workspace(documents, *, output):
     return ArtifactWorkspace("docx" if output else None, inputs=inputs)
 
 
-def document_prompt(instruction, task, documents, workspace, *, lang, editing=False):
+def document_prompt(instruction, task, documents, workspace, *, lang, editing=False, mode_instruction=None):
     """Two editable fields remain verbatim; only visible technical contracts follow."""
     prompt = instruction + "\n\n" + task if instruction else task
     if tuple(doc.data for doc in documents) != tuple(data for _, data in workspace.inputs):
@@ -47,50 +50,50 @@ def document_prompt(instruction, task, documents, workspace, *, lang, editing=Fa
                                  {"files": json.dumps(mapping, ensure_ascii=False)},
                                  name="opencode_document_inputs")
     if editing:
-        prompt += "\n\n" + default_text("opencode_document_edit", lang)
+        prompt += "\n\n" + (default_text("opencode_document_edit", lang) if mode_instruction is None else mode_instruction)
+    if editing or workspace.kind is None:
+        prompt += "\n\n" + default_text("opencode_document_current", lang)
     if workspace.kind is not None:
         prompt += "\n\n" + fill(default_text("opencode_artifact_delivery", lang),
                                  {"format": "Word (.docx)", "path": str(workspace.path)},
                                  name="opencode_artifact_delivery")
     else:
-        prompt += "\n\n" + default_text("opencode_document_chat", lang)
+        prompt += "\n\n" + (default_text("opencode_document_chat", lang) if mode_instruction is None else mode_instruction)
+        prompt += "\n\n" + default_text("opencode_document_no_write", lang)
     return prompt
 
 
+def followup_inputs(documents, original_task, versions):
+    """Make the original assignment available after compaction or explicit restart."""
+    assignment = (DocumentInput("assignment", "assignment.txt", original_task.encode("utf-8")),)
+    return documents + assignment + versions.current_input()
+
+
+def followup_prompt(original_instruction, question, documents, workspace, *, lang,
+                    continuing, editing, mode_instruction=None):
+    """Only replay the base instruction when starting an explicitly new session."""
+    return document_prompt("" if continuing else original_instruction, question, documents,
+                           workspace, lang=lang, editing=editing, mode_instruction=mode_instruction)
+
+
 class DocumentVersions:
-    """Immutable captured revisions; explicit decisions never change their bytes."""
+    """Successful results become current; previous immutable bytes remain restorable."""
     def __init__(self):
         self.items = []
-        self.decisions = []
+        self.bases = []
         self.current = None
-        self.pending = None
 
     def offer(self, artifact, *, base):
-        if (self.pending is not None or base != self.current or not isinstance(artifact, ArtifactResult)
+        if (base != self.current or not isinstance(artifact, ArtifactResult)
                 or artifact.kind != "docx" or artifact.status != "ready" or not artifact.data):
             raise ValueError("invalid_revision")
         self.items.append(artifact)
-        self.decisions.append("pending")
-        self.pending = len(self.items) - 1
-        if self.current is None:
-            self.accept()
-        return len(self.items) - 1
-
-    def accept(self):
-        if self.pending is None:
-            raise ValueError("no_pending")
-        self.current = self.pending
-        self.decisions[self.current] = "accepted"
-        self.pending = None
-
-    def reject(self):
-        if self.pending is None:
-            raise ValueError("no_pending")
-        self.decisions[self.pending] = "rejected"
-        self.pending = None
+        self.bases.append(base)
+        self.current = len(self.items) - 1
+        return self.current
 
     def restore(self, index):
-        if self.pending is not None or index not in range(len(self.items)) or self.decisions[index] != "accepted":
+        if index not in range(len(self.items)):
             raise ValueError("invalid_revision")
         self.current = index
 
