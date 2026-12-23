@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Documents: single conversation with Word version cards, on-demand structured Word preview, direct downloads and restorable history.
+
 - Documents: compact session continuation, editable action-specific prompts, original assignment as an attachment and automatic current-version selection with rollback.
 
 - OpenCode MCP inventory and manual refresh in three workspaces. Documents now has a dedicated editable instruction.
