@@ -225,3 +225,11 @@ Specify the task and edit the same two-part prompt used by the Wiki conversation
 After the first successful document, ask a follow-up without changing Word, or explicitly request a new revision. Both receive the accepted Word bytes and original attachments, with the same explicit agent session when available. Accept/reject a proposed revision before the next turn; compare extracted text (not formatting) and restore any previously accepted revision. Failed/cancelled requests do not change the accepted document. If continuation is unavailable, check the previous task and explicitly start a new session for the same document. History and all accepted/rejected file copies are memory-only in MINT; download them before reload/new document. Every turn has a technical report.
 
 The shared prompt library in OpenCode's Consultant, Documents and Audit forms stores two editable fields (instruction + task, or instruction + criteria for Audit) on explicit Save only. JSON under the current user's home directory, `~/.mint/prompt-library`, is outside the application and Wiki; it is not encrypted. Save as new, update the loaded profile, import into fields without submitting, export or explicitly delete. Never include secrets or distribute private prompts; no automatic loading or overwriting of the shipped prompts. For single-user trusted local use; update MINT does not touch this directory. Native MINT prompt settings remain independent.
+
+### OpenCode MCP servers (PR142)
+
+Selecting OpenCode in Consultant, Audit or Documents first runs `opencode mcp list` with the agent environment and working directory. This may start configured servers. The timestamped session snapshot is shared across these views. Refresh after configuration changes. Only the status probe has a ten-second timeout. Failure does not block requests.
+
+Wiki paths come from configuration. Request diagnostics match terminal tool names against server names captured at submission, including failed calls. This is indirect evidence. Opaque execute events can hide calls. Neither raw output nor the inventory is added to the downloadable report.
+
+Documents has a dedicated editable default covering sources, templates and verification. Loading a saved pair still replaces both fields. Consultant and Audit defaults are unchanged.

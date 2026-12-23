@@ -1087,3 +1087,7 @@ opencode_document_edit: |-
 
 opencode_document_chat: |-
   Answer the follow-up in chat; do not write a new document revision. If current is supplied, refer to that accepted revision.
+
+opencode_document_instruction: |-
+  Draft the document or section requested by the user. Respect the scope of work and the structure of any supplied template. Use the specified supporting documents and check their revisions. For Wiki sources use MINT MCP, consulting list_documents, search and read_document for additional information as needed. Check status and reading completeness. Distinguish source requirements from proposals and open questions.
+  Before delivery verify conclusions, quotations, conditions and exceptions against the original sources. Identify the documents and sections supporting material requirements. Respect their scope of applicability. Flag conflicts, gaps and tool errors affecting the result. An empty search alone does not establish that a requirement is absent.

@@ -11,7 +11,7 @@ from ..prompts import default_audit_focus, default_text, get_profile
 from .common import session_upload
 from .agent_form_ui import executor_choice, remember_fields, restore_field, text_field
 from .prompt_library_ui import render_prompt_library
-from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress
+from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress, inventory_names
 
 
 def _instruction():
@@ -30,7 +30,7 @@ def _new_review():
 
 def _submit(prompt, label, *, approved, previous=None):
     try:
-        job = WikiJob(prompt, approved=approved, previous=previous)
+        job = WikiJob(prompt, inventory_names=inventory_names(), approved=approved, previous=previous)
     except CliError as exc:
         st.error(tr("OpenCode: запрос не завершён ({code}).", code=exc.code))
         return
@@ -83,10 +83,6 @@ def _prepare():
             remember_fields(key)
         st.button(tr("Восстановить инструкцию OpenCode"), key="oca_reset", on_click=reset)
         instruction = text_field(tr("Инструкция для OpenCode"), key, height=150)
-    try:
-        show_configured_wiki(*wiki_config_candidates())
-    except CliError as exc:
-        st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=exc.code))
     prompt = (instruction + "\n\n" + tr("Критерии аудита") + "\n" + criteria + "\n\n"
               + tr("Особое внимание") + "\n" + focus + "\n\n" + tr("Текст документа")
               + " (" + upload.name + ")\n" + body)
@@ -155,6 +151,11 @@ def render_agent_review():
     st.subheader(tr("Аудит документа · OpenCode"))
     st.caption(tr("Экспериментальный черновик. OpenCode использует свой профиль MCP и может сохранять сессию. "
                   "Вложение передаётся как извлечённый текст через stdin. Штатный аудит MINT не изменяется."))
+    if not active and wiki_ui_enabled():
+        try:
+            show_configured_wiki(*wiki_config_candidates(), prefix="oca")
+        except CliError as exc:
+            st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=exc.code))
     if job is None:
         _prepare()
     else:

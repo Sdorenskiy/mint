@@ -146,6 +146,9 @@ class DocumentsTests(unittest.TestCase):
                 "MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": tmp}), \
                 patch("mint.prompt_library.library_path", return_value=Path(tmp)/"profiles"), \
                 patch.object(cli.OpenCodeCliBackend, "run") as agent:
+            no_cli = patch("mint.opencode_inventory.cli_executable", side_effect=cli.CliError("CLI_NOT_FOUND"))
+            no_cli.start()
+            self.addCleanup(no_cli.stop)
             at = AppTest.from_string(
                 "from mint.i18n import set_lang\nset_lang('ru')\n"
                 "from mint.ui.opencode_document_ui import render_agent_documents\nrender_agent_documents()")
@@ -153,6 +156,7 @@ class DocumentsTests(unittest.TestCase):
             self.assertFalse(at.exception)
             at.radio(key="draft_executor").set_value("opencode").run()
             self.assertFalse(at.exception)
+            self.assertIn("документы-основания", at.text_area(key="ocd_instruction_ru").value)
             at.text_area(key="ocd_instruction_ru").set_value("Exact I").run()
             at.text_area(key="ocd_task").set_value("Exact Q").run()
             at.radio(key="draft_executor").set_value("mint").run()
