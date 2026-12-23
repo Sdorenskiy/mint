@@ -38,6 +38,13 @@ drift = {k: v for k, v in rules.items() if v[0] != v[1]}
 check(not drift, "правил (пунктов списка) в каждом промпте поровну на двух языках — правило не добавлено только в "
                  "одну версию", str(drift))
 
+for lang, catalogue in (("ru", ru), ("en", en)):
+    wiki = catalogue["opencode_wiki_instruction"]
+    document = catalogue["opencode_document_instruction"]
+    check(document.startswith(wiki + "\n\n"), f"{lang}: общая инструкция MCP сохранена в документах")
+    markers = ("диагностику", "Не обрезай", "постраничного") if lang == "ru" else ("diagnostics", "Do not arbitrarily truncate", "pagination")
+    check(all(marker in wiki for marker in markers), f"{lang}: структура, полнота и страницы MCP")
+
 print("2. [unit] Подстановки")
 check(P.fill("a {{x}} b {{y}}", {"x": "{{y}}", "y": 1}) == "a {{y}} b 1",
       "подставленный текст (документ, вопрос) не разбирается повторно")
