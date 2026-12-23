@@ -15,6 +15,61 @@ from test_opencode_cli import event, sample
 
 
 class WikiTests(unittest.TestCase):
+    def test_inventory_only_safe_status_rows(self):
+        from mint import opencode_inventory as inv
+        def run(argv, **kwargs):
+            self.assertEqual(argv, ["agent", "mcp", "list"])
+            self.assertEqual(kwargs["cwd"], "project")
+            self.assertEqual(kwargs["env"], {"HOME": "test"})
+            for line in ("✓ expert-system  connected", "\033[32m✓ mint\033[0m connected",
+                         "  https://secret", "✗ broken failed", "disabled-service disabled",
+                         "mint-extra disconnected", "✓ expert-system connected"):
+                kwargs["on_line"](line.encode())
+        with patch.object(inv, "cli_executable", return_value="agent"), patch.object(inv, "_run_process", run):
+            result = inv.probe("project", {"HOME": "test"})
+        self.assertTrue(result.incomplete)
+        self.assertNotIn("secret", repr(result))
+        self.assertEqual(dict(result.rows), {"expert-system": "connected", "mint": "connected",
+                         "broken": "failed", "disabled-service": "disabled", "mint-extra": "disconnected"})
+        with patch.object(inv, "cli_executable", side_effect=cli.CliError("CLI_NOT_FOUND")):
+            self.assertTrue(inv.probe("project", {}).unavailable)
+
+    def test_inventory_evidence(self):
+        from mint.opencode_inventory import reported_servers
+        names = ("mint", "mint_doc", "expert-system", "idle")
+        obs = trace.observe_tools({"tool": "execute", "state": {"status": "completed",
+              "metadata": {"metadata": {"toolCalls": [{"tool": "expert-system.ask", "status": "error"}]}}}}, ())
+        self.assertEqual(reported_servers(obs, names), ["expert-system"])
+        direct = trace.observe_tool({"tool": "mcp__mint__search", "state": {"status": "completed"}}, ())
+        self.assertEqual(reported_servers([direct], names), ["mint"])
+        for tool in ("mint_doc_read", "mintish.search", "execute"):
+            item = trace.observe_tool({"tool": tool, "state": {"status": "completed"}}, ())
+            self.assertFalse(reported_servers([item], names))
+
+    def test_inventory_session_refresh(self):
+        try:
+            from streamlit.testing.v1 import AppTest
+        except ImportError:
+            self.skipTest("Real Streamlit unavailable")
+        from mint.opencode_inventory import Inventory
+        with tempfile.TemporaryDirectory() as cwd, patch.dict(os.environ, {
+                "MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd}), patch(
+                "mint.ui.opencode_wiki_ui.probe", return_value=Inventory((("expert-system", "connected"),), "now")) as probe:
+            no_cli = patch("mint.opencode_inventory.cli_executable", side_effect=cli.CliError("CLI_NOT_FOUND"))
+            no_cli.start()
+            self.addCleanup(no_cli.stop)
+            at = AppTest.from_string("from mint.ui.opencode_wiki_ui import show_configured_wiki\n"
+                                     "show_configured_wiki((),False)\nshow_configured_wiki((),False,prefix='oca')")
+            at.run().run()
+            self.assertFalse(at.exception)
+            self.assertEqual(probe.call_count, 1)
+            self.assertTrue(any("expert-system" in t.value for t in at.text))
+            at.button(key="oc_mcp_refresh").click().run()
+            self.assertEqual(probe.call_count, 2)
+            with patch.dict(os.environ, {"OPENCODE_CONFIG": "different"}):
+                at.run()
+                self.assertEqual(probe.call_count, 3)
+
     def test_review_ui_separate_session_full_text_followup_and_replacement(self):
         try:
             from streamlit.testing.v1 import AppTest
@@ -28,6 +83,9 @@ class WikiTests(unittest.TestCase):
                 AgentResult("Clarification", AgentUsage(1, 2, 0, 0, 0), 10, "ses_review123"),
                 cli.CliError("CLI_EXIT_FAILED"),
                 AgentResult("New", AgentUsage(1, 2, 0, 0, 0), 10, "ses_new123")]
+            no_cli = patch("mint.opencode_inventory.cli_executable", side_effect=cli.CliError("CLI_NOT_FOUND"))
+            no_cli.start()
+            self.addCleanup(no_cli.stop)
             at = AppTest.from_string(
                 "from mint.i18n import set_lang\nset_lang('ru')\n"
                 "from mint.ui.opencode_audit_ui import render_agent_review\nrender_agent_review()")
@@ -819,6 +877,9 @@ class WikiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as cwd, \
              patch.dict(os.environ, {"MINT_OPENCODE_UI": "1", "MINT_OPENCODE_CWD": cwd}), \
              patch.object(cli.OpenCodeCliBackend, "run", return_value=result) as run:
+            no_cli = patch("mint.opencode_inventory.cli_executable", side_effect=cli.CliError("CLI_NOT_FOUND"))
+            no_cli.start()
+            self.addCleanup(no_cli.stop)
             at = AppTest.from_string(
                 "from mint.i18n import set_lang\nset_lang('ru')\n"
                 "from mint.ui.opencode_wiki_ui import render_opencode_wiki\nrender_opencode_wiki()")
@@ -901,6 +962,9 @@ class WikiTests(unittest.TestCase):
             contents = json.dumps({"mcp": {"mint": {"command": ["python", "-m", "mint.wiki_mcp",
                                                                   "--kb-dir", agent_path]}}})
             config.write_text(contents, encoding="utf-8")
+            no_cli = patch("mint.opencode_inventory.cli_executable", side_effect=cli.CliError("CLI_NOT_FOUND"))
+            no_cli.start()
+            self.addCleanup(no_cli.stop)
             at = AppTest.from_string(
                 "from mint.config import Settings\nfrom mint.i18n import set_lang\nset_lang('ru')\n"
                 "from mint.ui.tab_consult import render_consult_tab\n"

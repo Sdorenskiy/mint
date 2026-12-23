@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- OpenCode MCP inventory and manual refresh in three workspaces. Documents now has a dedicated editable instruction.
+
 - Offline pilot: quick-start guides in the distribution, build provenance, explicit local install check and disconnected loopback launcher smoke; upgrade tests preserve the OpenCode project and prompt-library data.
 
 - Unified agent executor and form state across Consultant, Audit and Documents. Keep edited drafts on navigation, collapse MCP configuration paths, and keep background cancellation accessible when a service page is open. No changes to prompts or execution.

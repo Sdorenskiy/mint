@@ -6,6 +6,8 @@ import streamlit as st
 from ..i18n import get_lang, tr
 from ..agent_diagnostics import summarize
 from ..opencode_cli import CliError
+from ..opencode_inventory import probe, reported_servers
+from ..opencode_wiki import inventory_context
 from ..opencode_wiki import WikiJob, wiki_config_candidates, export_diagnostics
 from ..prompts import default_text
 from .prompt_library_ui import render_prompt_library
@@ -29,7 +31,42 @@ def _show_candidates(candidates, unavailable):
         st.caption(tr("Часть настроек не удалось прочитать; проверка может быть неполной."))
 
 
-def show_configured_wiki(candidates, unavailable, *, mint_kb_path=None):
+def inventory_names():
+    cached = st.session_state.get("oc_mcp_inventory")
+    if cached and cached[0] == inventory_context()[0]:
+        return tuple(name for name, _ in cached[1].rows)
+    return ()
+
+
+def _inventory(prefix):
+    identity, cwd, env = inventory_context()
+    cached = st.session_state.get("oc_mcp_inventory")
+    refresh = st.button(tr("Обновить статус подключений"), key=prefix + "_mcp_refresh")
+    if refresh or not cached or cached[0] != identity:
+        with st.spinner(tr("Проверяю подключения OpenCode…")):
+            cached = (identity, probe(cwd, env))
+        st.session_state["oc_mcp_inventory"] = cached
+    result = cached[1]
+    st.caption(tr("По данным OpenCode на {time}", time=result.checked))
+    if result.unavailable:
+        st.info(tr("Статус MCP неизвестен. Проверьте opencode mcp list в рабочей папке OpenCode."))
+    elif not result.rows:
+        st.caption(tr("OpenCode не нашёл настроенных серверов MCP."))
+    labels = {
+        "connected": tr("Подключён"), "disconnected": tr("Нет подключения"),
+        "not connected": tr("Нет подключения"), "disabled": tr("Отключён в настройках"),
+        "failed": tr("Сбой подключения"), "error": tr("Сбой подключения"),
+        "needs authentication": tr("Требуется авторизация"), "needs auth": tr("Требуется авторизация"),
+        "connecting": tr("Идёт подключение"), "unknown": tr("Статус неизвестен"),
+        "offline": tr("Нет подключения"), "enabled": tr("Включён в настройках"),
+    }
+    for name, status in result.rows:
+        st.text(f"{name} · {labels.get(status, status)}")
+    if result.incomplete:
+        st.caption(tr("Часть вывода OpenCode не распознана. Список может быть неполным."))
+
+
+def show_configured_wiki(candidates, unavailable, *, mint_kb_path=None, prefix="oc"):
     """Common concise configuration summary; actual use is reported after execution."""
     paths = sorted({c.path for c in candidates if c.enabled})
     if paths:
@@ -39,7 +76,8 @@ def show_configured_wiki(candidates, unavailable, *, mint_kb_path=None):
         st.info(tr("В доступных файлах настроек не найдены явные пути MCP MINT."))
     if any(c.missing_hash for c in candidates):
         st.warning(tr("В локальных настройках Вики есть база с документами без хеша. Подробности в диагностике."))
-    with st.expander(tr("Настроенные MCP Вики")):
+    with st.expander(tr("MCP-серверы OpenCode")):
+        _inventory(prefix)
         if mint_kb_path is not None:
             st.caption(tr("База MINT: {path}", path=str(mint_kb_path)))
         _show_candidates(candidates, unavailable)
@@ -159,6 +197,12 @@ def _show_diagnostics(job, snapshot, summary):
     st.caption(tr("События: {events}; вызовы инструментов: {tools}; неизвестные события: {unknown}",
                   events=events, tools=tools, unknown=unknown))
     st.caption(tr("Прямые вызовы MCP, права инструментов и модель независимо не проверены."))
+    names = reported_servers(snapshot.observations, snapshot.inventory_names)
+    st.caption(tr("MCP по именам инструментов в этом запросе (включая ошибки)"))
+    if names:
+        st.text(", ".join(names))
+    else:
+        st.caption(tr("По событиям и списку серверов определить обращения не удалось."))
     unresolved = summary.unresolved_results
     errors = summary.observed_errors
     st.caption(tr("Событий execute с неясным составом результатов: {unknown}; обнаруженных ошибок результатов: {errors}.",
@@ -430,7 +474,7 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
     show_pending_cleanup_warnings()
     if st.button(tr("Создать файл OpenCode") if workspace is not None else tr("Спросить OpenCode"), key="oc_start", type="primary", disabled=not (approved and question.strip() and delivery_ok)):
         try:
-            new_job = WikiJob(prompt, approved=approved, capture_events=capture, measure_wiki=measure, previous=job,
+            new_job = WikiJob(prompt, inventory_names=inventory_names(), approved=approved, capture_events=capture, measure_wiki=measure, previous=job,
                               **({"artifact_workspace": workspace} if workspace is not None else {}))
             # Job now owns the one-use folder, not the Streamlit form.
             st.session_state.pop("oc_pending_artifact", None)

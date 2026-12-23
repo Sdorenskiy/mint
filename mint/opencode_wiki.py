@@ -47,6 +47,7 @@ class WikiSnapshot:
     artifact: ArtifactResult | None = None
     input_cleanup_ok: bool | None = None
     input_cleanup_path: str = ""
+    inventory_names: tuple = ()
 
     def split_answer(self):
         """Separate a terminal text-only step; never discard ambiguous text."""
@@ -131,6 +132,14 @@ def _corporate_environment():
     return env
 
 
+def inventory_context():
+    cwd = wiki_work_directory()
+    env = _corporate_environment()
+    # Keep only a fingerprint in session state. Never cache environment values.
+    identity = sha256(json.dumps([os.path.realpath(cwd), env], sort_keys=True).encode()).digest()
+    return identity, cwd, env
+
+
 def wiki_config_candidates():
     """Read local candidate manifests only; no runtime or gateway calls."""
     candidates, unavailable = configured_wikis(wiki_work_directory(), _corporate_environment())
@@ -139,11 +148,12 @@ def wiki_config_candidates():
 
 class WikiJob:
     """One explicitly submitted question; worker never calls Streamlit."""
-    def __init__(self, prompt, *, approved=False, capture_events=False, measure_wiki=False, previous=None, artifact_workspace=None):
+    def __init__(self, prompt, *, approved=False, capture_events=False, measure_wiki=False, previous=None, artifact_workspace=None, inventory_names=()):
         if approved is not True:
             raise CliError("EXECUTION_NOT_APPROVED")
         cwd = wiki_work_directory()
         env = _corporate_environment()
+        self._inventory_names = tuple(inventory_names)
         self._cwd = os.path.realpath(cwd)
         # Detect changes to the agent's environment selectors without retaining
         # their values. This cannot certify unchanged on-disk configuration.
@@ -360,4 +370,4 @@ class WikiJob:
                                 tuple(self._steps), self._verification,
                                 round((self._finished - self._started) * 1000)
                                 if self._finished is not None else None, self._wiki_mcp_interval, self._artifact,
-                                self._input_cleanup_ok, self._input_cleanup_path)
+                                self._input_cleanup_ok, self._input_cleanup_path, self._inventory_names)

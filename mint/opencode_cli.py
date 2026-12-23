@@ -191,7 +191,7 @@ def _kill_local(proc):
         proc.wait(timeout=2)
 
 
-def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False, env=None, input_data=None):
+def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False, env=None, input_data=None, merge_stderr=False):
     """Send UTF-8 input via a pipe while reading stdout; no limits or retries."""
     if cancel is not None and cancel.is_set():
         raise CliError("CANCELLED")
@@ -200,7 +200,7 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False, env=None, 
     try:
         proc = subprocess.Popen(argv, cwd=cwd,
                                 stdin=subprocess.PIPE if input_data is not None else subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT if merge_stderr else subprocess.DEVNULL,
                                 shell=False, start_new_session=os.name == "posix", env=env)
     except OSError:
         raise CliError("CLI_START_FAILED") from None
@@ -326,6 +326,17 @@ def _run_process(argv, *, cwd, deadline, cancel, on_line, live=False, env=None, 
         proc.stdout.close()
 
 
+def cli_executable(env):
+    executable = (shutil.which("opencode") if env is None else
+                  shutil.which("opencode", path=env.get("PATH", os.defpath)))
+    if not executable:
+        raise CliError("CLI_NOT_FOUND")
+    executable = os.path.abspath(executable)
+    if os.name == "nt" and not executable.lower().endswith(".exe"):
+        raise CliError("NATIVE_EXE_REQUIRED")
+    return executable
+
+
 class OpenCodeCliBackend:
     """Experimental transport, not a production permission boundary.
 
@@ -365,13 +376,7 @@ class OpenCodeCliBackend:
                 raise CliError("INVALID_SESSION_ID")
             if cwd is None:
                 raise CliError("INVALID_WORK_DIRECTORY")
-        executable = (shutil.which("opencode") if env is None else
-                      shutil.which("opencode", path=env.get("PATH", os.defpath)))
-        if not executable:
-            raise CliError("CLI_NOT_FOUND")
-        executable = os.path.abspath(executable)
-        if os.name == "nt" and not executable.lower().endswith(".exe"):
-            raise CliError("NATIVE_EXE_REQUIRED")
+        executable = cli_executable(env)
         start = monotonic()
         deadline = None if timeout is None else start + timeout
         directory = (tempfile.TemporaryDirectory(prefix="mint-opencode-pilot-")
