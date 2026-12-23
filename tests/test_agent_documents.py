@@ -10,7 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mint.agent_artifact import ArtifactError, ArtifactResult, ArtifactWorkspace
 from mint.agent_backend import AgentResult, AgentUsage
-from mint.agent_documents import DocumentInput, DocumentVersions, document_prompt, make_workspace
+from mint.agent_documents import DocumentInput, DocumentVersions, document_prompt, followup_inputs, followup_prompt, make_workspace
 from mint.prompt_library import PromptLibrary, PromptProfile
 from mint import opencode_wiki as wiki, opencode_cli as cli
 from test_agent_artifact import docx_bytes
@@ -51,32 +51,57 @@ class DocumentsTests(unittest.TestCase):
         self.addCleanup(chat.close)
         prompt = document_prompt("I", "Q", inp, chat, lang="en")
         self.assertIn("Answer the follow-up in chat", prompt)
-        self.assertNotIn("Output mode:", prompt)
+        self.assertNotIn("Word (.docx)", prompt)
         self.assertIsNone(chat.path)
 
-    def test_versions_rejection_rollback_and_exact_edit_input(self):
+    def test_versions_auto_current_rollback_and_exact_edit_input(self):
         versions = DocumentVersions()
-        def result(data):
-            return ArtifactResult("docx", "ready", data, "text")
+        def result(data, status="ready"):
+            return ArtifactResult("docx", status, data, "text")
         versions.offer(result(b"first"), base=None)
-        self.assertEqual(versions.current_input()[0].data, b"first")
         versions.offer(result(b"second"), base=0)
-        self.assertEqual(versions.current_input()[0].data, b"first")
+        self.assertEqual(versions.current_input()[0].data, b"second")
         with self.assertRaises(ValueError):
-            versions.offer(result(b"wrong"), base=0)
+            versions.offer(result(b"stale"), base=0)
         with self.assertRaises(ValueError):
-            versions.restore(0)
-        versions.reject()
-        versions.offer(result(b"third"), base=0)
-        versions.accept()
-        self.assertEqual(versions.current_input()[0].data, b"third")
+            versions.offer(result(b"broken", "invalid_format"), base=1)
+        self.assertEqual(versions.current, 1)
         versions.restore(0)
-        self.assertEqual(versions.current_input()[0].data, b"first")
+        versions.offer(result(b"third"), base=0)
+        self.assertEqual(versions.bases, [None, 0, 0])
+        self.assertEqual(versions.current_input()[0].data, b"third")
+        versions.restore(1)
+        self.assertEqual(versions.current_input()[0].data, b"second")
         with self.assertRaises(ValueError):
-            versions.restore(1)
-        with self.assertRaises(ValueError):
-            versions.offer(result(b"stale"), base=2)
+            versions.restore(3)
         self.assertEqual([v.data for v in versions.items], [b"first", b"second", b"third"])
+
+    def test_continuation_and_restart_exact_context(self):
+        versions = DocumentVersions()
+        versions.offer(ArtifactResult("docx", "ready", docx_bytes(), "text"), base=None)
+        original = "ORIGINAL TASK\n" * 300
+        files = followup_inputs((), original, versions)
+        self.assertEqual(files[0].role, "assignment")
+        self.assertEqual(files[0].data.decode(), original)
+        for editing in (False, True):
+            ws = make_workspace(files, output=editing)
+            self.addCleanup(ws.close)
+            for continuing in (True, False):
+                prompt = followup_prompt("ORIGINAL INSTRUCTION", "New question", files, ws,
+                                         lang="en", continuing=continuing, editing=editing,
+                                         mode_instruction="CUSTOM ACTION")
+                self.assertEqual("ORIGINAL INSTRUCTION" in prompt, not continuing)
+                self.assertNotIn(original, prompt)
+                self.assertIn("CUSTOM ACTION", prompt)
+                self.assertIn('"role": "assignment"', prompt)
+                self.assertIn('"role": "current"', prompt)
+                self.assertIn("current action takes priority", prompt)
+                self.assertEqual("Do not modify the document" in prompt, not editing)
+                self.assertEqual("Word (.docx)" in prompt, editing)
+            ws.claim()
+            self.assertEqual((ws.root / "input-1.txt").read_bytes(), original.encode())
+            self.assertEqual((ws.root / "input-2.docx").read_bytes(), versions.items[0].data)
+            self.assertTrue(ws.close())
 
     def test_worker_input_only_uses_same_session_and_no_empty_answer(self):
         data = docx_bytes()
@@ -191,12 +216,14 @@ class DocumentsTests(unittest.TestCase):
             at.text_area(key="ocd_followup").set_value("Explain").run()
             submit(False)
             self.assertEqual(agent.call_args.kwargs["session_id"], "ses_document")
+            self.assertNotIn("Exact I", agent.call_args.args[0])
+            self.assertNotIn("Exact Q", agent.call_args.args[0])
             self.assertEqual(len(at.session_state["ocd_versions"].items), 1)
             at.radio(key="ocd_action").set_value("edit").run()
             at.text_area(key="ocd_followup").set_value("Revise").run()
             submit(True)
-            self.assertEqual(at.session_state["ocd_versions"].pending, 1)
-            at.button(key="ocd_accept").click().run()
+            self.assertNotIn("Exact I", agent.call_args.args[0])
+            self.assertNotIn("Exact Q", agent.call_args.args[0])
             self.assertEqual(at.session_state["ocd_versions"].current, 1)
             at.button(key="ocd_restore_0").click().run()
             self.assertEqual(at.session_state["ocd_versions"].current, 0)
