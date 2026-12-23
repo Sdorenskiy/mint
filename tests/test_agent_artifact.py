@@ -136,6 +136,54 @@ class ArtifactTests(unittest.TestCase):
         os.mkfifo(ws.path)
         self.assertEqual(ws.collect().status, "unsafe_path")
 
+    def test_structured_word_preview_escapes_markup_and_keeps_body_order(self):
+        from docx import Document
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+        from mint.docx_preview import docx_preview_html
+        doc = Document()
+        doc.add_heading("Section 7.1 <script>alert(1)</script>", 1)
+        run = doc.add_paragraph().add_run("Important & literal")
+        run.bold = True
+        run.italic = True
+        doc.add_paragraph("First bullet", "List Bullet")
+        doc.add_paragraph("Second bullet", "List Bullet")
+        doc.add_paragraph("Numbered item", "List Number")
+        table = doc.add_table(rows=1, cols=3)
+        table.cell(0, 0).merge(table.cell(0, 1)).text = "Merged cell"
+        table.cell(0, 2).text = "Right column"
+        paragraph = doc.add_paragraph("Text after table ")
+        # An ordinary hyperlink may exist in the validated DOCX; its URL must
+        # never become an active resource in the preview.
+        from docx.opc.constants import RELATIONSHIP_TYPE as RT
+        rel = doc.part.relate_to("https://example.invalid/secret", RT.HYPERLINK, is_external=True)
+        link = OxmlElement("w:hyperlink")
+        link.set(qn("r:id"), rel)
+        r = OxmlElement("w:r")
+        t = OxmlElement("w:t")
+        t.text = "Link text"
+        r.append(t)
+        link.append(r)
+        paragraph._p.append(link)
+        buffer = io.BytesIO()
+        doc.save(buffer)
+        data = buffer.getvalue()
+        artifact_text("docx", data)
+        preview = docx_preview_html(data)
+        self.assertIn("<h1>", preview)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", preview)
+        self.assertNotIn("<script>", preview)
+        self.assertIn("<em><strong>Important &amp; literal</strong></em>", preview)
+        self.assertIn("<ul><li>First bullet</li><li>Second bullet</li></ul>", preview)
+        self.assertIn("<ol><li>Numbered item</li></ol>", preview)
+        self.assertIn('<td colspan="2">', preview)
+        self.assertEqual(preview.count("Merged cell"), 1)
+        self.assertLess(preview.index("Right column"), preview.index("Text after table"))
+        self.assertIn("Link text", preview)
+        self.assertNotIn("example.invalid", preview)
+        self.assertNotIn("<a href", preview)
+        self.assertNotIn("<img", preview)
+
     def test_docx_actual_bytes_and_text_including_tables_and_headers(self):
         ws = self.workspace("docx")
         ws.claim()

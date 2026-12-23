@@ -12,7 +12,7 @@ from ..prompts import default_text
 from .common import session_upload
 from .agent_form_ui import (remember_fields as _remember_fields, restore_field as _restore_field,
                             text_field as _text_field, executor_choice)
-from .opencode_artifact_ui import show_artifact
+from .opencode_artifact_ui import show_word_preview
 from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress, inventory_names
 from .prompt_library_ui import render_prompt_library
 
@@ -80,7 +80,8 @@ def _submit(prompt, label, documents, workspace, *, approved, previous, instruct
     old = state.get("ocd_job")
     if old is not None:
         snapshot = old.snapshot()
-        state["ocd_history"].append((state["ocd_label"], snapshot, export_diagnostics(snapshot)))
+        state["ocd_history"].append((state["ocd_label"], snapshot, export_diagnostics(snapshot),
+                                     state["ocd_result_revision"], state["ocd_base"]))
         old.discard_capture()
     else:
         state["ocd_history"] = []
@@ -125,7 +126,7 @@ def _initial():
     _restore_field(key, default_text("opencode_document_instruction", lang))
     _restore_field("ocd_task", "")
     render_prompt_library("ocd_library_" + lang, key, "ocd_task", on_apply=_remember_fields)
-    with st.expander(tr("Настройки OpenCode"), expanded=True):
+    with st.expander(tr("Настройки OpenCode")):
         instruction = _form_instruction(key)
     task = _text_field(tr("Задание"), "ocd_task", height=180)
     template = session_upload(tr("Шаблон Word (необязательно)"), type=["docx"], key="ocd_template")
@@ -152,104 +153,190 @@ def _receive(snapshot, versions):
         state["ocd_offer_done"] = True
 
 
-def _versions(versions, *, running=False):
+_WORD_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def _download(artifact, index, *, key, label=None):
+    st.download_button(label or tr("Скачать Word"), artifact.data,
+                       file_name=f"mint-revision-{index+1}.docx", mime=_WORD_MIME, key=key)
+
+
+def _open_revision(index):
+    st.session_state["ocd_preview_version"] = index
+
+
+def _close_preview():
+    st.session_state.pop("ocd_preview_version", None)
+
+
+def _revision_card(versions, index, *, prefix):
+    """A reusable artifact affordance rendered from captured bytes, no preview by default."""
+    artifact = versions.items[index]
+    with st.container(border=True):
+        title = tr("Документ Word · версия {n}", n=index + 1)
+        if index == versions.current:
+            title += " · " + tr("Текущая")
+        st.markdown("**" + title + "**")
+        view, download = st.columns([1, 1])
+        with view:
+            st.button(tr("Открыть документ"), key=prefix + "open",
+                      on_click=_open_revision, args=(index,))
+        with download:
+            _download(artifact, index, key=prefix + "download")
+
+
+def _versions(versions, *, running):
     if versions.current is None:
-        st.info(tr("Документ пока не получен."))
         return
     current = versions.current
-    st.subheader(tr("Текущая версия {n}", n=current + 1))
-    show_artifact(versions.items[current], prefix=f"ocd_current_{current}_")
-    base = versions.bases[current]
-    if base is not None and st.checkbox(tr("Сравнить извлечённый текст редакций"), key=f"ocd_diff_{current}"):
-        diff = difflib.unified_diff(versions.items[base].text.splitlines(),
-                                    versions.items[current].text.splitlines(), lineterm="")
-        st.code("\n".join(diff) or tr("Извлечённый текст не изменился; оформление может отличаться."), language="diff")
+    st.caption(tr("Текущая версия {n}", n=current + 1))
+    view, download = st.columns([1, 1])
+    with view:
+        st.button(tr("Открыть документ"), key="ocd_current_open",
+                  on_click=_open_revision, args=(current,))
+    with download:
+        _download(versions.items[current], current, key="ocd_current_download",
+                  label=tr("Скачать текущий Word"))
     with st.expander(tr("История редакций")):
         for i, artifact in enumerate(versions.items):
             status = tr("Текущая") if i == current else tr("Сохранённая")
             st.caption(tr("Редакция {n} · {status}", n=i+1, status=status))
-            st.download_button(tr("Скачать Word"), artifact.data, file_name=f"mint-revision-{i+1}.docx",
-                               mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                               key=f"ocd_revision_{i}")
-            if not running and i != current:
-                if st.button(tr("Восстановить редакцию {n}", n=i+1), key=f"ocd_restore_{i}"):
+            cols = st.columns([1, 1, 1])
+            with cols[0]:
+                st.button(tr("Открыть документ"), key=f"ocd_history_open_{i}",
+                          on_click=_open_revision, args=(i,))
+            with cols[1]:
+                _download(artifact, i, key=f"ocd_revision_{i}")
+            with cols[2]:
+                if i != current and st.button(tr("Восстановить редакцию {n}", n=i+1),
+                                              key=f"ocd_restore_{i}", disabled=running):
                     versions.restore(i)
+                    _close_preview()
                     _discard_workspace()
                     st.rerun()
+
+
+def _preview_revision(versions, index):
+    st.button(tr("Вернуться в чат"), key="ocd_close_preview", on_click=_close_preview)
+    st.subheader(tr("Документ Word · версия {n}", n=index + 1))
+    artifact = versions.items[index]
+    _download(artifact, index, key="ocd_preview_download")
+    show_word_preview(artifact)
+    base = versions.bases[index]
+    if base is not None and st.checkbox(tr("Сравнить извлечённый текст редакций"), key=f"ocd_diff_{index}"):
+        st.caption(tr("Сравнение с версией {n}", n=base + 1))
+        diff = difflib.unified_diff(versions.items[base].text.splitlines(),
+                                    artifact.text.splitlines(), lineterm="")
+        st.code("\n".join(diff) or tr("Извлечённый текст не изменился; оформление может отличаться."), language="diff")
+
+
+def _user_turn(label, base, *, initial):
+    with st.chat_message("user"):
+        if initial:
+            st.markdown("**" + tr("Исходное задание") + "**")
+            with st.expander(tr("Показать полное задание")):
+                st.text(label)
+        else:
+            if base is not None:
+                st.caption(tr("Запрос к версии {n}", n=base + 1))
+            st.text(label)
+
+
+def _past_turn(snapshot, report, revision, versions, *, index):
+    with st.chat_message("assistant"):
+        answer = snapshot.split_answer()[1]
+        if revision is not None:
+            if answer:
+                with st.expander(tr("Сообщение OpenCode")):
+                    st.text(answer)
+            _revision_card(versions, revision, prefix=f"ocd_turn_{index}_")
+        else:
+            if snapshot.status != "DONE":
+                st.error(tr("OpenCode: запрос не завершён ({code}).", code=snapshot.error))
+            elif snapshot.artifact is not None and snapshot.artifact.status != "ready":
+                st.warning(tr("OpenCode завершил запрос, но файл результата не принят."))
+            if answer:
+                _show_answer(answer)
+        if snapshot.input_cleanup_ok is False:
+            st.warning(tr("Не удалось удалить временную папку результата. Проверьте её локально:"))
+            st.text(snapshot.input_cleanup_path)
+        if snapshot.artifact is not None and snapshot.artifact.cleanup_ok is False:
+            st.warning(tr("Не удалось удалить временную папку результата. Проверьте её локально:"))
+            st.text(snapshot.artifact.cleanup_path)
+        if report:
+            with st.expander(tr("Техническая диагностика OpenCode")):
+                st.download_button(tr("Скачать отчёт диагностики"), report,
+                                   file_name=f"mint-document-{index+1}-diagnostics.json",
+                                   mime="application/json", key=f"ocd_report_{index}")
 
 
 def _conversation(job, snapshot):
     state = st.session_state
     versions = state["ocd_versions"]
+    running = snapshot.status in ("RUNNING", "VERIFYING")
     _receive(snapshot, versions)
-    left, right = st.columns([3, 2], gap="medium")
-    with left:
-        _versions(versions, running=snapshot.status in ("RUNNING", "VERIFYING"))
-    with right:
-        st.subheader(tr("Чат по документу"))
-        for i, (label, old, report) in enumerate(state["ocd_history"]):
-            with st.chat_message("user"):
-                st.text(label)
-            with st.chat_message("assistant"):
-                _show_answer(old.split_answer()[1])
-                if old.status != "DONE":
-                    st.caption(old.error)
-                if old.input_cleanup_ok is False:
-                    st.warning(tr("Не удалось удалить временную папку результата. Проверьте её локально:"))
-                    st.text(old.input_cleanup_path)
-                if old.artifact is not None and old.artifact.cleanup_ok is False:
-                    st.warning(tr("Не удалось удалить временную папку результата. Проверьте её локально:"))
-                    st.text(old.artifact.cleanup_path)
-                if report:
-                    st.download_button(tr("Скачать отчёт диагностики"), report,
-                                       file_name=f"mint-document-{i+1}-diagnostics.json",
-                                       mime="application/json", key=f"ocd_report_{i}")
-        with st.chat_message("user"):
-            st.text(state["ocd_label"])
-        if snapshot.status in ("RUNNING", "VERIFYING"):
+    _versions(versions, running=running)
+    selected = state.get("ocd_preview_version")
+    if selected is not None and selected in range(len(versions.items)):
+        _preview_revision(versions, selected)
+        if running:
             render_progress(job, prefix="ocd_")
+        return
+    history = state["ocd_history"]
+    for i, (label, old, report, revision, base) in enumerate(history):
+        _user_turn(label, base, initial=i == 0)
+        _past_turn(old, report, revision, versions, index=i)
+    _user_turn(state["ocd_label"], state["ocd_base"], initial=not history)
+    if running:
+        render_progress(job, prefix="ocd_")
+        return
+    with st.chat_message("assistant"):
+        revision = state["ocd_result_revision"]
+        if revision is not None:
+            _revision_card(versions, revision, prefix="ocd_latest_")
+        _show(job, snapshot, prefix="ocd_", display_artifact=False)
+    st.caption(tr("Редакции и чат хранятся в памяти MINT до нового документа или перезагрузки. OpenCode может хранить свою сессию."))
+    st.button(tr("Новый документ"), key="ocd_new", on_click=_reset)
+    if versions.current is not None:
+        _download(versions.items[versions.current], versions.current, key="ocd_chat_download",
+                  label=tr("Скачать текущий Word"))
+    if not wiki_ui_enabled():
+        return
+    continued = job.can_continue() and not state.get("ocd_require_restart")
+    if not continued:
+        st.warning(tr("Продолжение этой сессии недоступно. Перед новым чатом проверьте завершение предыдущей задачи."))
+        if not st.checkbox(tr("Начать новую сессию для этого документа"), key="ocd_restart"):
             return
-        with st.chat_message("assistant"):
-            _show(job, snapshot, prefix="ocd_", display_artifact=False)
-        st.caption(tr("Редакции и чат хранятся в памяти MINT до нового документа или перезагрузки. OpenCode может хранить свою сессию."))
-        st.button(tr("Новый документ"), key="ocd_new", on_click=_reset)
-        if not wiki_ui_enabled():
-            return
-        continued = job.can_continue() and not state.get("ocd_require_restart")
-        if not continued:
-            st.warning(tr("Продолжение этой сессии недоступно. Перед новым чатом проверьте завершение предыдущей задачи."))
-            if not st.checkbox(tr("Начать новую сессию для этого документа"), key="ocd_restart"):
-                return
-        labels = {"chat": tr("Уточнение без изменения Word"),
-                  "edit": tr("Доработать Word") if versions.current is not None else tr("Сформировать документ")}
-        output = st.radio(tr("Действие"), list(labels), format_func=labels.get,
-                          key="ocd_action", horizontal=True) == "edit"
-        editing = output and versions.current is not None
-        mode_key = "opencode_document_edit" if editing else (
-            "opencode_document_instruction" if output else "opencode_document_chat")
-        instruction_key = "ocd_follow_" + mode_key + "_" + get_lang()
-        default = state["ocd_original_instruction"] if output and not editing else default_text(mode_key, get_lang())
-        _restore_field(instruction_key, default)
-        with st.expander(tr("Настройки OpenCode")):
-            st.button(tr("Восстановить инструкцию OpenCode"), key="ocd_reset_follow",
-                      on_click=_restore_mode_instruction, args=(instruction_key, default))
-            instruction = _text_field(tr("Инструкция для текущего действия"), instruction_key, height=150)
-        _restore_field("ocd_followup", "")
-        question = _text_field(tr("Уточнение"), "ocd_followup", height=100)
-        documents = followup_inputs(state["ocd_inputs"], state["ocd_original_task"], versions)
-        try:
-            workspace = _workspace(documents, output)
-            if output and not editing:
-                prompt = document_prompt(instruction, question, documents, workspace, lang=get_lang())
-            else:
-                prompt = followup_prompt(state["ocd_original_instruction"], question, documents, workspace,
-                                         lang=get_lang(), continuing=continued, editing=editing,
-                                         mode_instruction=instruction)
-        except (ValueError, OSError, ArtifactError):
-            _discard_workspace()
-            st.error(tr("Не удалось подготовить приложения или временную папку."))
-            return
-        _preview(prompt, workspace=workspace, label=question, documents=documents, previous=job if continued else None)
+    labels = {"chat": tr("Уточнение без изменения Word"),
+              "edit": tr("Доработать Word") if versions.current is not None else tr("Сформировать документ")}
+    output = st.radio(tr("Действие"), list(labels), format_func=labels.get,
+                      key="ocd_action", horizontal=True) == "edit"
+    editing = output and versions.current is not None
+    mode_key = "opencode_document_edit" if editing else (
+        "opencode_document_instruction" if output else "opencode_document_chat")
+    instruction_key = "ocd_follow_" + mode_key + "_" + get_lang()
+    default = state["ocd_original_instruction"] if output and not editing else default_text(mode_key, get_lang())
+    _restore_field(instruction_key, default)
+    with st.expander(tr("Настройки OpenCode")):
+        st.button(tr("Восстановить инструкцию OpenCode"), key="ocd_reset_follow",
+                  on_click=_restore_mode_instruction, args=(instruction_key, default))
+        instruction = _text_field(tr("Инструкция для текущего действия"), instruction_key, height=150)
+    _restore_field("ocd_followup", "")
+    question = _text_field(tr("Сообщение"), "ocd_followup", height=100)
+    documents = followup_inputs(state["ocd_inputs"], state["ocd_original_task"], versions)
+    try:
+        workspace = _workspace(documents, output)
+        if output and not editing:
+            prompt = document_prompt(instruction, question, documents, workspace, lang=get_lang())
+        else:
+            prompt = followup_prompt(state["ocd_original_instruction"], question, documents, workspace,
+                                     lang=get_lang(), continuing=continued, editing=editing,
+                                     mode_instruction=instruction)
+    except (ValueError, OSError, ArtifactError):
+        _discard_workspace()
+        st.error(tr("Не удалось подготовить приложения или временную папку."))
+        return
+    _preview(prompt, workspace=workspace, label=question, documents=documents, previous=job if continued else None)
 
 
 def render_agent_documents():
@@ -269,8 +356,9 @@ def render_agent_documents():
         _discard_workspace()
         _show_cleanup()
         return False
-    st.caption(tr("OpenCode использует Вики из своего профиля MCP, а не базу в разделе «База знаний» MINT."))
-    st.caption(tr("Только доверенный локальный профиль. Шаблон и основания необязательны. Word создаёт агент; MINT проверяет формат, но не гарантирует смысл и оформление."))
+    if job is None:
+        st.caption(tr("OpenCode использует Вики из своего профиля MCP, а не базу в разделе «База знаний» MINT."))
+        st.caption(tr("Только доверенный локальный профиль. Шаблон и основания необязательны. Word создаёт агент; MINT проверяет формат, но не гарантирует смысл и оформление."))
     _show_cleanup()
     if not running and wiki_ui_enabled():
         try:

@@ -3,6 +3,7 @@ import streamlit as st
 
 from ..agent_artifact import ArtifactWorkspace
 from ..i18n import get_lang, tr
+from ..docx_preview import docx_preview_html
 from ..prompts import default_text, fill
 
 
@@ -45,6 +46,20 @@ def prepare_delivery():
     return delivery, workspace, True
 
 
+def show_word_preview(artifact):
+    """Preview from memory, using the same immutable bytes offered for download."""
+    st.caption(tr("Предпросмотр Word: заголовки, абзацы, списки и таблицы. Нумерация, оформление, объединения ячеек и страницы могут отличаться; рисунки и дополнительные части Word не отображаются. Скачайте оригинал для вычитки."))
+    try:
+        html = docx_preview_html(artifact.data)
+    except Exception:
+        st.warning(tr("Структурированный предпросмотр недоступен. Оригинал Word можно скачать."))
+        st.text(artifact.text)
+        return
+    st.html(html)
+    with st.expander(tr("Полный извлечённый текст")):
+        st.text(artifact.text)
+
+
 def show_artifact(artifact, *, prefix):
     """Render from the immutable captured bytes; never reopen the output path."""
     if artifact.cleanup_ok is False:
@@ -70,9 +85,7 @@ def show_artifact(artifact, *, prefix):
         st.markdown(artifact.text.replace("![", "&#33;["), unsafe_allow_html=False)
         mime = "text/markdown"
     else:
-        st.caption(tr("Текстовый предпросмотр Word: без точного отображения страниц, таблиц, рисунков и оформления. "
-                      "Скачиваемый файл — оригинал OpenCode."))
-        st.text(artifact.text)
+        show_word_preview(artifact)
         mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     st.caption(tr("Проверено чтение формата и извлечённого текста, а не смысловая полнота документа или отсутствие вредоносного кода."))
     st.download_button(tr("Скачать документ OpenCode"), data=artifact.data,
