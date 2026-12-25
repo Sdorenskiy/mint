@@ -1,0 +1,25 @@
+2026-12-25 20:48:36.790 Uvicorn server started on localhost:8599
+
+  You can now view your Streamlit app in your browser.
+
+  URL: http://localhost:8599
+
+[2026-12-25 20:49:04,993] [INFO] kb.rebuild_auto_glossary:659
+[2026-12-25 20:49:07,394] [WARNING] search.search_parent_child:325
+[2026-12-25 20:49:07,402] [INFO] search.search_parent_child:409
+[2026-12-25 20:49:07,405] [INFO] search.search_parent_child:552
+[2026-12-25 20:49:07,406] [INFO] services._ask_llm:756
+[2026-12-25 20:49:13,518] [INFO] services._ask_llm:756
+[2026-12-25 20:49:13,526] [INFO] consult.plan_request:126
+[2026-12-25 20:49:13,526] [WARNING] search.search_parent_child:325
+[2026-12-25 20:49:13,527] [INFO] search.search_parent_child:409
+[2026-12-25 20:49:13,530] [INFO] search.search_parent_child:552
+[2026-12-25 20:49:13,531] [WARNING] search.search_parent_child:325
+[2026-12-25 20:49:13,531] [INFO] search.analyze_query:102
+[2026-12-25 20:49:13,531] [INFO] search.search_parent_child:409
+[2026-12-25 20:49:13,534] [INFO] search.search_parent_child:552
+[2026-12-25 20:49:13,535] [WARNING] search.search_parent_child:325
+[2026-12-25 20:49:13,535] [INFO] search.search_parent_child:409
+[2026-12-25 20:49:13,536] [INFO] services._ask_llm:756
+[2026-12-25 20:49:13,539] [INFO] consult.answer_consult:329
+  Stopping...
