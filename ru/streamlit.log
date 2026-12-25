@@ -1,0 +1,18 @@
+2026-12-25 20:48:13.943 Uvicorn server started on localhost:8599
+
+  You can now view your Streamlit app in your browser.
+
+  URL: http://localhost:8599
+
+[2026-12-25 20:48:24,204] [WARNING] search.search_parent_child:326
+[2026-12-25 20:48:24,211] [INFO] search.search_parent_child:410
+[2026-12-25 20:48:24,216] [INFO] search.search_parent_child:553
+[2026-12-25 20:48:24,216] [INFO] services._ask_llm:757
+[2026-12-25 20:48:35,144] [WARNING] search.search_parent_child:326
+[2026-12-25 20:48:35,145] [INFO] search.search_parent_child:410
+[2026-12-25 20:48:35,148] [INFO] search.search_parent_child:553
+[2026-12-25 20:48:35,149] [INFO] services._ask_llm:757
+[2026-12-25 20:48:35,153] [INFO] services._ask_llm:757
+[2026-12-25 20:48:35,161] [INFO] services._ask_llm:757
+[2026-12-25 20:48:35,165] [INFO] services._ask_llm:757
+  Stopping...
