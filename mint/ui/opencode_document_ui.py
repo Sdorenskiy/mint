@@ -1,6 +1,7 @@
 """Document workspace: explicit agent, immutable files and a session-local chat."""
 import difflib
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from ..agent_artifact import ArtifactError
@@ -176,7 +177,7 @@ def _revision_card(versions, index, *, prefix):
         title = tr("Документ Word · версия {n}", n=index + 1)
         if index == versions.current:
             title += " · " + tr("Текущая")
-        st.markdown("**" + title + "**")
+        st.markdown(safe_markdown("**" + title + "**"))
         view, download = st.columns([1, 1])
         with view:
             st.button(tr("Открыть документ"), key=prefix + "open",
@@ -233,7 +234,7 @@ def _preview_revision(versions, index):
 def _user_turn(label, base, *, initial):
     with st.chat_message("user"):
         if initial:
-            st.markdown("**" + tr("Исходное задание") + "**")
+            st.markdown(safe_markdown("**" + tr("Исходное задание") + "**"))
             with st.expander(tr("Показать полное задание")):
                 st.text(label)
         else:

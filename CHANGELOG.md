@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Protect Markdown output and check browser network and offline tests
+
 - Pilot UI polish: distinguish configured Wiki bases from observed fingerprints in all three agent workspaces; visible elapsed time, cancellation and actionable warnings; collapsed technical diagnostics and retained text-chat reports; notebook layout checks.
 
 - Consultant can use approved MCP sources. Separate instruction/task files, personal defaults, connection indicators, offline preflight, quote diagnostics, graph budget and opt-in read-only graph tools.

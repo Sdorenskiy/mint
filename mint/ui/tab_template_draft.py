@@ -2,6 +2,7 @@
 import hashlib
 import json
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from .common import session_upload
@@ -223,7 +224,7 @@ def render_template_draft_tab(cfg, glossary, *, server_window=None):
         with st.expander(tr("Кандидаты требований, не отражённые в черновике — проверить применимость")):
             requirements = {item["id"]: item for item in result["requirements"]}
             for section, ids in unresolved.items():
-                st.markdown(f"**{section}**")
+                st.markdown(safe_markdown(f"**{section}**"))
                 for rid in ids:
                     item = requirements.get(rid)
                     if item:

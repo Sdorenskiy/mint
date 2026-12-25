@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `50be67842ca29a0f4aa5532e2cfec92d53d59334`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `81639e8ed3a594b1f8482171a3ff8428d188e632`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -264,6 +264,7 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/ui/prompt_library_ui.py
 - mint/ui/prompts_page.py
 - mint/ui/quality.py
+- mint/ui/safe_markdown.py
 - mint/ui/sidebar.py
 - mint/ui/tab_audit.py
 - mint/ui/tab_chat.py
@@ -277,3 +278,5 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 <!-- inventory:end -->
 
 21.4.66. Общие индикаторы и предупреждения OpenCode: ui/opencode_wiki_ui.py (сравнение путей настроек и отдельно отпечатков результатов, время, отмена, история диагностики), opencode_wiki.py (время до завершения); вызовы из Консультанта, Аудита, Документов и бокового меню. Проверки test_opencode_wiki.py и tools/ui_preview/run_preview.py.
+
+21.4.67. Безопасный вывод Markdown и проверка сети браузера. tests/test_pilot_security.py и отдельный запуск test_offline_bundle.py.

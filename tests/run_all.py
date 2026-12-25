@@ -80,7 +80,9 @@ SUITES = [
     (".env, ошибки подключения, словарь", ["test_env.py"]),
     ("Оценка поиска с реранкером", ["test_eval.py"]),
     ("Оценка поиска без реранкера", ["test_eval.py", "--no-rerank"]),
-    ("Самопроверка установки", ["test_check_install.py", "test_offline_bundle.py"]),
+    ("Самопроверка установки", ["test_check_install.py"]),
+    ("Offline bundle", ["test_offline_bundle.py"]),
+    ("Pilot security", ["test_pilot_security.py"]),
     ("Обновление на месте (update.sh)", ["test_update.py"]),
     ("Английский интерфейс и поиск, полнота перевода", ["test_i18n.py"]),
     ("Страница на настоящем Streamlit (смоук)", ["test_streamlit_smoke.py"]),
@@ -96,6 +98,8 @@ def github_error(title, text):
 
 
 def main():
+    if any(arg.endswith(".py") for _, args in SUITES for arg in args[1:]):
+        raise ValueError("Register each test script independently")
     failed = []
     for title, args in SUITES:
         t0 = time.time()

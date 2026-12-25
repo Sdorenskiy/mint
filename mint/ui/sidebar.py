@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from .common import session_upload
@@ -186,13 +187,13 @@ def render_settings(base_cfg, config_notes, server, manual, manual_limits, *, in
             )
             st.rerun()
 
-        st.markdown(tr("**MINT рассчитал:**"))
+        st.markdown(safe_markdown(tr("**MINT рассчитал:**")))
         icon = {"авто": "⚙️", "config.yaml": "📄", "вручную": "✋"}
-        st.markdown("\n".join(
+        st.markdown(safe_markdown("\n".join(
             f"- {icon.get(i['source'], '')} {tr(DERIVED_LABELS[f])}: **{i['value']}**"
             + (tr(" (авто было бы {auto})", auto=i["auto"]) if i["source"] != "авто" and i["auto"] != i["value"] else "")
             for f, i in info.items()
-        ))
+        )))
         prefix_note = (f"«{cfg.embed_query_prefix[:60]}{'…' if len(cfg.embed_query_prefix) > 60 else ''}»"
                        if cfg.embed_query_prefix else tr("нет префикса"))
         st.caption(tr("Префикс запроса для модели эмбеддингов ({embed_prefix_source}): {prefix_note}", embed_prefix_source=cfg.embed_prefix_source, prefix_note=prefix_note)

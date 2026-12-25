@@ -8,6 +8,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from .common import session_upload
@@ -189,7 +190,7 @@ def _render_my_audits(cfg):
                     st.session_state.pop(k, None)
                 st.rerun()
         reviewed = [m for m in audits if (m.get("progress") or {}).get("marked") or (m.get("progress") or {}).get("added")]
-        st.markdown(tr("**📤 Все разборы для улучшения MINT** — аудитов с разбором: {n}", n=len(reviewed)))
+        st.markdown(safe_markdown(tr("**📤 Все разборы для улучшения MINT** — аудитов с разбором: {n}", n=len(reviewed))))
         no_texts = st.checkbox(tr("Без текстов замечаний"), value=False, key="tab2_export_notext",
                                help=tr("Только виды проверок, критичность, отметки и причины — без текстов "
                                        "замечаний, цитат, разделов, комментариев и имени файла."))
@@ -374,7 +375,7 @@ def _render_reference(cfg, name):
         saved = st.session_state.get("tab2_reference_result")
         if saved and saved[0] == name:
             md = reference_markdown(saved[2], name, replace(cfg, llm_model=saved[1]))
-            st.markdown(md.split("\n", 2)[2])
+            st.markdown(safe_markdown(md.split("\n", 2)[2]))
             st.download_button(tr("📥 Скачать сверку (.md)"), data=md, key="tab2_reference_dl",
                                file_name=tr("Сверка_с_эталоном_{v}.md", v=os.path.splitext(name)[0]),
                                mime="text/markdown")
@@ -642,7 +643,7 @@ def _render_results(cfg, name, just_ran):
     из «📂 Мои аудиты»."""
     ss = st.session_state
     stem = os.path.splitext(name)[0]
-    st.markdown(tr("## 📄 Итоговое экспертное заключение"))
+    st.markdown(safe_markdown(tr("## 📄 Итоговое экспертное заключение")))
     ctx = ss.get("tab2_feedback_ctx") or {}
     if ss.get("tab2_reopened"):
         st.caption(tr("Открыт сохранённый аудит: {f}.", f=name))
@@ -656,7 +657,7 @@ def _render_results(cfg, name, just_ran):
         st.warning(tr("Полнота сохранённого аудита не зафиксирована. Его старый статус не подтверждает завершение всех проверок."))
     st.markdown(audit_verdict_html(ss.get("tab2_findings"), incomplete, total),
                 unsafe_allow_html=True)
-    st.markdown(ss["tab2_final_report_data"])
+    st.markdown(safe_markdown(ss["tab2_final_report_data"]))
     saved_log = (ss.get("tab2_audit_log") or []) + _point_entries(ss.get("tab2_audit_result") or {})
     if saved_log and not just_ran:   # после перерисовки (например, после скачивания) лог не пропадает
         st.caption(tr("⚙️ Лог проверки по разделам ({n_saved_log}):", n_saved_log=len(saved_log)))
@@ -714,6 +715,6 @@ def _render_results(cfg, name, just_ran):
     document = (lambda: load_document(cfg, aid)) if aid and document_format(name) == "docx" else None
     meta = ss.get("tab2_meta") or {k: v for k, v in ctx.items() if k not in ("report",)}
     render_expert_review(cfg, aid, name, ss.get("tab2_rows") or [], document=document, meta=meta)
-    st.markdown(tr("**Оцените проверку:** найдены ли важные замечания, нет ли лишних и ошибочных?"))
+    st.markdown(safe_markdown(tr("**Оцените проверку:** найдены ли важные замечания, нет ли лишних и ошибочных?")))
     render_feedback(cfg, "audit", ss.get("tab2_audit_id") or "audit", subject=name,
                     context=lambda: {**ss.get("tab2_feedback_ctx", {}), "report": ss["tab2_final_report_data"]})

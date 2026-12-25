@@ -446,11 +446,22 @@ class Shots:
         self.started[name] = time.time()
         page = ctx.new_page()
         try:
+            external = []
+            def local_only(route):
+                from urllib.parse import urlsplit
+                url = urlsplit(route.request.url)
+                if url.scheme in ("http", "https") and url.netloc != f"localhost:{PORT}":
+                    external.append(url.scheme)  # Never record submitted content or URLs.
+                    route.abort()
+                else:
+                    route.continue_()
+            page.route("**/*", local_only)
             page.goto(f"http://localhost:{PORT}/")
             page.wait_for_selector(".mint-wordmark", timeout=60000)
             if readme:
                 simplify(page)
             fn(page)
+            assert not external, "Unexpected non-local HTTP requests"
         except Exception:
             import traceback
             self.errors.append(f"===== {name}\n{traceback.format_exc()}")
