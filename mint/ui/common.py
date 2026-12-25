@@ -3,6 +3,7 @@
 import hashlib
 import inspect
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from ..audit import point_title, section_timing
@@ -44,7 +45,7 @@ def render_deep_log(entries):
             head = ("❌ " if e["failed"] else "") + f"**{e['title']}**" + (f" · ⏱ {timing}" if timing else "")
             body = e["report"] if e["failed"] or e["findings"] or e.get("claims") else tr("Часть чистая")
             lines.append(head + "  \n" + body.replace("\n", "  \n"))
-        st.markdown("\n\n".join(lines))
+        st.markdown(safe_markdown("\n\n".join(lines)))
 
 
 def _width_kwargs(fn):

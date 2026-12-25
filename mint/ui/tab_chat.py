@@ -1,5 +1,6 @@
 """Интерфейс: вкладка «Чат»."""
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from ..chat import answer_question, chat_history
@@ -26,7 +27,7 @@ def _chat_feedback(cfg, msg, question):
 def _render_answer(msg):
     """Ответ модели: ссылки мимо контекста помечены ⚠️, под ответом — предупреждение о них.
     В истории диалога (content) ответ хранится без пометок."""
-    st.markdown(msg.get("shown") or msg["content"])
+    st.markdown(safe_markdown(msg.get("shown") or msg["content"]))
     warning = citation_warning(msg.get("citations_invalid"))
     if warning:
         st.warning(warning)
@@ -65,7 +66,7 @@ def render_chat_tab(cfg, gl):
             history = chat_history(st.session_state.messages, cfg.chat_history_turns)
             st.session_state.messages.append({"role": "user", "content": user_input})
             with st.chat_message("user"):
-                st.markdown(user_input)
+                st.markdown(safe_markdown(user_input))
             with st.chat_message("assistant"):
                 with st.spinner(tr("Ищу в базе знаний...")):
                     res = answer_question(user_input, cfg, glossary=gl, history=history)

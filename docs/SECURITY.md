@@ -15,9 +15,17 @@ Browser ──HTTP, localhost──► MINT (Python, Streamlit) ──HTTPS─�
                                    └── local files: knowledge base, logs, feedback
 ```
 
-- **Outgoing connections** go only to the addresses in `.env`: the LLM, embedding and reranker APIs.
+### Scope of checks
+
+Native mode contacts configured model APIs, including model discovery on page load. Requests uses environment proxies and follows redirects. Check local egress policy. Use the verified Wheels bundle for offline setup. Ordinary installs and updates can contact pip indexes.
+
+Optional OpenCode runs as the current user. Selecting it can run opencode mcp list and start MCP servers. Prompts use stdin. The agent and its Wiki, Expert, GitLab or other servers have their own connections, permissions and session storage. Temporary files and downloads can contain documents. The prompt library lives in ~/.mint/prompt-library. Optional Neo4j uses its configured URI.
+
+The Python network test covers native mode with a mock gateway. UI preview blocks and reports non-local HTTP requests in tested scenarios. Check the real browser, agent and server processes separately in the deployment environment.
+
+- Native mode
   - Streamlit usage statistics are disabled (`.streamlit/config.toml`: `gatherUsageStats = false`).
-  - The page loads nothing from the internet: the interface fonts are files in `static/fonts/`, served by
+  - The interface fonts are files in `static/fonts/`, served by
     Streamlit itself (`enableStaticServing = true`, only the `static/` folder is served, at `app/static/`).
   - Documents are accepted as .docx, .pdf (text layer), .md and .txt. Parsing uses no neural models and
     downloads nothing: .docx is read by Docling's Word backend, .pdf by pdfplumber.
@@ -103,7 +111,7 @@ Pin exact versions with `requirements.lock` (see [INSTALL.md](INSTALL.md#pinning
 What to hand over, what to expect, and how to go through every function without a model gateway. The behaviour
 in the table below is confirmed by `tests/test_network.py`. It records everything MINT does outside through
 Python's own event log (audit hooks, PEP 578), so the actions of the libraries are visible too, not only MINT's
-code. The scenarios cover every function: knowledge base, chat, consultant, a saved review, fix verification and
+code. The scenarios cover native workflows: knowledge base, chat, consultant, a saved review, fix verification and
 the whole page on a real Streamlit server with a browser session. The test runs on GitHub on every change and
 every night (Ubuntu, Debian 12, Windows) and prints a summary table. You can run it in the sandbox as well:
 `.venv/bin/python tests/test_network.py` (Windows: `.venv\Scripts\python tests\test_network.py`).
@@ -122,9 +130,9 @@ every night (Ubuntu, Debian 12, Windows) and prints a summary table. You can run
 |---|---|
 | Rights | An ordinary user account, no administrator |
 | Installation | `install.sh` / `install.bat` create `.venv` in the program folder and install the packages into it from the offline bundle or an internal mirror (pip). Nothing is installed into the system: no services, autostart, scheduled tasks or registry changes. To remove MINT, delete the program folder, `KB_DIR` and `LOG_DIR` |
-| Processes | One Python process: `python -m streamlit run app.py`. MINT starts no other programs. Two known starts: `run_mint.sh` / `run_mint.bat` open the browser once at start (`xdg-open`, `open` or `start`); on Linux and macOS the Docling library runs `uname -p` once at the first .docx parsing — Python's standard `platform.processor()`, the processor type for Docling's version info |
+| Processes | Native mode without agent uses one Python process: `python -m streamlit run app.py`. MINT starts no other programs. Two known starts: `run_mint.sh` / `run_mint.bat` open the browser once at start (`xdg-open`, `open` or `start`); on Linux and macOS the Docling library runs `uname -p` once at the first .docx parsing — Python's standard `platform.processor()`, the processor type for Docling's version info |
 | Incoming connections | `localhost:8501` only |
-| Outgoing connections | Only to `LLM_API_URL`, `EMBED_API_URL`, `RERANK_API_URL` from `.env`; DNS lookups only for their names. No update checks, usage statistics, font or model downloads; the page in the browser loads nothing from the internet |
+| Outgoing connections | Native mode with mock gateway, excluding OpenCode and Neo4j. Check proxies and redirects separately. |
 | File writes | `KB_DIR`, `LOG_DIR` and the OS temporary folder. Into the program folder only during installation (`.venv`, `.env` from the template), on a user action (`prompts.yaml`, `checklists.yaml`) and Python's byte-code cache (`__pycache__`) |
 | Signals | Registers a `SIGUSR1` handler (Linux, macOS): `kill -USR1` writes a snapshot of the threads to `LOG_DIR/mint_stacks.txt`. MINT sends no signals itself |
 

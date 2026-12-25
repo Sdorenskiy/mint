@@ -13,6 +13,7 @@
 
 import difflib
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from .. import prompts as P
@@ -107,7 +108,7 @@ def render_prompts(cfg):
             lines.append(tr("- подстановки (их заполняет MINT): {v}", v=", ".join(f"`{{{{{p}}}}}`" for p in need)))
         if parts:
             lines.append(tr("- формат ответа (его разбирает MINT): {v}", v="; ".join(f"`{p}`" for p in parts)))
-        st.markdown("\n".join(lines))
+        st.markdown(safe_markdown("\n".join(lines)))
 
     ver = st.session_state.get(VER, 0)
     text = st.text_area(tr("Текст"), value=current, height=340, key=f"pr_text_{lang}_{key}_{ver}")
@@ -186,5 +187,5 @@ def render_prompts(cfg):
                       "(например, проверка ссылок ищет «=== ИСТОЧНИК: … ===»)."))
         for k, v in P.default_prompts(lang).items():
             if k not in P.EDITABLE:
-                st.markdown(f"`{k}`")
+                st.markdown(safe_markdown(f"`{k}`"))
                 st.code(v, language=None)

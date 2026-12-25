@@ -3,6 +3,7 @@
 разговор хранится отдельно от чата (у них разный смысл истории: чату прошлые реплики нужны, чтобы понять вопрос,
 консультанту — как часть работы)."""
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from ..chat import chat_history
@@ -47,7 +48,7 @@ def _status_label(stage, info):
 
 
 def _render_answer(cfg, msg, request):
-    st.markdown(msg.get("shown") or msg["content"])
+    st.markdown(safe_markdown(msg.get("shown") or msg["content"]))
     if msg.get("error"):
         return
     warning = citation_warning(msg.get("citations_invalid"))
@@ -129,7 +130,7 @@ def _render_mint_consult(cfg, gl):
                 last = msg["content"]
             with st.chat_message(msg["role"]):
                 if msg["role"] == "user":
-                    st.markdown(msg["content"])
+                    st.markdown(safe_markdown(msg["content"]))
                 else:
                     _render_answer(cfg, msg, last)
         if request:
@@ -137,7 +138,7 @@ def _render_mint_consult(cfg, gl):
             prev = _previous_context(messages, cfg.consult_history_turns)
             messages.append({"role": "user", "content": request})
             with st.chat_message("user"):
-                st.markdown(request)
+                st.markdown(safe_markdown(request))
             with st.chat_message("assistant"):
                 with st.status(tr("Разбираю запрос: что просят и где искать…"), expanded=False) as status:
                     res = answer_consult(request, cfg, glossary=gl, history=history, prev_context=prev,

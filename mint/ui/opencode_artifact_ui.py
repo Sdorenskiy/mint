@@ -1,4 +1,5 @@
 """Optional file output for the existing OpenCode conversation."""
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from ..agent_artifact import ArtifactWorkspace
@@ -82,7 +83,7 @@ def show_artifact(artifact, *, prefix):
     st.subheader(tr("Документ OpenCode"))
     st.caption(tr("Получено {size} байт, SHA-256: {digest}", size=len(artifact.data), digest=artifact.digest))
     if artifact.kind == "md":
-        st.markdown(artifact.text.replace("![", "&#33;["), unsafe_allow_html=False)
+        st.markdown(safe_markdown(artifact.text), unsafe_allow_html=False)
         mime = "text/markdown"
     else:
         show_word_preview(artifact)

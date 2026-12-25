@@ -2,6 +2,7 @@
 
 import re
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from ..cards import CARD_SECTIONS, draft_system_card
@@ -63,9 +64,9 @@ def render_cards(cfg):
     res = st.session_state.get(RESULT)
     if not res:
         return
-    st.markdown(tr("**Черновик карточки «{s}»:** разделов со сведениями — {f} из {n}; фактов без подтверждённого "
+    st.markdown(safe_markdown(tr("**Черновик карточки «{s}»:** разделов со сведениями — {f} из {n}; фактов без подтверждённого "
                    "источника — {u}; {t} с.", s=res["system"], f=res["found"], n=len(CARD_SECTIONS) - 1,
-                   u=res["unconfirmed"], t=round(res["seconds"])))
+                   u=res["unconfirmed"], t=round(res["seconds"]))))
     if res["gaps"]:
         st.caption(tr("Нет в базе — допишет эксперт: {v}.", v="; ".join(res["gaps"])))
     if res["failed"]:
@@ -77,4 +78,4 @@ def render_cards(cfg):
                   "сроками) и удалите пометку «черновик» → загрузите карточку в базу (или положите в вики и загрузите "
                   "оттуда) → отметьте её в «📌 Для аудита» → «🗂️ Карточки систем»."))
     with st.expander(tr("Черновик карточки"), expanded=True):
-        st.markdown(res["markdown"])
+        st.markdown(safe_markdown(res["markdown"]))

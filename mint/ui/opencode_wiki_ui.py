@@ -3,6 +3,7 @@ from pathlib import Path
 
 from ..mcp_diagnostics import local_revision
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from ..i18n import get_lang, tr
@@ -244,7 +245,7 @@ def _show_observations(snapshot):
 def _answer_markdown(text):
     # Never initiate external image requests or interpret model-provided HTML.
     # Retain the untouched answer separately; Markdown links remain user-clickable.
-    return text.replace("![", "&#33;[")
+    return safe_markdown(text)
 
 
 def _show_answer(text):

@@ -1,5 +1,6 @@
 """Интерфейс: вкладка «Контроль исправлений»."""
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from .common import session_upload
@@ -79,9 +80,9 @@ def render_review_tab(cfg, gl):
 def _render_review_result(cfg, result):
     """Результат контр-проверки — из сеанса: не пропадает после скачивания файлов и оценки."""
     name = result["file"]
-    st.markdown(tr("## 📊 Результаты проверки"))
+    st.markdown(safe_markdown(tr("## 📊 Результаты проверки")))
     st.markdown(review_tally_html(result["rows"]), unsafe_allow_html=True)
-    st.markdown(result["matrix_md"])
+    st.markdown(safe_markdown(result["matrix_md"]))
     c1, c2 = st.columns(2)
     with c1:
         st.download_button(
@@ -96,7 +97,7 @@ def _render_review_result(cfg, result):
                 mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 key="tab3_download_docx",
             )
-    st.markdown(tr("**Оцените контр-проверку:** верно ли определены статусы замечаний?"))
+    st.markdown(safe_markdown(tr("**Оцените контр-проверку:** верно ли определены статусы замечаний?")))
     render_feedback(cfg, "review", result["id"], subject=name, context=lambda: {
         "file": name, "remarks": result["remarks"], "matrix": result["matrix_md"],
         "statuses": [row["status"] for row in result["rows"]], "prompts": result.get("prompts") or "",

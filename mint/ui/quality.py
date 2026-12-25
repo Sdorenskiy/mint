@@ -15,6 +15,7 @@ import html
 import json
 import re
 
+from .safe_markdown import safe_markdown
 import streamlit as st
 
 from .. import evaluation as ev
@@ -305,9 +306,9 @@ def _setup(cfg, snap, qa):
     hint = st.session_state.pop("qa_hint", None)
     if hint:
         st.info(hint)
-    st.markdown(tr("MINT составит вопросы по документам базы, вы их проверите и дополните, затем каждый вопрос "
+    st.markdown(safe_markdown(tr("MINT составит вопросы по документам базы, вы их проверите и дополните, затем каждый вопрос "
                    "пройдёт через поиск в нескольких настройках. В итоге видно, на каком месте оказывается нужный "
-                   "фрагмент, какие настройки лучше и на каких вопросах поиск ошибается."))
+                   "фрагмент, какие настройки лучше и на каких вопросах поиск ошибается.")))
     n_docs = len(ev.known_files(snap))
     c1, c2 = st.columns([0.45, 0.55])
     with c1:
@@ -399,9 +400,9 @@ def _editor(rows, files, ver):
 
 
 def _review(cfg, snap, qa):
-    st.markdown(tr("**Проверьте вопросы.** Перепишите вопрос так, как спросил бы сотрудник: модель берёт слова из "
+    st.markdown(safe_markdown(tr("**Проверьте вопросы.** Перепишите вопрос так, как спросил бы сотрудник: модель берёт слова из "
                    "фрагмента, и такие вопросы завышают результат поиска по словам. Снимите галочку с неудачных, "
-                   "добавьте свои строки внизу таблицы."))
+                   "добавьте свои строки внизу таблицы.")))
     made = len(qa["fragments"])
     if qa.get("failed"):
         st.caption(tr("Не удалось составить вопросов: {n} — модель ответила не в том формате.", n=qa["failed"]))
@@ -426,10 +427,10 @@ def _review(cfg, snap, qa):
         by_n = {q.n: q.question for q in questions}
         with st.expander(tr("Что поправить ({n})", n=len(issues) + len(problems)), expanded=True):
             for i in sorted(issues):
-                st.markdown("- " + tr("«{q}» — не выбран документ: выберите файл или «{na}»; пока строка не входит в "
-                                      "проверку", q=ev.cell(rows[i - 1].get("question"))[:90], na=tr(ev.NO_ANSWER)))
+                st.markdown(safe_markdown("- " + tr("«{q}» — не выбран документ: выберите файл или «{na}»; пока строка не входит в "
+                                      "проверку", q=ev.cell(rows[i - 1].get("question"))[:90], na=tr(ev.NO_ANSWER))))
             for i, why in sorted(problems.items()):
-                st.markdown("- " + tr("«{q}» — {why}", q=by_n[i][:90], why=why))
+                st.markdown(safe_markdown("- " + tr("«{q}» — {why}", q=by_n[i][:90], why=why)))
     if questions and n_ans == len(questions):
         st.info(tr("Нет вопросов, ответа на которые в базе нет: порог «уверенность низкая» подобрать не получится. "
                    "Добавьте 5–10 вопросов о том, чего в документах точно нет."))
@@ -528,7 +529,7 @@ def _results(cfg, qa):
         st.markdown(ladder_html(run), unsafe_allow_html=True)
         for a, b in ev.pairs_to_compare(run):
             wins, losses, diff = ev.paired(run.results[a], run.results[b], run.questions)
-            st.markdown("- " + ev.pair_verdict(a, b, wins, losses, diff, run.n_answerable))
+            st.markdown(safe_markdown("- " + ev.pair_verdict(a, b, wins, losses, diff, run.n_answerable)))
     _recommendations(run)
     if run.calib:
         _calibration(run)
@@ -580,7 +581,7 @@ def _review_contents(cfg, run, qa):
 def _answers(run, prev):
     """Ответы чата: счётчики, причины ошибок (поиск или модель), сравнение с прошлой проверкой по версии промптов."""
     a = run.answers["summary"]
-    st.markdown(f"#### {tr('Ответы чата')}")
+    st.markdown(safe_markdown(f"#### {tr('Ответы чата')}"))
     st.caption(tr("Промпты: {v} · язык: {language} · модель: {m}", v=a.get("prompts", "—"), language=a.get("lang", "—"),
                   m=a.get("llm_model", "—"))
                + (" · " + tr("повторов каждого вопроса: {n}", n=a["repeat"]) if a.get("repeat", 1) > 1 else "")
@@ -592,16 +593,16 @@ def _answers(run, prev):
     if reasons:
         search_n = reasons.get("search", 0)
         model_n = sum(v for k, v in reasons.items() if k not in ("search", "error"))
-        st.markdown(tr("**Где ошибки:** поиск — {s}, модель — {m}.", s=search_n, m=model_n) + " "
+        st.markdown(safe_markdown(tr("**Где ошибки:** поиск — {s}, модель — {m}.", s=search_n, m=model_n) + " "
                     + "; ".join(f"{tr(ev.ANSWER_REASONS[k])} — {v}" for k, v in sorted(reasons.items(),
-                                                                                      key=lambda kv: -kv[1])))
+                                                                                      key=lambda kv: -kv[1]))))
         st.caption(tr("«Поиск» — нужного фрагмента не было в контексте: правьте настройки поиска. «Модель» — фрагмент "
                       "был, а ответ не тот: правьте промпт чата или модель."))
     if prev:
         text, c = answers_delta_text(a, prev)
         what = ev.meta_text(c["meta"]) or tr("ничего из настроек")
-        st.markdown(tr("**С прошлой проверкой ответов** (изменилось: {what}). {verdict}", what=what,
-                       verdict=ev.answers_verdict(c)))
+        st.markdown(safe_markdown(tr("**С прошлой проверкой ответов** (изменилось: {what}). {verdict}", what=what,
+                       verdict=ev.answers_verdict(c))))
         if text:
             st.caption(text)
         if c["several"]:
@@ -612,14 +613,14 @@ def _answers(run, prev):
 
 def _recommendations(run):
     rec = ev.recommendations(run)
-    st.markdown(f"#### {tr('Что поменять')}")
+    st.markdown(safe_markdown(f"#### {tr('Что поменять')}"))
     if not rec:
-        st.markdown(tr("Текущие настройки — лучшие из проверенных; менять ничего не нужно."))
+        st.markdown(safe_markdown(tr("Текущие настройки — лучшие из проверенных; менять ничего не нужно.")))
         return
     labels = {"weight_rerank": tr("Вес реранкера"), "low_conf_rerank": tr("Порог «уверенность низкая»: балл реранкера"),
               "low_conf_lexical": tr("Порог «уверенность низкая»: доля слов вопроса")}
     for name, value in rec.items():
-        st.markdown(f"- {labels.get(name, name)}: `{getattr(run.cfg, name):g}` → `{value:g}`")
+        st.markdown(safe_markdown(f"- {labels.get(name, name)}: `{getattr(run.cfg, name):g}` → `{value:g}`"))
     if "weight_rerank" in rec:
         wins, losses, _ = ev.paired(run.results[run.best], run.results[run.current], run.questions)
         p = ev.sign_test_p(wins, losses)
@@ -661,7 +662,7 @@ def _calibration(run):
 
 
 def _per_question(run):
-    st.markdown(f"#### {tr('По вопросам')}")
+    st.markdown(safe_markdown(f"#### {tr('По вопросам')}"))
     options = {"all": tr("все"), "miss": tr("не попали в контекст"), "none": tr("без ответа в базе")}
     if run.answers:
         options["bad"] = tr("ответы с ошибками")
