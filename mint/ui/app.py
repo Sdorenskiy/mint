@@ -172,6 +172,8 @@ def main():
     settings = page == "settings" and not overlay
     cfg = render_settings(base_cfg, config_notes, server, manual, manual_limits, interactive=settings)
     if settings:
+        from .readiness import render_readiness
+        render_readiness(cfg, server)
         render_quality_entry()
         render_prompts_entry()
         render_feedback_panel(cfg)

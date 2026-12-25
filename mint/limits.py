@@ -7,6 +7,7 @@ import re
 from dataclasses import replace
 
 import requests
+from .model_network import model_request
 
 from .config import DEFAULTS, FALLBACK_LIMITS, SETTING_NAMES, Settings
 from .i18n import N_, tr
@@ -123,7 +124,7 @@ def _fetch_models_info(url, key, cfg, timeout=10, errors=None):
     if not url:
         return []
     try:
-        r = requests.get(url, headers=_auth_headers(key), verify=cfg.tls_verify, timeout=timeout)
+        r = model_request(requests.get, url, headers=_auth_headers(key), verify=cfg.tls_verify, timeout=timeout)
         if r.status_code != 200:
             reason = describe_http_status(r.status_code, url)
         else:
@@ -181,7 +182,7 @@ CPT_SAMPLE_EN = (
 
 
 def _llm_prompt_tokens(text, cfg, model):
-    r = requests.post(
+    r = model_request(requests.post,
         f"{cfg.llm_base}/chat/completions",
         headers=_auth_headers(cfg.llm_api_key),
         data=json.dumps({"model": model, "messages": [{"role": "user", "content": text}],
@@ -194,7 +195,7 @@ def _llm_prompt_tokens(text, cfg, model):
 
 
 def _embed_prompt_tokens(text, cfg):
-    r = requests.post(cfg.embed_url, json={"input": text, "model": cfg.embed_model},
+    r = model_request(requests.post, cfg.embed_url, json={"input": text, "model": cfg.embed_model},
                       headers=_auth_headers(cfg.embed_key), verify=cfg.tls_verify, timeout=30)
     if r.status_code != 200:
         return None

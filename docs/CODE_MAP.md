@@ -199,6 +199,7 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/mcp_client.py
 - mint/mcp_diagnostics.py
 - mint/mcp_operator.py
+- mint/model_network.py
 - mint/neo4j_graph_store.py
 - mint/opencode_cli.py
 - mint/opencode_client.py
@@ -265,6 +266,7 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/ui/prompt_library_ui.py
 - mint/ui/prompts_page.py
 - mint/ui/quality.py
+- mint/ui/readiness.py
 - mint/ui/safe_markdown.py
 - mint/ui/sidebar.py
 - mint/ui/tab_audit.py
@@ -287,3 +289,5 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 21.4.68. Журнал MINT без текста по умолчанию, явное сохранение штатного аудита. ui/local_data.py показывает объём данных.
 
 21.4.69. Перенос доверенной Вики с проверкой SHA-256 и профиля в отдельную папку. wiki_transfer.py, ui/wiki_transfer_ui.py, test_wiki_transfer.py.
+
+21.4.70. Настройки готовности, опциональная политика адресов API. model_network.py, ui/readiness.py, test_model_network.py.

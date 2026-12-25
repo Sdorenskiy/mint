@@ -4,6 +4,8 @@
 
 ## Не выпущено
 
+- Настройки готовности, опциональная политика адресов API. model_network.py, ui/readiness.py, test_model_network.py.
+
 - Перенос доверенной Вики с проверкой SHA-256 и профиля в отдельную папку. wiki_transfer.py, ui/wiki_transfer_ui.py, test_wiki_transfer.py.
 
 - Журнал MINT без текста по умолчанию, явное сохранение штатного аудита. ui/local_data.py показывает объём данных.

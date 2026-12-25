@@ -10,6 +10,7 @@ import time
 from contextlib import contextmanager
 
 import requests
+from .model_network import model_request
 
 from .cache import _process_cache
 from .config import FALLBACK_LIMITS, extra_body
@@ -132,7 +133,7 @@ def _get_query_embedding(text, cfg):
     if not cfg.embed_url:
         return None
     try:
-        response = requests.post(
+        response = model_request(requests.post,
             cfg.embed_url,
             json={"input": _embed_input(text, cfg), "model": cfg.embed_model},
             headers=_auth_headers(cfg.embed_key),
@@ -172,7 +173,7 @@ def get_query_embeddings_batch(texts, cfg, batch_size=None):
         batch = texts[start:start + batch_size]
         batch_indices = list(range(start, min(start + batch_size, len(texts))))
         try:
-            response = requests.post(
+            response = model_request(requests.post,
                 cfg.embed_url,
                 json={"input": [_embed_input(t, cfg) for t in batch], "model": cfg.embed_model},
                 headers=_auth_headers(cfg.embed_key),
@@ -208,7 +209,7 @@ def _rerank_request(query, docs, cfg):
 
 def _rerank_request_uncached(query, docs, cfg):
     try:
-        response = requests.post(
+        response = model_request(requests.post,
             cfg.rerank_url,
             headers=_auth_headers(cfg.rerank_key),
             json={"model": cfg.rerank_model, "query": query, "documents": docs},
@@ -274,7 +275,7 @@ def probe_reranker(cfg):
     if not cfg.rerank_url:
         return None, tr("не подключён (необязательно)")
     try:
-        res = requests.post(
+        res = model_request(requests.post,
             cfg.rerank_url,
             json={"model": cfg.rerank_model, "query": "проверка связи",
                   "documents": ["тестовый документ для проверки связи"]},
@@ -737,7 +738,7 @@ def _ask_llm(system_prompt, user_content, cfg, model=None, temperature=None, max
 
     def post(**kwargs):
         entry = _chat_attempt(utf8_payload)
-        response = requests.post(target_url, headers=headers, data=utf8_payload,
+        response = model_request(requests.post, target_url, headers=headers, data=utf8_payload,
                                  verify=cfg.tls_verify, timeout=llm_timeout, **kwargs)
         if entry is not None:
             entry["http_status"] = response.status_code

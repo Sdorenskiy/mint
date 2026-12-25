@@ -161,3 +161,11 @@ this checks the program's behaviour, not the quality of answers.
 ### Trusted Wiki transfer
 
 Knowledge base → Wiki transfer writes an unencrypted ZIP containing indexed originals and indexes under ~/.mint/wiki-transfer. Use matching installations. Transfer SHA-256 independently through an authenticated channel. Only accept trusted senders. Import checks the digest before opening the ZIP, matches the embedding profile, validates inventory and file hashes without loading binary indexes, then publishes to a new directory. Keep space for a temporary copy and extraction. Switch KB_DIR manually, restart and verify MCP separately. Remove temporary archives according to local policy.
+
+### Readiness and model origins
+
+Settings → MINT readiness shows origins, TLS, proxy variable names, model discovery, Wiki manifest and optional OpenCode availability. Explicit MCP checks can start servers. A listing does not verify tool permissions or network routing.
+
+Optional example for the environment or .env after restart
+`MINT_MODEL_ORIGINS=https://gateway.example.internal,https://vectors.example.internal:8443`.
+List scheme, host and port for every native LLM, embeddings and rerank API without paths or secrets. A nonempty list disables automatic redirects and enforces origins for these clients. Empty keeps existing behavior. DNS, proxies, OpenCode, MCP, Neo4j, browser, setup and upgrades are outside this check. Keep network-level controls.

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Show readiness and support optional native model origin policy
+
 - Transfer verified Wiki snapshots into separate directories
 
 - Minimize logs and make native audit retention opt-in

@@ -7,6 +7,7 @@ import time
 
 import numpy as np
 import requests
+from .model_network import model_request
 
 from .bm25 import (
     BM25_RAW_STOP_WORDS, BM25_STOP_WORDS, best_window, bm25_tokenize, normalize_token, passage_around,
@@ -122,7 +123,7 @@ def _expand_query_multi(user_query, cfg):
             "temperature": 0.25,
             "max_tokens": 120,
         }
-        resp = requests.post(
+        resp = model_request(requests.post,
             f"{cfg.llm_base}/chat/completions",
             headers=_auth_headers(cfg.llm_api_key),
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
