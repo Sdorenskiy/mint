@@ -324,7 +324,52 @@ class WikiAccess:
             return result
 
 
-def create_wiki_server(access):
+
+    def graph_lookup(self, signature, *, query=None, node_id=None):
+        """Operator-selected snapshot only. Recheck scope, original bytes and evidence per call."""
+        from .draft_full_context import prepare_graph_sources
+        from .project_graph import graph_neighbors
+        from .project_graph_store import MAX_GRAPH_BYTES, validate_project_graph
+
+        if not re.fullmatch("[0-9a-f]{64}", signature):
+            raise WikiError("Invalid graph signature", "invalid_argument")
+        with self._guard():
+            try:
+                folder = self.cfg.kb_path / ".mint_project_graphs"
+                path = folder / (signature + ".json")
+                if folder.is_symlink() or path.is_symlink() or not path.is_file():
+                    raise ValueError()
+                with path.open("rb") as stream:
+                    data = stream.read(MAX_GRAPH_BYTES + 1)
+                if len(data) > MAX_GRAPH_BYTES:
+                    raise ValueError()
+                raw = json.loads(data)
+                hashes = raw["source_hashes"]
+                if not isinstance(hashes, dict) or not hashes or raw["signature"] != signature:
+                    raise ValueError()
+                for source, digest in hashes.items():
+                    if source not in self._allowed_set or digest != self._hash(source):
+                        raise ValueError()
+                    self._original(source)
+                prepared = prepare_graph_sources(self.cfg, list(hashes))
+                graph = validate_project_graph(self.cfg, prepared, raw["roles"], raw)
+            except Exception:
+                raise WikiError("Check saved graph, scope and source revisions", "graph_unavailable") from None
+            if node_id is not None:
+                try:
+                    nodes, edges = graph_neighbors(graph, node_id)
+                except ValueError:
+                    raise WikiError("Select a node from graph_search", "invalid_argument") from None
+            else:
+                term = (query or "").strip().casefold()
+                nodes = [n for n in graph["nodes"] if term in n["name"].casefold()]
+                edges = []
+            return {"status": "ok" if nodes else "no_matches", "graph_signature": signature,
+                    "kb_revision": self.revision, "requires_expert_review": True,
+                    "source_hashes": hashes, "nodes": nodes, "edges": edges}
+
+
+def create_wiki_server(access, *, graph_signature=None):
     """Create the server lazily; normal MINT imports do not require the SDK."""
     try:
         from mcp.server import MCPServer
@@ -372,6 +417,17 @@ def create_wiki_server(access):
     )
     server.tool()(search)
 
+    if graph_signature:
+        @server.tool()
+        def graph_search(query: str) -> dict:
+            """Find proposed systems by name in the operator-selected graph. Empty query lists nodes. Verify evidence."""
+            return safe_call("graph_search", lambda: access.graph_lookup(graph_signature, query=query))
+
+        @server.tool()
+        def graph_links(node_id: str) -> dict:
+            """Get one-hop proposed links and source quotations by graph_search node ID. Verify direction and meaning."""
+            return safe_call("graph_links", lambda: access.graph_lookup(graph_signature, node_id=node_id))
+
     return server
 
 
@@ -380,6 +436,7 @@ def _main():
     parser.add_argument("--kb-dir", required=True, type=Path, help="Absolute path to an existing trusted KB")
     parser.add_argument("--source", action="append", help="Optional permitted manifest filename; repeat to narrow scope")
     parser.add_argument("--top-k", type=int, default=4, help="Maximum requested search groups (1–12)")
+    parser.add_argument("--graph-signature", help="Opt in to a saved project's read-only graph by signature")
     args = parser.parse_args()
     # stdout is reserved for MCP messages; avoid accidental input/secret logs.
     logging.disable(logging.CRITICAL)
@@ -398,7 +455,9 @@ def _main():
                 base = replace(base, llm_model=info["llm_models"][0])
             cfg, _ = resolve_settings(base, resolve_model_limits(base, info, None, {}), {})
             access = WikiAccess(cfg, sources=args.source, top_k=args.top_k)
-            server = create_wiki_server(access)
+            if args.graph_signature is not None and not re.fullmatch("[0-9a-f]{64}", args.graph_signature):
+                raise WikiError("Invalid graph signature")
+            server = create_wiki_server(access, graph_signature=args.graph_signature)
         server.run()
     except WikiError as exc:
         sys.exit(str(exc))

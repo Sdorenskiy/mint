@@ -14,7 +14,7 @@ from .agent_form_ui import (remember_fields as _remember_fields, restore_field a
                             text_field as _text_field, executor_choice)
 from .opencode_artifact_ui import show_word_preview
 from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress, inventory_names
-from .prompt_library_ui import render_prompt_library
+from .prompt_library_ui import render_prompt_library, preferred_instruction, render_parts
 
 
 def _reset_instruction(key):
@@ -123,11 +123,11 @@ def _initial():
     state = st.session_state
     lang = get_lang()
     key = "ocd_instruction_" + lang
-    _restore_field(key, default_text("opencode_document_instruction", lang))
+    _restore_field(key, preferred_instruction(key, default_text("opencode_document_instruction", lang)))
     _restore_field("ocd_task", "")
     render_prompt_library("ocd_library_" + lang, key, "ocd_task", on_apply=_remember_fields)
-    with st.expander(tr("Настройки OpenCode")):
-        instruction = _form_instruction(key)
+    render_parts("ocd_parts_" + lang, key, "ocd_task", _remember_fields)
+    instruction = _form_instruction(key)
     task = _text_field(tr("Задание"), "ocd_task", height=180)
     template = session_upload(tr("Шаблон Word (необязательно)"), type=["docx"], key="ocd_template")
     bases = session_upload(tr("Документы-основания (необязательно)"), type=["docx", "pdf", "md", "txt"],

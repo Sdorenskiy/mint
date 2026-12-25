@@ -1,8 +1,11 @@
 """Local project graph with overview, system selector and inspectable evidence."""
 import json
+from dataclasses import replace
+from hashlib import sha256
 
 import streamlit as st
 
+from ..document_window import load_window
 from ..draft_target_analysis import _verify_originals
 from ..i18n import tr
 from .. import neo4j_graph_store as neo4j
@@ -52,6 +55,20 @@ def render_project_graph(cfg, prepared, roles, prefix, *, result_key="project_gr
         signature = graph_signature(prepared, roles)
         key = prefix + "_graph_" + signature[:12]
         diag_key = result_key + "_diagnostics"
+        context_id = sha256(repr((cfg.llm_base, cfg.llm_model)).encode()).hexdigest()[:16]
+        known = cfg.llm_context_known and cfg.llm_context_tokens > 0
+        limit = cfg.llm_context_tokens if known else load_window(cfg) or 0
+        window = st.number_input(tr("Окно модели для карты (токены)"), min_value=0,
+                                 value=limit, step=1, key=key + "_window_" + context_id)
+        confirmed = 0 < window <= limit
+        if not window:
+            st.info(tr("Уточните размер окна у владельца шлюза и введите его выше. Ноль означает, что размер неизвестен."))
+        elif not confirmed and not known:
+            confirmed = st.checkbox(tr("Подтверждаю окно {n} токенов для этой модели", n=window),
+                                    key=key + "_confirm_" + context_id + str(window))
+        elif not confirmed:
+            st.warning(tr("Размер превышает известное окно модели ({n}).", n=limit))
+        cfg = replace(cfg, llm_context_tokens=window, llm_context_known=confirmed)
         tokens = st.number_input(tr("Лимит ответа для графа (токены)"), min_value=256,
                                  max_value=32768, value=min(32768, max(8000, int(cfg.max_tokens))),
                                  step=256, key=key + "_tokens")
@@ -61,7 +78,13 @@ def render_project_graph(cfg, prepared, roles, prefix, *, result_key="project_gr
                           n=budget["input_tokens_estimate"], m=tokens, c=budget["context_limit"]))
         except (ValueError, TypeError, KeyError):
             budget = {}
-        if st.button(tr("Построить карту систем"), key=key + "_build"):
+        remaining = window - budget.get("input_tokens_estimate", 0) - tokens
+        if confirmed and budget:
+            st.caption(tr("Остаток бюджета с учётом ответа: {n} токенов.", n=remaining))
+            if remaining < 0:
+                st.warning(tr("Уменьшите число документов или резерв ответа. Запрос не отправлен."))
+        if st.button(tr("Построить карту систем"), key=key + "_build",
+                     disabled=not confirmed or not budget or remaining < 0):
             st.session_state.pop(result_key, None)
             st.session_state.pop(diag_key, None)
             try:
@@ -99,6 +122,8 @@ def render_project_graph(cfg, prepared, roles, prefix, *, result_key="project_gr
                 st.success(tr("Карта сохранена для выбранных редакций оснований."))
             except (DraftError, OSError, ValueError, TypeError, KeyError, RuntimeError):
                 st.error(tr("Не удалось сохранить карту."))
+        st.caption(tr("Идентификатор карты для MCP после сохранения"))
+        st.code(signature, language=None)
         if allow_db and neo4j.enabled():
             st.caption(tr("Neo4j: сохранение отправляет имена и цитаты в настроенную оператором БД."))
             if st.button(tr("Проверить подключение Neo4j"), key=key + "_neo4j_check"):

@@ -190,7 +190,8 @@ def verification_report(verification):
         "status": _bucket(verification.status, ("checked", "unconfirmed", "changed", "cancelled", "unavailable")),
         "sources": dict(Counter(_bucket(state, ("not_indexed", "not_observed", "unavailable", "verified"))
                                 for _, state in verification.sources)),
-        "quotes": dict(Counter(_bucket(state, ("match", "not_matched", "unchecked"))
+        "quotes": dict(Counter(_bucket(state, ("match", "not_matched", "unchecked", "partial",
+                                                     "insufficient", "unknown_source", "revision_mismatch"))
                                for _, _, state in verification.quotes)),
         "semantic_correctness_checked": False,
     }

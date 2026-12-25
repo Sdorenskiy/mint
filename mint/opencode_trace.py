@@ -110,6 +110,9 @@ def with_revisions(candidates):
 
 
 def _operation(tool):
+    # Match the more specific name before the legacy "_search" suffix.
+    if tool == "graph_search" or tool.endswith(("_graph_search", ".graph_search", "/graph_search", ":graph_search")):
+        return ""
     for op in _OPERATIONS:
         if tool == op or any(tool.endswith(sep + op) for sep in ("_", ".", "/", ":", "__")):
             return op

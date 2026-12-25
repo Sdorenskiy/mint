@@ -15,6 +15,89 @@ from test_opencode_cli import event, sample
 
 
 class WikiTests(unittest.TestCase):
+    def test_status_marks_and_stale_inventory(self):
+        from datetime import datetime, timedelta
+        from mint.opencode_inventory import Inventory, status_marks
+        now = datetime.now()
+        rows = (("mint", "connected"),)
+        def marks(entries=rows, **kw):
+            return status_marks(Inventory(entries, now.isoformat(), **kw), now)
+        self.assertEqual(marks(), ("✅", ("✅",), False))
+        self.assertEqual(marks(())[0], "○")
+        self.assertEqual(marks(incomplete=True)[0], "⚠️")
+        self.assertNotIn("✅", marks(unavailable=True)[1])
+        self.assertEqual(marks(rows + (("gitlab", "enabled"),))[0], "○")
+        self.assertEqual(marks(rows + (("expert", "failed"),))[0], "⚠️")
+        self.assertEqual(status_marks(Inventory(rows, now.isoformat()), now + timedelta(minutes=5)),
+                         ("○", ("○",), True))
+
+    def test_prompt_parts_private_and_independent(self):
+        from mint.prompt_library import encode_part, decode_part, instruction_default, PromptLibrary
+        with tempfile.TemporaryDirectory() as tmp, patch("mint.prompt_library.library_path", return_value=Path(tmp)):
+            for kind in ("instruction", "task"):
+                for ext in ("md", "txt", "json"):
+                    text = "  Текст\n" * 12000
+                    self.assertEqual(decode_part(kind, encode_part(kind, text, ext), ext), text)
+            with self.assertRaises(ValueError):
+                decode_part("task", encode_part("instruction", "x", "json"), "json")
+            with self.assertRaises(ValueError):
+                decode_part("instruction", b"\xff", "txt")
+            key = "oc_wiki_prompt_ru"
+            self.assertIsNone(instruction_default(key))
+            instruction_default(key, "override")
+            self.assertEqual(instruction_default(key), "override")
+            self.assertIsNone(instruction_default("ocd_instruction_ru"))
+            self.assertIsNone(instruction_default("oc_wiki_prompt_en"))
+            self.assertEqual(PromptLibrary().list(), ({}, 0))
+            instruction_default(key, clear=True)
+            self.assertIsNone(instruction_default(key))
+
+    def test_instruction_ui_preserves_task(self):
+        try:
+            from streamlit.testing.v1 import AppTest
+        except ImportError:
+            self.skipTest("Streamlit unavailable")
+        script = """
+from mint.ui.agent_form_ui import restore_field, remember_fields, text_field
+from mint.ui.prompt_library_ui import render_parts, preferred_instruction
+key = 'oc_wiki_prompt_ru'
+restore_field(key, preferred_instruction(key, 'standard'))
+restore_field('oc_task', '')
+render_parts('test', key, 'oc_task', remember_fields, wiki='wiki')
+text_field('base', key)
+text_field('task', 'oc_task')
+"""
+        with tempfile.TemporaryDirectory() as tmp, patch("mint.prompt_library.library_path", return_value=Path(tmp)):
+            at = AppTest.from_string(script).run()
+            at.text_area[0].set_value("custom").run()
+            at.text_area[1].set_value("PRIVATE TASK").run()
+            at.button(key="test_pin").click().run()
+            at.button(key="test_wiki").click().run()
+            self.assertFalse(at.exception)
+            self.assertEqual([field.value for field in at.text_area], ["wiki", "PRIVATE TASK"])
+            at.get("file_uploader")[0].upload("base.md", b"imported").run()
+            at.button(key="test_instruction_load").click().run()
+            self.assertEqual([field.value for field in at.text_area], ["imported", "PRIVATE TASK"])
+            at.get("file_uploader")[1].upload("task.txt", b"other task").run()
+            at.button(key="test_task_load").click().run()
+            self.assertEqual([field.value for field in at.text_area], ["imported", "other task"])
+            fresh = AppTest.from_string(script).run()
+            self.assertEqual([field.value for field in fresh.text_area], ["custom", ""])
+            self.assertNotIn("PRIVATE TASK", next(Path(tmp).rglob("*.json")).read_text())
+
+    def test_partial_and_unbound(self):
+        from mint.source_verification import _quote_state, _unbound
+        original = "first two words and last two words"
+        self.assertEqual(_quote_state("first two […] last two", original), "partial")
+        self.assertEqual(_quote_state("last two … first two", original), "not_matched")
+        self.assertEqual(_quote_state("first ... last", original), "insufficient")
+        self.assertEqual(_unbound("a.md rev. 2", {"a.md": ("", "", "1")}), ("a.md", "revision_mismatch"))
+        self.assertEqual(_unbound("unspecified", {}), ("", "unknown_source"))
+
+    def test_graph_search_does_not_count_as_wiki_search(self):
+        for name in ("graph_search", "mint.graph_search", "mcp__mint__graph_search", "mint_graph_search"):
+            self.assertEqual(trace.observe_tool({"tool": name, "state": {"status": "completed"}}, ()).operation, "")
+
     def test_inventory_only_safe_status_rows(self):
         from mint import opencode_inventory as inv
         def run(argv, **kwargs):
@@ -568,7 +651,7 @@ class WikiTests(unittest.TestCase):
             self.assertEqual(dict(result.sources), {"test.md": "verified",
                              "other.md": "not_observed", "missing.md": "not_indexed"})
             self.assertEqual([row[2] for row in result.quotes],
-                             ["match", "not_matched", "unchecked", "unchecked"])
+                             ["match", "not_matched", "insufficient", "insufficient"])
             self.assertEqual(verify_answer(answer, ()).status, "unconfirmed")
             (root / KB_SOURCES_DIR / "test.md").write_text("changed")
             self.assertEqual(dict(verify_answer(answer, obs).sources)["test.md"], "unavailable")
@@ -670,8 +753,16 @@ class WikiTests(unittest.TestCase):
                       "ABC-01 ред. 1.0: «Вымышленная фраза из исходного документа.»\n"
                       "ABC-01 ред. 3.0: «Подлинная фраза из исходного документа.»")
             result = verify_answer(answer, obs)
-            self.assertEqual([row[2] for row in result.quotes], ["match", "not_matched", "unchecked"])
+            self.assertEqual([row[2] for row in result.quotes], ["match", "not_matched", "revision_mismatch"])
             self.assertNotIn("unobserved.md", dict(result.sources))
+            self.assertEqual(result.locations[0], ("2.0", "Тестовое описание механизма"))
+            from mint.agent_diagnostics import verification_report
+            self.assertNotIn("механизма", str(verification_report(result)))
+            from dataclasses import replace
+            for missing in (replace(obs[1], sources=()), replace(obs[1], result_status="error"),
+                            replace(obs[1], state="running")):
+                self.assertEqual(verify_answer("v2.md «Подлинная фраза из исходного документа.»", (missing,)).quotes[0][2],
+                                 "insufficient")
 
     def test_step_separation_actual_backend_and_lossless_fallback(self):
         start, _, finish = sample()

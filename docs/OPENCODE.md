@@ -235,3 +235,11 @@ Selecting OpenCode in Consultant, Audit or Documents first runs `opencode mcp li
 Wiki paths come from configuration. Request diagnostics match terminal tool names against server names captured at submission, including failed calls. This is indirect evidence. Opaque execute events can hide calls. Neither raw output nor the inventory is added to the downloadable report.
 
 Documents has a dedicated editable default covering sources, templates and verification. Loading a saved pair still replaces both fields. Consultant and Audit defaults are unchanged.
+
+## Consultant and connections in 21.4.65
+
+The visible general instruction can be replaced with the previous Wiki instruction. Import/export individual UTF-8 TXT, MD or version 1 JSON fields (instruction or task, criteria for Audit). Use the original library for pairs. Downloads follow browser settings. Explicit personal defaults in ~/.mint/prompt-library/defaults apply per language and workspace to fresh sessions. Reset edits the current field, remove the default separately. Tasks are not autosaved. Inspect the actual request before submission.
+
+✅ denotes connected according to OpenCode. The overall indicator requires a complete nonempty all-connected snapshot. ○ denotes uncertainty and ⚠️ indicates failure or incomplete output. Snapshots expire on rerender after five minutes. Refresh manually. Configuration and connectivity do not prove rights or use.
+
+For the existing GitLab MCP, first confirm read-only permissions and operations with its owner. Compare two known tags, SHAs, changes and MRs against GitLab. Check pipeline, artifact and deployment evidence separately, including a missing deployment record. Compare impact against the Wiki and test partial pages and permission errors. Do not paste tokens. Only Wiki originals are locally checked. Ordered passages with explicit omissions require manual review. Unidentified sources, insufficient evidence, revision conflicts and missing text are distinct. Meaning, completeness, GitLab and Expert are not automatically verified.

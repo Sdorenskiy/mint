@@ -67,6 +67,13 @@ code, out = run("--local-only", "--skip-docling")
 check(code == 0 and ".env не найден" in out and "Локальная установка проверена" in out,
       "локальная проверка до заполнения .env", out[-1500:])
 
+env["MINT_OPENCODE_UI"] = "0"
+code, out = run("--opencode")
+check(code == 1 and "MINT_OPENCODE_UI" in out, "проверка OpenCode не требует шлюза")
+code, out = run("--local-only", "--opencode")
+check(code == 2, "локальная проверка не запускает OpenCode")
+env.pop("MINT_OPENCODE_UI")
+
 (W / "env.txt").write_text("LLM_API_URL=x\n", encoding="utf-8")
 code, out = run("--skip-docling")
 check(code == 1 and ".env не найден" in out and "LLM_API_URL" in out, "нет .env — подсказка, где искал", out[-1500:])

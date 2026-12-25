@@ -6,11 +6,11 @@ import streamlit as st
 from ..i18n import get_lang, tr
 from ..agent_diagnostics import summarize
 from ..opencode_cli import CliError
-from ..opencode_inventory import probe, reported_servers
+from ..opencode_inventory import probe, reported_servers, status_marks
 from ..opencode_wiki import inventory_context
 from ..opencode_wiki import WikiJob, wiki_config_candidates, export_diagnostics
 from ..prompts import default_text
-from .prompt_library_ui import render_prompt_library
+from .prompt_library_ui import render_prompt_library, preferred_instruction, render_parts
 from .agent_form_ui import clear_field, remember_fields, restore_field, text_field
 from .opencode_artifact_ui import discard_pending, prepare_delivery, show_artifact, show_pending_cleanup_warnings
 
@@ -41,12 +41,17 @@ def inventory_names():
 def _inventory(prefix):
     identity, cwd, env = inventory_context()
     cached = st.session_state.get("oc_mcp_inventory")
-    refresh = st.button(tr("Обновить статус подключений"), key=prefix + "_mcp_refresh")
+    action, indicator = st.columns([4, 1])
+    refresh = action.button(tr("Обновить статус подключений"), key=prefix + "_mcp_refresh")
     if refresh or not cached or cached[0] != identity:
         with st.spinner(tr("Проверяю подключения OpenCode…")):
             cached = (identity, probe(cwd, env))
         st.session_state["oc_mcp_inventory"] = cached
     result = cached[1]
+    summary, marks, stale = status_marks(result)
+    indicator.text(summary)
+    if stale and not result.unavailable:
+        st.caption(tr("Снимок устарел. Обновите статус подключений."))
     st.caption(tr("По данным OpenCode на {time}", time=result.checked))
     if result.unavailable:
         st.info(tr("Статус MCP неизвестен. Проверьте opencode mcp list в рабочей папке OpenCode."))
@@ -60,8 +65,8 @@ def _inventory(prefix):
         "connecting": tr("Идёт подключение"), "unknown": tr("Статус неизвестен"),
         "offline": tr("Нет подключения"), "enabled": tr("Включён в настройках"),
     }
-    for name, status in result.rows:
-        st.text(f"{name} · {labels.get(status, status)}")
+    for mark, (name, status) in zip(marks, result.rows):
+        st.text(f"{mark} {name} · {labels.get(status, status)}")
     if result.incomplete:
         st.caption(tr("Часть вывода OpenCode не распознана. Список может быть неполным."))
 
@@ -182,14 +187,25 @@ def _show_verification(verification):
             "verified": tr("Оригинал и хеш совпали"),
             "match": tr("Текст найден в оригинале"),
             "not_matched": tr("Точное совпадение не найдено"),
+            "partial": tr("Фрагменты найдены по порядку. Проверьте пропуск вручную"),
+            "unknown_source": tr("Источник не указан или неоднозначен"),
+            "insufficient": tr("Недостаточно данных для сверки цитаты"),
+            "revision_mismatch": tr("Указанная редакция не совпала с проверенными оригиналами"),
             "unchecked": tr("Не проверено"),
         }
         if not verification.sources and not verification.quotes:
             st.info(tr("Распознаваемых имён файлов и цитат нет."))
         for name, state in verification.sources:
             st.text(name + " — " + labels[state])
-        for name, quote, state in verification.quotes:
-            st.text((name + " — " if name else "") + labels[state] + ": " + quote)
+        for index, (name, quote, state) in enumerate(verification.quotes):
+            details = [name] if name else []
+            if index < len(verification.locations):
+                revision, section = verification.locations[index]
+                if revision:
+                    details.append(tr("Редакция оригинала {rev}", rev=revision))
+                if section:
+                    details.append("§ " + section)
+            st.text(" — ".join([*details, labels[state]]) + ": " + quote)
 
 
 def _show_diagnostics(job, snapshot, summary):
@@ -443,8 +459,8 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
 
     lang = get_lang()
     key = "oc_wiki_prompt_" + lang
-    default = default_text("opencode_wiki_instruction", lang)
-    restore_field(key, st.session_state.get(key + "_saved", default))
+    default = default_text("opencode_consultant_instruction", lang)
+    restore_field(key, preferred_instruction(key, default))
     restore_field("oc_wiki_question", "")
 
     def reset():
@@ -453,23 +469,25 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
 
     if current is None:
         render_prompt_library("oc_library_" + lang, key, "oc_wiki_question", on_apply=remember_fields)
+    render_parts("oc_parts_" + lang, key, "oc_wiki_question", remember_fields,
+                 wiki=default_text("opencode_wiki_instruction", lang))
+    st.button(tr("Восстановить инструкцию OpenCode"), key="oc_reset", on_click=reset)
+    instruction = text_field(tr("Инструкция для OpenCode"), key, height=150)
     with st.expander(tr("Настройки OpenCode")):
-        st.button(tr("Восстановить инструкцию OpenCode"), key="oc_reset", on_click=reset)
-        instruction = text_field(tr("Инструкция для OpenCode"), key, height=150)
         measure = st.checkbox(tr("Измерить операции Wiki MCP в контролируемом интервале"), key="oc_measure_wiki")
         if measure:
             st.caption(tr("Только локальный Unix. Не запускайте параллельные задачи с этой установкой MCP. Измерения могут включать их обращения; данные остаются в памяти."))
         capture = st.checkbox(tr("Собрать исходные события инструментов для диагностики"), key="oc_capture")
         if capture:
             st.warning(tr("Сбор только для текущего запроса, в памяти. Используйте синтетическую Вики: данные не обезличиваются."))
-    question = text_field(tr("Вопрос по Вики") if current is None else tr("Уточнение"), "oc_wiki_question", height=150)
+    question = text_field(tr("Вопрос или задание") if current is None else tr("Уточнение"), "oc_wiki_question", height=150)
     prompt = instruction + "\n\n" + question if instruction else question
     delivery, workspace, delivery_ok = prepare_delivery()
     if delivery:
         prompt += "\n\n" + delivery
     with st.expander(tr("Точный текст запроса OpenCode")):
         st.text(prompt)
-    approved = st.checkbox(tr("Подтверждаю разрешённый профиль OpenCode и доступ к нужной Вики."),
+    approved = st.checkbox(tr("Подтверждаю профиль OpenCode и право доступа к нужным источникам."),
                            key="oc_approved")
     show_pending_cleanup_warnings()
     if st.button(tr("Создать файл OpenCode") if workspace is not None else tr("Спросить OpenCode"), key="oc_start", type="primary", disabled=not (approved and question.strip() and delivery_ok)):

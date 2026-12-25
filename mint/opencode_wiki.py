@@ -9,7 +9,7 @@ from threading import Event, Lock, Thread
 from .agent_artifact import ArtifactResult
 from .opencode_cli import CliError, OpenCodeCliBackend, valid_session_id
 from .opencode_trace import configured_wikis, observe_tools, with_revisions
-from .source_verification import Verification, verify_answer
+from .source_verification import SourceVerifier, Verification, verify_answer
 from .agent_diagnostics import diagnostic_report, verification_report
 from .version import MINT_VERSION
 from .wiki_metrics import Interval
@@ -148,11 +148,13 @@ def wiki_config_candidates():
 
 class WikiJob:
     """One explicitly submitted question; worker never calls Streamlit."""
-    def __init__(self, prompt, *, approved=False, capture_events=False, measure_wiki=False, previous=None, artifact_workspace=None, inventory_names=()):
+    def __init__(self, prompt, *, approved=False, capture_events=False, measure_wiki=False, previous=None, artifact_workspace=None, inventory_names=(),
+                 verifier: SourceVerifier | None = None):
         if approved is not True:
             raise CliError("EXECUTION_NOT_APPROVED")
         cwd = wiki_work_directory()
         env = _corporate_environment()
+        self._verify = verify_answer if verifier is None else verifier
         self._inventory_names = tuple(inventory_names)
         self._cwd = os.path.realpath(cwd)
         # Detect changes to the agent's environment selectors without retaining
@@ -344,10 +346,10 @@ class WikiJob:
                                        observations=tuple(self._observations), steps=tuple(self._steps))
             artifact = self._finish_artifact(True)
             if artifact is None:
-                verification = verify_answer(interim.split_answer()[1], interim.observations, self._cancel)
+                verification = self._verify(interim.split_answer()[1], interim.observations, self._cancel)
             elif artifact.status == "ready":
                 # The file, not the agent's short notification, is the deliverable.
-                verification = verify_answer(artifact.text, interim.observations, self._cancel)
+                verification = self._verify(artifact.text, interim.observations, self._cancel)
             else:
                 verification = Verification("unavailable")
             with self._lock:
