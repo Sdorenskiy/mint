@@ -157,3 +157,7 @@ this checks the program's behaviour, not the quality of answers.
 | Streamlit | Set `server.address = "127.0.0.1"`, `server.fileWatcherType = "none"`, and `server.maxUploadSize` as needed. XSRF protection is on by default (`server.enableXsrfProtection`) |
 | Data | Only the service account can access `KB_DIR`, `LOG_DIR` and `.env`. Back up the knowledge base and rotate the logs |
 | Separate bases | If documents of different departments must not be mixed, run one instance per department, each with its own `KB_DIR` |
+
+### Trusted Wiki transfer
+
+Knowledge base → Wiki transfer writes an unencrypted ZIP containing indexed originals and indexes under ~/.mint/wiki-transfer. Use matching installations. Transfer SHA-256 independently through an authenticated channel. Only accept trusted senders. Import checks the digest before opening the ZIP, matches the embedding profile, validates inventory and file hashes without loading binary indexes, then publishes to a new directory. Keep space for a temporary copy and extraction. Switch KB_DIR manually, restart and verify MCP separately. Remove temporary archives according to local policy.

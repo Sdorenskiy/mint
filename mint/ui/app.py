@@ -179,6 +179,8 @@ def main():
         render_data(cfg)
     if page == "kb" and not overlay:
         st.header(tr("База знаний"))
+        from .wiki_transfer_ui import render_transfer
+        render_transfer(cfg)
         render_knowledge_base(cfg)
         render_glossary(cfg)
 

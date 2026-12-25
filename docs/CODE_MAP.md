@@ -273,9 +273,11 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/ui/tab_review.py
 - mint/ui/tab_template_draft.py
 - mint/ui/theme.py
+- mint/ui/wiki_transfer_ui.py
 - mint/version.py
 - mint/wiki_mcp.py
 - mint/wiki_metrics.py
+- mint/wiki_transfer.py
 <!-- inventory:end -->
 
 21.4.66. Общие индикаторы и предупреждения OpenCode: ui/opencode_wiki_ui.py (сравнение путей настроек и отдельно отпечатков результатов, время, отмена, история диагностики), opencode_wiki.py (время до завершения); вызовы из Консультанта, Аудита, Документов и бокового меню. Проверки test_opencode_wiki.py и tools/ui_preview/run_preview.py.
@@ -283,3 +285,5 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 21.4.67. Безопасный вывод Markdown и проверка сети браузера. tests/test_pilot_security.py и отдельный запуск test_offline_bundle.py.
 
 21.4.68. Журнал MINT без текста по умолчанию, явное сохранение штатного аудита. ui/local_data.py показывает объём данных.
+
+21.4.69. Перенос доверенной Вики с проверкой SHA-256 и профиля в отдельную папку. wiki_transfer.py, ui/wiki_transfer_ui.py, test_wiki_transfer.py.
