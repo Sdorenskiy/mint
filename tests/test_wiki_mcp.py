@@ -63,6 +63,30 @@ def test_tool_errors():
         access = wiki_mcp.WikiAccess(cfg, sources=["register.md"])
         with patch.dict(sys.modules, {"mcp.server": sdk}):
             server = wiki_mcp.create_wiki_server(access)
+            assert "graph_search" not in server.tools
+            from mint.draft_full_context import prepare_graph_sources
+            from mint.project_graph import parse_project_graph, graph_signature, graph_extraction_payload
+            from mint.project_graph_store import save_project_graph
+            prepared = prepare_graph_sources(cfg, ["register.md"])
+            roles = {"register.md": "architecture"}
+            sig = graph_signature(prepared, roles)
+            proof = [{"document": "D1", "quote": prepared["markdown"]["register.md"].strip()}]
+            nodes = [{"id": key, "name": name, "phase": "planned", "description": "", "evidence": proof}
+                     for key, name in (("S1", "Journal"), ("S2", "Register"))]
+            edges = [{"source": "S1", "target": "S2", "kind": "delivery", "object": "data",
+                      "condition": "", "phase": "planned", "evidence": proof}]
+            graph = parse_project_graph(json.dumps({"nodes": nodes, "edges": edges}),
+                                        graph_extraction_payload(prepared, roles)["documents"])
+            save_project_graph(cfg, prepared, roles, {**graph, "format": "mint-project-graph/1",
+                               "signature": sig, "source_hashes": prepared["hashes"], "roles": roles})
+            enabled = wiki_mcp.create_wiki_server(access, graph_signature=sig)
+            before = file_state(cfg.kb_path)
+            assert enabled.tools["graph_search"]("journal")["nodes"][0]["id"] == "S1"
+            assert enabled.tools["graph_links"]("S1")["edges"][0]["evidence"][0]["source"] == "register.md"
+            assert enabled.tools["graph_links"]("bad")["status"] == "error"
+            rejected(lambda: wiki_mcp.WikiAccess(cfg, sources=["other.md"]).graph_lookup(sig, query=""))
+            rejected(lambda: access.graph_lookup("../secret", query=""))
+            assert file_state(cfg.kb_path) == before
         assert "items[i].indexed_context" in server.tools["search"].__doc__
         assert "documents[]" in server.tools["list_documents"].__doc__
         assert "next_offset until null" in server.tools["read_document"].__doc__

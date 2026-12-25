@@ -4,7 +4,7 @@ from collections import Counter
 import streamlit as st
 
 from ..i18n import tr
-from ..prompt_library import PromptLibrary, PromptProfile
+from ..prompt_library import PromptLibrary, PromptProfile, decode_part, encode_part, instruction_default
 
 
 def render_prompt_library(prefix, instruction_key, task_key, *, on_apply=None):
@@ -83,3 +83,51 @@ def render_prompt_library(prefix, instruction_key, task_key, *, on_apply=None):
                 st.rerun()
             except (ValueError, OSError):
                 st.error(tr("Некорректный файл промпта."))
+
+
+def preferred_instruction(key, standard):
+    try:
+        return instruction_default(key) or standard
+    except (OSError, ValueError, RecursionError):
+        st.warning(tr("Не удалось прочитать личную инструкцию. Проверьте текст перед отправкой."))
+        return standard
+
+
+def render_parts(prefix, instruction_key, task_key, on_apply, *, wiki=None):
+    state = st.session_state
+    with st.expander(tr("Инструкция и задание по отдельности")):
+        st.caption(tr("Личная инструкция хранится в ~/.mint/prompt-library/defaults для этого раздела и языка. Задание в неё не входит."))
+        current = state.get(instruction_key, "")
+        save, clear = st.columns(2)
+        try:
+            if save.button(tr("Сделать инструкцией по умолчанию"), key=prefix+"_pin", disabled=not current.strip()):
+                instruction_default(instruction_key, current)
+                st.success(tr("Личная инструкция сохранена."))
+            if clear.button(tr("Удалить личное умолчание"), key=prefix+"_unpin"):
+                instruction_default(instruction_key, clear=True)
+                st.info(tr("Умолчание удалено. Текущий текст оставлен без изменений."))
+        except (OSError, ValueError):
+            st.error(tr("Не удалось изменить личную инструкцию."))
+        if wiki and st.button(tr("Подставить прежнюю инструкцию Вики"), key=prefix+"_wiki"):
+            state[instruction_key] = wiki
+            on_apply(instruction_key)
+            st.rerun()
+        for kind, key, label in (("instruction", instruction_key, tr("Инструкция для OpenCode")),
+                                 ("task", task_key, tr("Задание"))):
+            token = prefix + "_" + kind
+            value = state.get(key, "")
+            st.caption(label)
+            if value.strip():
+                for column, ext in zip(st.columns(3), ("json", "txt", "md")):
+                    column.download_button(ext.upper(), encode_part(kind, value, ext),
+                                           file_name="mint-" + kind + "." + ext,
+                                           key=token + "_download_" + ext)
+            upload = st.file_uploader(label + " · JSON / TXT / MD", type=["json", "txt", "md"], key=token+"_file")
+            if upload and st.button(tr("Загрузить только это поле"), key=token+"_load"):
+                try:
+                    state[key] = decode_part(kind, upload.getvalue(), upload.name.rsplit(".", 1)[-1].lower())
+                except (ValueError, OSError, RecursionError):
+                    st.error(tr("Некорректный файл промпта."))
+                else:
+                    on_apply(key)
+                    st.rerun()

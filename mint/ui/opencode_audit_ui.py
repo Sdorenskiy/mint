@@ -10,7 +10,7 @@ from ..parsing import DocumentUnreadable, SUPPORTED_FORMATS, document_to_markdow
 from ..prompts import default_audit_focus, default_text, get_profile
 from .common import session_upload
 from .agent_form_ui import executor_choice, remember_fields, restore_field, text_field
-from .prompt_library_ui import render_prompt_library
+from .prompt_library_ui import render_prompt_library, preferred_instruction, render_parts
 from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress, inventory_names
 
 
@@ -72,17 +72,17 @@ def _prepare():
     criteria_key = "oca_criteria_" + scope
     restore_field(criteria_key, default_audit_focus())
     key = "oca_instruction_" + get_lang()
-    restore_field(key, _instruction())
+    restore_field(key, preferred_instruction(key, _instruction()))
     restore_field("oca_focus", "")
     render_prompt_library("oca_library_" + scope, key, criteria_key, on_apply=remember_fields)
+    render_parts("oca_parts_" + scope, key, criteria_key, remember_fields)
     criteria = text_field(tr("Критерии аудита"), criteria_key, height=150)
     focus = text_field(tr("Особое внимание"), "oca_focus")
-    with st.expander(tr("Настройки OpenCode")):
-        def reset():
-            state[key] = _instruction()
-            remember_fields(key)
-        st.button(tr("Восстановить инструкцию OpenCode"), key="oca_reset", on_click=reset)
-        instruction = text_field(tr("Инструкция для OpenCode"), key, height=150)
+    def reset():
+        state[key] = _instruction()
+        remember_fields(key)
+    st.button(tr("Восстановить инструкцию OpenCode"), key="oca_reset", on_click=reset)
+    instruction = text_field(tr("Инструкция для OpenCode"), key, height=150)
     prompt = (instruction + "\n\n" + tr("Критерии аудита") + "\n" + criteria + "\n\n"
               + tr("Особое внимание") + "\n" + focus + "\n\n" + tr("Текст документа")
               + " (" + upload.name + ")\n" + body)

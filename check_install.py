@@ -68,7 +68,13 @@ def check_system():
         say("info", f"Astra Linux: {astra.read_text(encoding='utf-8', errors='replace').strip()}")
         if zps_enabled():
             say("warn", tr("ЗПС включена"), tr(ZPS_HINT))
+    say("info", tr("Архитектура: {arch}", arch=platform.machine()))
     py = sys.version_info
+    if (HERE / "MINT-OFFLINE-PILOT").exists() and (
+            platform.system() != "Linux" or platform.machine() != "x86_64"
+            or platform.python_implementation() != "CPython" or py[:2] != (3, 11)):
+        say("fail", tr("Для этого комплекта Wheels нужны Linux x86_64 и CPython 3.11. Запросите совместимый комплект."))
+        return False
     in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
     detail = f"{sys.executable}" + (tr(" (виртуальное окружение)") if in_venv else "")
     if py[:2] >= MIN_PYTHON:
@@ -346,6 +352,30 @@ def check_page():
     say("ok", tr("страница открывается без ошибок ({v:.1f} с)", v=time.time() - t0), detail)
 
 
+def check_opencode():
+    """Separate explicit probe, never run during installation or --local-only."""
+    from mint.opencode_cli import CliError, cli_executable
+    from mint.opencode_inventory import probe, status_marks
+    from mint.opencode_wiki import inventory_context
+
+    try:
+        _, cwd, env = inventory_context()
+        cli_executable(env)
+    except CliError as exc:
+        say("warn", tr("Проверьте OpenCode в PATH, MINT_OPENCODE_UI=1 и MINT_OPENCODE_CWD."), exc.code)
+        return False
+    result = probe(cwd, env)
+    summary, marks, _ = status_marks(result)
+    for mark, (name, status) in zip(marks, result.rows):
+        say("info", f"{mark} {name} · {status}")
+    connected = {name for name, status in result.rows if status == "connected"}
+    if summary != "✅" or not {"mint", "expert-system"} <= connected:
+        say("warn", tr("Проверьте opencode mcp list в папке проекта. Для пилота ожидаются mint и expert-system."))
+        return False
+    say("ok", tr("Профиль сообщил о подключениях. Проверьте Вики и права отдельно."))
+    return True
+
+
 def main():
     try:
         from mint.config import _load_env_files
@@ -359,7 +389,12 @@ def main():
     ap.add_argument("--with-mcp", action="store_true", help=tr("проверить установленный MCP SDK"))
     ap.add_argument("--skip-docling", action="store_true", help=tr("не проверять разбор .docx"))
     ap.add_argument("--skip-page", action="store_true", help=tr("не открывать страницу MINT для проверки"))
+    ap.add_argument("--opencode", action="store_true", help=tr("проверить только профиль OpenCode и подключения MCP"))
     args = ap.parse_args()
+    if args.opencode:
+        if args.local_only:
+            ap.error("--opencode / --local-only")
+        sys.exit(0 if check_opencode() else 1)
     try:
         from mint.version import MINT_VERSION
     except Exception:

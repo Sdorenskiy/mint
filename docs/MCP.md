@@ -145,3 +145,7 @@ Tests: `python tests/test_wiki_mcp.py` (synthetic, normal suite);
 `python tests/test_wiki_mcp_live.py` after installing the SDK (local real stdio,
 synthetic data/BM25 fallback). An actual OpenCode/gateway session is a separate
 acceptance step. No document generation UI or agent runner is added yet.
+
+## Optional saved system map
+
+Read sources in the graph workspace. Enter and confirm the gateway owner's context window if unknown, inspect remaining budget and save locally. The operator may opt in to that map with --graph-signature followed by the displayed 64-character lowercase hexadecimal ID. Without it the original three tools remain. graph_search(query) matches node names by substring (empty lists all), graph_links(node_id) returns neighbors, edges and quotations. Each call revalidates all document permissions, original hashes and evidence. Rebuild on revision changes. Direction and meaning require expert review. Ordinary search never incorporates the graph.

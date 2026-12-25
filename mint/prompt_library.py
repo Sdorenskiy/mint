@@ -88,3 +88,51 @@ class PromptLibrary:
         if file.is_symlink() or PromptProfile.decode(file.read_bytes()) != expected:
             raise ValueError("profile_changed")
         file.unlink()
+
+
+def encode_part(kind, value, extension):
+    if kind not in ("instruction", "task") or not isinstance(value, str) or not value.strip() or "\0" in value:
+        raise ValueError("invalid_part")
+    if extension == "json":
+        return json.dumps({"version": 1, kind: value}, ensure_ascii=False, indent=2).encode()
+    if extension in ("txt", "md"):
+        return value.encode()
+    raise ValueError("invalid_format")
+
+
+def decode_part(kind, raw, extension):
+    value = raw.decode("utf-8-sig")
+    if extension == "json":
+        obj = json.loads(value)
+        if (not isinstance(obj, dict) or type(obj.get("version")) is not int or obj["version"] != 1
+                or set(obj) != {"version", kind}):
+            raise ValueError("invalid_part")
+        value = obj[kind]
+    encode_part(kind, value, extension)
+    return value
+
+
+def instruction_default(key, value=None, *, clear=False):
+    """One private default per workspace/language. Never include the task."""
+    if key not in {prefix + lang for prefix in ("oc_wiki_prompt_", "oca_instruction_", "ocd_instruction_")
+                   for lang in ("ru", "en")}:
+        raise ValueError("invalid_scope")
+    folder = library_path() / "defaults"
+    path = folder / (key + ".json")
+    if folder.parent.is_symlink() or folder.is_symlink() or path.is_symlink():
+        raise OSError("linked_default")
+    if clear:
+        path.unlink(missing_ok=True)
+        return
+    if value is None:
+        return decode_part("instruction", path.read_bytes(), "json") if path.exists() else None
+    data = encode_part("instruction", value, "json")
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as stream:
+        tmp = Path(stream.name)
+        try:
+            stream.write(data)
+            stream.close()
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)

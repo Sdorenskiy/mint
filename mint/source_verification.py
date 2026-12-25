@@ -1,6 +1,7 @@
 """Conservative, local post-answer source checks. Never send data to the agent."""
 from dataclasses import dataclass
 import re
+from typing import Protocol
 
 from .mcp_diagnostics import local_revision
 
@@ -30,14 +31,14 @@ def _quotes(line):
                     yield value
 
 
-def _references(answer, aliases=None):
+def _references(answer, aliases=None, *, detailed=False):
     """Conservative association: same line or a directly following quote block.
 
     An exact filename or observed original title/ID may identify a source.
     Ambiguous or conflicting references are not assigned by guessing.
     This is not a general natural-language citation parser.
     """
-    previous = ()
+    previous, prior_label = (), ""
     for line in answer.splitlines():
         names = _names(line)
         if not line.strip().startswith(">") and aliases is not None:
@@ -48,17 +49,19 @@ def _references(answer, aliases=None):
                 names = tuple(dict.fromkeys(names + candidates))
         if line.strip().startswith(">"):
             bound = names or previous
+            label = line if names else prior_label
         else:
-            bound = names
+            bound, label = names, line
         quotes = tuple(_quotes(line))
         if line.strip().startswith(">") and not quotes:
             value = line.strip().lstrip("> ").strip()
             if len(value.split()) >= 4:
                 quotes = (value,)
         for quote in quotes:
-            yield bound[0] if len(bound) == 1 else "", quote
+            pair = (bound[0] if len(bound) == 1 else "", quote)
+            yield (*pair, label) if detailed else pair
         if line.strip():
-            previous = bound if line.strip().startswith(">") else names
+            previous, prior_label = bound, label
 
 
 def _norm(value):
@@ -132,6 +135,46 @@ class Verification:
     quotes: tuple = ()
 
 
+class SourceVerifier(Protocol):
+    """Independent providers must bind evidence to their own immutable source IDs."""
+    def __call__(self, answer: str, observations: tuple, cancel=None) -> Verification: ...
+
+
+def _quote_state(quote, original):
+    text = _norm(quote)
+    if not text:
+        return "insufficient"
+    if text in original:
+        return "match"
+    # An explicit omission is partial only when both substantial anchors occur in order.
+    parts = [p.strip() for p in re.split(r"\[?(?:…|\.{3})\]?", text)]
+    if len(parts) == 1:
+        return "not_matched"
+    if any(len(p.split()) < 2 for p in parts):
+        return "insufficient"
+    offset = 0
+    for part in parts:
+        index = original.find(part, offset)
+        if index < 0:
+            return "not_matched"
+        offset = index + len(part)
+    return "partial"
+
+
+def _unbound(label, identities):
+    clean = re.sub(r'«[^«»]*»', ' ', label)
+    revisions = set(_REV.findall(clean))
+    names = _names(clean)
+    candidates = names or _aliases(identities, _REV.sub("", clean))
+    if len(revisions) == 1 and candidates:
+        actual = {identities.get(n, ("", "", ""))[2] for n in candidates}
+        if "" in actual:
+            return "", "insufficient"
+        if not actual & revisions:
+            return candidates[0] if len(candidates) == 1 else "", "revision_mismatch"
+    return "", "unknown_source"
+
+
 def verify_answer(answer, observations, cancel=None):
     """Read only observed hash-bound originals of one stable local snapshot.
 
@@ -160,7 +203,8 @@ def _verify(answer, observations, cancel):
     observed = {}
     alias_candidates = set()
     for o in observations:
-        if o.revision == revision and path in o.matching_paths:
+        if (o.revision == revision and path in o.matching_paths and o.state == "completed"
+                and o.result_status != "error" and o.operation in ("list_documents", "search", "read_document")):
             for source in o.sources:
                 if source.sha256:
                     observed.setdefault(source.name, set()).add(source.sha256)
@@ -187,12 +231,19 @@ def _verify(answer, observations, cancel):
                 continue
             try:
                 # Existing WikiAccess verifies original bytes and snapshot per page.
-                offset, parts = 0, []
+                offset, parts, total = 0, [], None
                 while offset is not None:
                     if cancel is not None and cancel.is_set():
                         return Verification("cancelled")
                     page = access.read_document(name, offset)
                     if page["source_sha256"] != expected or page["kb_revision"] != revision:
+                        raise ValueError()
+                    if (page["offset"] != offset or not page["text"] or page["source"] != name
+                            or (total is not None and page["total_chars"] != total)):
+                        raise ValueError()
+                    total = page["total_chars"]
+                    end = offset + len(page["text"])
+                    if end > total or page["next_offset"] != (end if end < total else None):
                         raise ValueError()
                     parts.append(page["text"])
                     offset = page["next_offset"]
@@ -202,16 +253,17 @@ def _verify(answer, observations, cancel):
                 sources[name] = "verified"
             except Exception:
                 sources[name] = "unavailable"
-    references = tuple(_references(answer, lambda line: _aliases(identities, line)))
-    referenced = set(explicit) | {name for name, _ in references if name}
-    sources = {name: state for name, state in sources.items() if name in referenced}
     checks = []
-    for name, quote in references:
-        if not name or name not in originals or "…" in quote or "..." in quote:
-            state = "unchecked"
+    for name, quote, label in _references(answer, lambda line: _aliases(identities, line), detailed=True):
+        if not name:
+            name, state = _unbound(label, identities)
+        elif name not in originals:
+            state = "insufficient"
         else:
-            state = "match" if _norm(quote) in originals[name] else "not_matched"
+            state = _quote_state(quote, originals[name])
         checks.append((name, quote, state))
+    referenced = set(explicit) | {name for name, _, _ in checks if name}
+    sources = {name: state for name, state in sources.items() if name in referenced}
     if local_revision(path) != revision:
         return Verification("changed")
     return Verification("checked", tuple(sources.items()), tuple(checks))

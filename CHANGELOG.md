@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Consultant can use approved MCP sources. Separate instruction/task files, personal defaults, connection indicators, offline preflight, quote diagnostics, graph budget and opt-in read-only graph tools.
+
 - Documents: single conversation with Word version cards, on-demand structured Word preview, direct downloads and restorable history.
 
 - Documents: compact session continuation, editable action-specific prompts, original assignment as an attachment and automatic current-version selection with rollback.

@@ -173,9 +173,9 @@ def run_standalone_smoke():
     prepared = {"hashes": {"demo.md": a}, "revisions": {"demo.md": b},
                 "markdown": {"demo.md": "Alpha sends to Beta."}, "template": "", "sections": []}
     script = """
-from types import SimpleNamespace
+from mint.config import Settings
 from mint.ui.graph_operator_ui import render_graph_operator
-render_graph_operator(SimpleNamespace(kb_path="/synthetic", max_tokens=1500,
+render_graph_operator(Settings(kb_dir="/synthetic", max_tokens=1500,
                                       llm_context_known=True, llm_context_tokens=100000,
                                       llm_model="fixture", chars_per_token=2.5))
 """
@@ -200,6 +200,19 @@ render_graph_operator(SimpleNamespace(kb_path="/synthetic", max_tokens=1500,
         assert len(at.error) == 1
         at.run()
         assert not at.exception and len(at.error) == 1 and build.call_count == 1
+        unknown = script.replace("llm_context_known=True", "llm_context_known=False")
+        with patch.object(ui, "load_window", return_value=None):
+            at = AppTest.from_string(unknown).run()
+            at.multiselect(key="graph_operator_sources").set_value(["demo.md"]).run()
+            next(b for b in at.button if b.key.endswith("_prepare")).click().run()
+            assert next(b for b in at.button if b.key.endswith("_build")).disabled
+            next(n for n in at.number_input if "_window_" in n.key).set_value(100000).run()
+            assert next(b for b in at.button if b.key.endswith("_build")).disabled
+            next(c for c in at.checkbox if "_confirm_" in c.key).check().run()
+            next(b for b in at.button if b.key.endswith("_build")).click().run()
+            assert not at.exception and build.call_count == 2
+            assert build.call_args.args[0].llm_context_known
+            assert build.call_args.args[0].llm_context_tokens == 100000
     print("Standalone graph UI smoke passed")
 
 

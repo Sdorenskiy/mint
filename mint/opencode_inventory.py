@@ -62,3 +62,20 @@ def reported_servers(observations, names):
         if len(matches) == 1:
             found.update(matches)
     return sorted(found)
+
+
+def status_marks(result, now=None):
+    """Snapshot indicators only, never infer permissions or actual use."""
+    try:
+        age = ((now or datetime.now()) - datetime.fromisoformat(result.checked)).total_seconds()
+        stale = not 0 <= age < 300
+    except (TypeError, ValueError):
+        stale = True
+    neutral = {"enabled", "unknown", "connecting"}
+    marks = tuple("○" if stale or result.unavailable or status in neutral else
+                  "✅" if status == "connected" else "⚠️" for _, status in result.rows)
+    if result.unavailable or result.incomplete or "⚠️" in marks:
+        summary = "⚠️"
+    else:
+        summary = "✅" if marks and set(marks) == {"✅"} else "○"
+    return summary, marks, stale
