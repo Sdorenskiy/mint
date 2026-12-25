@@ -14,6 +14,7 @@ playwright (с Chromium) и ffmpeg для GIF.
 без отраслевых терминов. Полный набор экранов — локально.
 """
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -508,6 +509,10 @@ def run(out):
                        HOME=str(work), XDG_CONFIG_HOME=str(work))
             for key in ("OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT"):
                 env.pop(key, None)
+            (work / "opencode.json").write_text(json.dumps({"mcp": {"mint": {
+                "command": [sys.executable, "-m", "mint.wiki_mcp", "--kb-dir",
+                            str(work / ("synthetic-other-base-" + "long-name-" * 12))]
+            }}}), encoding="utf-8")
     else:
         spec, spec_v2 = build_base_en(work, env) if LANG == "en" else build_base(work, env)
     log = open(out / "streamlit.log", "w", encoding="utf-8")
@@ -744,9 +749,23 @@ def run(out):
                     page.screenshot(path=str(out / "home_dark.png"))
                 shots.scenario("dark", dark, color_scheme="dark")
             if SIDEBAR_MODE:                       # список документов на боковой панели, «Новый чат», консультант
+                def check_agent_layout(page):
+                    warning = page.get_by_text(L("MINT и OpenCode настроены на разные базы Вики. Запрос будет выполнен в существующем профиле OpenCode."), exact=True)
+                    warning.wait_for()
+                    assert page.get_by_text(L("База MINT: {path}").format(path="kb"), exact=True).is_visible()
+                    for width in (1024, 1366):
+                        page.set_viewport_size({"width": width, "height": 768})
+                        page.wait_for_timeout(350)
+                        assert page.evaluate("""() => {
+                            const el = document.querySelector('[data-testid=stMain]');
+                            return el && el.scrollWidth <= el.clientWidth + 2;
+                        }"""), f"Main page overflows at {width}px"
+                        assert page.locator('[data-testid=stException]').count() == 0
+
                 def agent_review(page):
                     page.locator(".st-key-nav_audit button").click()
                     page.locator(".st-key-audit_executor [role=radiogroup] label").nth(1).click()
+                    check_agent_layout(page)
                     upload(page, L("Документ для аудита OpenCode"), spec)
                     start = page.locator(".st-key-oca_start button")
                     start.wait_for()
@@ -765,6 +784,7 @@ def run(out):
 
                 def agent_artifact(page):
                     page.locator(".st-key-consult_executor [role=radiogroup] label").nth(2).click()
+                    check_agent_layout(page)
                     task = page.locator(".st-key-oc_wiki_question textarea")
                     task.fill("Synthetic question")
                     task.press("Control+Enter")
@@ -784,6 +804,7 @@ def run(out):
                 def agent_documents(page):
                     page.locator(".st-key-nav_draft button").click()
                     page.locator(".st-key-draft_executor [role=radiogroup] label").nth(1).click()
+                    check_agent_layout(page)
                     task = page.locator(".st-key-ocd_task textarea")
                     task.wait_for()
                     task.fill("Synthetic document")

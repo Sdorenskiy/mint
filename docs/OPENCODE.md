@@ -243,3 +243,9 @@ The visible general instruction can be replaced with the previous Wiki instructi
 ✅ denotes connected according to OpenCode. The overall indicator requires a complete nonempty all-connected snapshot. ○ denotes uncertainty and ⚠️ indicates failure or incomplete output. Snapshots expire on rerender after five minutes. Refresh manually. Configuration and connectivity do not prove rights or use.
 
 For the existing GitLab MCP, first confirm read-only permissions and operations with its owner. Compare two known tags, SHAs, changes and MRs against GitLab. Check pipeline, artifact and deployment evidence separately, including a missing deployment record. Compare impact against the Wiki and test partial pages and permission errors. Do not paste tokens. Only Wiki originals are locally checked. Ordered passages with explicit omissions require manual review. Unidentified sources, insufficient evidence, revision conflicts and missing text are distinct. Meaning, completeness, GitLab and Expert are not automatically verified.
+
+## Pilot interface (21.4.66)
+
+Consultant, Audit and Documents show the selected MINT Wiki and recognizable enabled OpenCode Wiki configurations. Different paths are a warning, not a block or a profile change. Names are compact; full paths are under MCP servers. After execution, a separate warning compares agent-reported fingerprints with the current local snapshot. An identical fingerprint does not prove a physical path or direct MCP access; unknown or ambiguous evidence is identified as such.
+
+Elapsed time starts with the job and includes local verification. Cancellation remains available while working; completion, cancellation and errors are distinct. Technical counters are collapsed; the current report remains directly downloadable, and text-chat diagnostic reports remain available in session history. No new response limits or changes to agent prompts, model, RAG or MCP.

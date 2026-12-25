@@ -25,7 +25,7 @@ from .opencode_document_ui import render_agent_documents
 
 
 def render_template_draft_tab(cfg, glossary, *, server_window=None):
-    if render_agent_documents():
+    if render_agent_documents(mint_kb_path=cfg.kb_path):
         return
     progress, controls = st.columns([4, 1])
     menu = controls.popover(tr("Настройки"), use_container_width=True)

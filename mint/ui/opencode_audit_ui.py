@@ -11,7 +11,7 @@ from ..prompts import default_audit_focus, default_text, get_profile
 from .common import session_upload
 from .agent_form_ui import executor_choice, remember_fields, restore_field, text_field
 from .prompt_library_ui import render_prompt_library, preferred_instruction, render_parts
-from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress, inventory_names
+from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress, inventory_names, show_agent_error
 
 
 def _instruction():
@@ -32,7 +32,7 @@ def _submit(prompt, label, *, approved, previous=None):
     try:
         job = WikiJob(prompt, inventory_names=inventory_names(), approved=approved, previous=previous)
     except CliError as exc:
-        st.error(tr("OpenCode: запрос не завершён ({code}).", code=exc.code))
+        show_agent_error(exc.code)
         return
     state = st.session_state
     if previous is not None:
@@ -103,10 +103,12 @@ def _download(text, turn):
                        mime="text/markdown", key=f"oca_answer_{turn}")
 
 
-def _conversation(job, current):
+def _conversation(job, current, *, mint_kb_path=None):
     state = st.session_state
     name, digest = state["oca_document"]
-    st.text(f"{name} · SHA-256 {digest[:12]}")
+    st.text(name)
+    with st.expander(tr("Сведения об исходном документе")):
+        st.text(f"SHA-256: {digest}")
     history = state["oca_history"]
     for turn, (label, text, diagnostics) in enumerate(history):
         with st.chat_message("user"):
@@ -115,16 +117,17 @@ def _conversation(job, current):
             _show_answer(text)
             _download(text, turn)
             if diagnostics is not None:
-                st.download_button(tr("Скачать отчёт диагностики"), data=diagnostics,
-                                   file_name=f"mint-audit-{turn + 1}-diagnostics.json",
-                                   mime="application/json", key=f"oca_diagnostics_{turn}")
+                with st.expander(tr("Техническая диагностика OpenCode")):
+                    st.download_button(tr("Скачать отчёт диагностики"), data=diagnostics,
+                                       file_name=f"mint-audit-{turn + 1}-diagnostics.json",
+                                       mime="application/json", key=f"oca_diagnostics_{turn}")
     with st.chat_message("user"):
         st.text(state["oca_label"])
     if current.status in ("RUNNING", "VERIFYING"):
         render_progress(job, prefix="oca_")
         return
     with st.chat_message("assistant"):
-        _show(job, current, prefix="oca_")
+        _show(job, current, prefix="oca_", mint_kb_path=mint_kb_path)
         if current.status == "DONE":
             _download(current.split_answer()[1], len(history))
     st.button(tr("Новый аудит"), key="oca_new", on_click=_new_review,
@@ -138,7 +141,7 @@ def _conversation(job, current):
         _submit(question, question, approved=job.can_continue(), previous=job)
 
 
-def render_agent_review():
+def render_agent_review(*, mint_kb_path=None):
     """Return True when the experimental workspace owns the current screen."""
     state = st.session_state
     job = state.get("oca_job")
@@ -155,11 +158,11 @@ def render_agent_review():
                   "Вложение передаётся как извлечённый текст через stdin. Штатный аудит MINT не изменяется."))
     if not active and wiki_ui_enabled():
         try:
-            show_configured_wiki(*wiki_config_candidates(), prefix="oca")
+            show_configured_wiki(*wiki_config_candidates(), prefix="oca", mint_kb_path=mint_kb_path)
         except CliError as exc:
-            st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=exc.code))
+            show_agent_error(exc.code)
     if job is None:
         _prepare()
     else:
-        _conversation(job, current)
+        _conversation(job, current, mint_kb_path=mint_kb_path)
     return True

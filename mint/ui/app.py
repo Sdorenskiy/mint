@@ -26,6 +26,7 @@ from .tab_consult import render_consult_tab
 from .tab_review import render_review_tab
 from .tab_template_draft import render_template_draft_tab
 from .theme import inject_theme, render_header
+from .opencode_wiki_ui import show_running_status
 
 
 def _navigate(page):
@@ -38,16 +39,13 @@ def _background_status(job, *, audit=False, documents=False):
     """Only poll the existing job. Never create or restart a job during navigation."""
     @st.fragment(run_every=1)
     def poll():
-        status = job.snapshot().status
-        if status not in ("RUNNING", "VERIFYING"):
+        snapshot = job.snapshot()
+        if snapshot.status not in ("RUNNING", "VERIFYING"):
             st.rerun()
             return
         st.caption(tr("Документы") if documents else tr("Аудит документа") if audit else tr("Консультант"))
-        st.caption(tr("OpenCode выполняет запрос.") if status == "RUNNING"
-                   else tr("Локальная проверка источников и цитат"))
-        cancel = tr("Отменить проверку") if status == "VERIFYING" else tr("Отменить OpenCode")
-        if st.button(cancel, key="nav_cancel_document" if documents else "nav_cancel_audit" if audit else "nav_cancel_job", **btn_w):
-            job.cancel()
+        show_running_status(job, snapshot, sidebar=True,
+                            cancel_key="nav_cancel_document" if documents else "nav_cancel_audit" if audit else "nav_cancel_job")
     poll()
 
 

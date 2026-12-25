@@ -371,5 +371,6 @@ class WikiJob:
                                 self._config_unavailable, tuple(self._observations),
                                 tuple(self._steps), self._verification,
                                 round((self._finished - self._started) * 1000)
-                                if self._finished is not None else None, self._wiki_mcp_interval, self._artifact,
+                                if self._finished is not None else round((monotonic() - self._started) * 1000),
+                                self._wiki_mcp_interval, self._artifact,
                                 self._input_cleanup_ok, self._input_cleanup_path, self._inventory_names)

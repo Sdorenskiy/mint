@@ -15,6 +15,37 @@ from test_opencode_cli import event, sample
 
 
 class WikiTests(unittest.TestCase):
+    def test_base_comparison_distinguishes_configuration_and_observation(self):
+        from mint.ui.opencode_wiki_ui import configured_base_relation, observed_base_relation
+        from mint.agent_diagnostics import ToolObservation
+        from dataclasses import replace
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = str(Path(tmp) / "a"), str(Path(tmp) / "b")
+            candidate = trace.WikiCandidate("mint", a, "/config", True, "a" * 64)
+            self.assertEqual(configured_base_relation(a, (candidate,)), "same")
+            self.assertEqual(configured_base_relation(b, (candidate,)), "different")
+            self.assertEqual(configured_base_relation(a, (candidate, replace(candidate,path=b))), "multiple")
+            self.assertEqual(configured_base_relation(a, (replace(candidate,enabled=False),)), "unknown")
+            obs = ToolObservation("mint.search","completed","search",(),"a"*64,"ok",(),(a,))
+            self.assertEqual(observed_base_relation(a, (obs,), "a"*64), "same")
+            self.assertEqual(observed_base_relation(b, (obs,), "b"*64), "different")
+            self.assertEqual(observed_base_relation(a, (obs,), "b"*64), "changed")
+            self.assertEqual(observed_base_relation(a, (replace(obs, matching_paths=()),), "b"*64), "changed")
+            self.assertEqual(observed_base_relation(a, (obs,), ""), "unknown")
+            self.assertEqual(observed_base_relation(a, (), "a"*64), "unknown")
+            self.assertEqual(observed_base_relation(a, (replace(obs,matching_paths=(a,b)),), "a"*64), "multiple")
+
+    def test_elapsed_live_and_terminal(self):
+        from mint.ui.opencode_wiki_ui import elapsed_label
+        from mint.opencode_wiki import WikiSnapshot
+        from mint.i18n import set_lang
+        set_lang("ru")
+        snap = WikiSnapshot("RUNNING", "", (0,0,0), None, "", False, job_elapsed_ms=3661000)
+        self.assertEqual(elapsed_label(snap), "Время: 01:01:01")
+        self.assertIsNone(wiki.export_diagnostics(snap))
+        from dataclasses import replace
+        self.assertEqual(json.loads(wiki.export_diagnostics(replace(snap, status="CANCELLED")))["job_elapsed_ms"], 3661000)
+
     def test_status_marks_and_stale_inventory(self):
         from datetime import datetime, timedelta
         from mint.opencode_inventory import Inventory, status_marks
@@ -809,9 +840,14 @@ text_field('task', 'oc_task')
             self.assertTrue(entered.wait(5))
             self.assertEqual(job.snapshot().text, "partial")
             self.assertEqual(job.snapshot().status, "RUNNING")
+            with patch.object(wiki, "monotonic", return_value=job._started + 2.5):
+                self.assertEqual(job.snapshot().job_elapsed_ms, 2500)
             job.cancel()
             job._thread.join(5)
             self.assertEqual(job.snapshot().status, "CANCELLED")
+            elapsed = job.snapshot().job_elapsed_ms
+            with patch.object(wiki, "monotonic", return_value=job._started + 999):
+                self.assertEqual(job.snapshot().job_elapsed_ms, elapsed)
             self.assertTrue(job.snapshot().remote_state_unknown)
             report = json.loads(wiki.export_diagnostics(job.snapshot()))
             self.assertEqual(report["status"], "CANCELLED")
@@ -1010,10 +1046,14 @@ text_field('task', 'oc_task')
             self.assertEqual(run.call_args.kwargs["session_id"], "ses_fixture")
             self.assertEqual(run.call_args.args[0], "Full replacement\n\nFollow-up only")
             self.assertEqual(at.session_state["oc_history"][0][0], "Wiki question")
+            self.assertIn(0, at.session_state["oc_text_history"])
+            self.assertEqual(json.loads(at.session_state["oc_text_history"][0][1])["status"], "DONE")
+            self.assertTrue(sum(b.proto.label == "Скачать отчёт диагностики" for b in at.get("download_button")) >= 2)
             self.assertTrue(any(t.value == "Wiki question" for t in at.text))
             at.button(key="oc_clear").click().run()
             self.assertFalse(at.exception)
             self.assertNotIn("oc_history", at.session_state)
+            self.assertNotIn("oc_text_history", at.session_state)
             self.assertNotIn("oc_wiki_job", at.session_state)
             at.text_area(key="oc_wiki_question").set_value("Fresh question").run()
             at.checkbox(key="oc_approved").check().run()
@@ -1127,7 +1167,8 @@ text_field('task', 'oc_task')
             self.assertEqual(at.radio(key="consult_executor").value, "opencode")
             self.assertEqual(mint_run.call_count, native_calls)
             self.assertEqual(agent.call_count, 2)
-            self.assertTrue(any("CLI_EXIT_FAILED" in e.value for e in at.error))
+            self.assertTrue(any("OpenCode завершился с ошибкой" in e.value for e in at.error))
+            self.assertTrue(any(e.value == "CLI_EXIT_FAILED" for e in at.text))
             at.button(key="oc_clear").click().run()
             self.assertNotIn("oc_wiki_job", at.session_state)
             self.assertEqual(at.session_state["consult_messages"][0]["content"], "Native history")

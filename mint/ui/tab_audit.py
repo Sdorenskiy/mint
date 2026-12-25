@@ -437,7 +437,7 @@ def _render_audit_settings(cfg):
 
 def render_audit_tab(cfg, gl):
     """Вкладка «Аудит документа»: проверка документа по критериям и нормам из базы."""
-    if render_agent_review():
+    if render_agent_review(mint_kb_path=cfg.kb_path):
         return
     st.subheader(tr("🛡️ Экспертный аудит документа"))
     st.info(tr("Загрузите документ на проверку — любой: договор, положение, отчёт, техническое задание, курсовую. "
