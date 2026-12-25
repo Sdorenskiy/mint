@@ -797,3 +797,30 @@
   margin: 0; padding: .4rem .8rem; border: 1px solid var(--mint-line); border-radius: 10px;
 }
 .st-key-consult_executor label:has(input:checked) { background: var(--mint-wash); border-color: var(--mint); }
+
+/* Long paths, source names and user text must stay inside a notebook viewport.
+   Code blocks and tables keep their own horizontal scrolling. */
+[data-testid="stMainBlockContainer"] [data-testid="stText"],
+[data-testid="stMainBlockContainer"] [data-testid="stText"] pre {
+  min-width: 0;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[data-testid="stChatMessageContent"] { min-width: 0; max-width: 100%; }
+[data-testid="stMainBlockContainer"] [data-testid="stMarkdownContainer"] {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1100px) {
+  [data-testid="stMainBlockContainer"], .main .block-container {
+    padding-left: clamp(.8rem, 2vw, 1.5rem);
+    padding-right: clamp(.8rem, 2vw, 1.5rem);
+  }
+  [data-testid="stMainBlockContainer"] [data-testid="stColumn"] {
+    min-width: 0;
+  }
+  [data-testid="stMainBlockContainer"] button p {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

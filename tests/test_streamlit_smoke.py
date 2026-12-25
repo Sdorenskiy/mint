@@ -159,11 +159,11 @@ try:
             assert has_button(at, "tab2_run_btn") and has_button(at, "forget_tab2_audit_uploader")
         at.button(key="forget_tab2_audit_uploader").click().run()
         assert not has_button(at, "tab2_run_btn")
-        from types import SimpleNamespace
+        from mint.opencode_wiki import WikiSnapshot
         class BackgroundJob:
             cancelled = False
             def snapshot(self):
-                return SimpleNamespace(status="VERIFYING")
+                return WikiSnapshot("VERIFYING", "", (0, 0, 0), None, "", False, job_elapsed_ms=72000)
             def cancel(self):
                 self.cancelled = True
         job = BackgroundJob()
@@ -171,6 +171,7 @@ try:
         audit_job = BackgroundJob()
         at.session_state["oca_job"] = audit_job
         at.button(key="nav_review").click().run()
+        assert any("00:01:12" in c.value for c in at.caption), errors(at)
         at.button(key="nav_cancel_job").click().run()
         assert job.cancelled and not audit_job.cancelled and at.session_state["oc_wiki_job"] is job
         at.button(key="nav_cancel_audit").click().run()

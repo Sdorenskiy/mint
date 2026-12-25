@@ -1,6 +1,8 @@
 """Experimental conversational Wiki UI; the corporate agent owns tool selection."""
 from pathlib import Path
 
+from ..mcp_diagnostics import local_revision
+
 import streamlit as st
 
 from ..i18n import get_lang, tr
@@ -71,14 +73,61 @@ def _inventory(prefix):
         st.caption(tr("Часть вывода OpenCode не распознана. Список может быть неполным."))
 
 
+def _canonical(path):
+    try:
+        return Path(path).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return Path(path)
+
+
+def _base_name(path):
+    return Path(path).name or str(path)
+
+
+def configured_base_relation(mint_kb_path, candidates):
+    """Compare paths only. Configuration does not establish effective use."""
+    paths = {_canonical(c.path) for c in candidates if c.enabled}
+    if mint_kb_path is None or not paths:
+        return "unknown"
+    if paths == {_canonical(mint_kb_path)}:
+        return "same"
+    if _canonical(mint_kb_path) not in paths:
+        return "different"
+    return "multiple"
+
+
+def observed_base_relation(mint_kb_path, observations, revision):
+    """Compare agent-reported fingerprints with the current local snapshot."""
+    revisions = {o.revision for o in observations if o.revision}
+    paths = {_canonical(p) for o in observations for p in o.matching_paths}
+    if mint_kb_path is None or not revisions or not revision:
+        return "unknown"
+    if len(revisions) != 1 or len(paths) > 1:
+        return "multiple"
+    if revisions == {revision}:
+        # Identical copies may share a fingerprint. Never claim a path or permissions.
+        return "same"
+    if paths and _canonical(mint_kb_path) not in paths and not any(
+            o.revision and not o.matching_paths for o in observations):
+        return "different"
+    return "changed"
+
+
 def show_configured_wiki(candidates, unavailable, *, mint_kb_path=None, prefix="oc"):
-    """Common concise configuration summary; actual use is reported after execution."""
+    """Current configuration and connectivity, separately from answer evidence."""
     paths = sorted({c.path for c in candidates if c.enabled})
+    if mint_kb_path is not None:
+        st.text(tr("База MINT: {path}", path=_base_name(mint_kb_path)))
     if paths:
-        st.caption(tr("Настроенные базы OpenCode (не подтверждение использования):")
-                   + " " + ", ".join(Path(path).name or path for path in paths))
+        st.text(tr("Настроенные базы OpenCode (не подтверждение использования):")
+                + " " + ", ".join(_base_name(path) for path in paths))
     else:
         st.info(tr("В доступных файлах настроек не найдены явные пути MCP MINT."))
+    relation = configured_base_relation(mint_kb_path, candidates)
+    if relation == "different":
+        st.warning(tr("MINT и OpenCode настроены на разные базы Вики. Запрос будет выполнен в существующем профиле OpenCode."))
+    elif relation == "multiple":
+        st.warning(tr("В настройках OpenCode несколько баз Вики. Уточните нужный источник."))
     if any(c.missing_hash for c in candidates):
         st.warning(tr("В локальных настройках Вики есть база с документами без хеша. Подробности в диагностике."))
     with st.expander(tr("MCP-серверы OpenCode")):
@@ -87,6 +136,42 @@ def show_configured_wiki(candidates, unavailable, *, mint_kb_path=None, prefix="
             st.caption(tr("База MINT: {path}", path=str(mint_kb_path)))
         _show_candidates(candidates, unavailable)
         st.caption(tr("Используется существующий профиль OpenCode и его MCP MINT. MINT не меняет модель, настройки или права и не подтверждает вызовы инструментов автоматически."))
+
+
+def elapsed_label(snapshot):
+    if snapshot.job_elapsed_ms is None:
+        return ""
+    seconds = snapshot.job_elapsed_ms // 1000
+    return tr("Время: {time}", time=f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}")
+
+
+def show_running_status(job, snapshot, *, cancel_key, sidebar=False):
+    verifying = snapshot.status == "VERIFYING"
+    label = tr("Локальная проверка источников и цитат") if verifying else tr("OpenCode выполняет запрос.")
+    if elapsed_label(snapshot):
+        label += " · " + elapsed_label(snapshot)
+    if sidebar:
+        st.caption(label)
+    else:
+        st.status(label, state="running", expanded=False)
+    if st.button(tr("Отменить проверку") if verifying else tr("Отменить OpenCode"), key=cancel_key):
+        job.cancel()
+
+
+def show_agent_error(code):
+    messages = {
+        "CLI_NOT_FOUND": tr("OpenCode не найден. Проверьте установку и PATH."),
+        "INVALID_WORK_DIRECTORY": tr("Папка проекта OpenCode недоступна. Проверьте MINT_OPENCODE_CWD."),
+        "EXECUTION_NOT_APPROVED": tr("Проверьте, включён ли режим OpenCode и подтверждён ли профиль."),
+        "CLI_START_FAILED": tr("Не удалось запустить OpenCode. Проверьте запуск из терминала."),
+        "CLI_EXIT_FAILED": tr("OpenCode завершился с ошибкой. Проверьте профиль и доступность сервисов."),
+        "SESSION_NOT_CONTINUABLE": tr("Продолжение этой сессии недоступно. Перед новым чатом проверьте завершение предыдущей задачи."),
+        "ARTIFACT_WORKSPACE_UNAVAILABLE": tr("Не удалось подготовить приложения или временную папку."),
+        "INCOMPLETE_STEP": tr("OpenCode не сообщил о полном завершении ответа. Проверьте диагностику."),
+    }
+    st.error(messages.get(code, tr("OpenCode: запрос не завершён ({code}).", code=code)))
+    with st.expander(tr("Код ошибки")):
+        st.text(code)
 
 
 def _show_observations(snapshot):
@@ -272,26 +357,58 @@ def _show_diagnostics(job, snapshot, summary):
                       read=usage.cache_read, write=usage.cache_write, ms=snapshot.result.elapsed_ms))
 
 
-def _show(job, snapshot, *, prefix="oc_", display_artifact=True):
+def _show_result_caveats(snapshot, summary, mint_kb_path):
+    if elapsed_label(snapshot):
+        st.caption(elapsed_label(snapshot))
+
+    # Keep actionable caveats visible even when technical details are closed.
+    matches = {p for o in snapshot.observations for p in o.matching_paths}
+    revisions = {o.revision for o in snapshot.observations if o.revision}
+    if not matches:
+        st.info(tr("Использованная база не подтверждена."))
+    elif len(matches) != 1 or len(revisions) != 1 or any(
+            o.revision and not o.matching_paths for o in snapshot.observations):
+        st.warning(tr("Снимки Вики неоднозначны; проверьте диагностику."))
+    else:
+        st.caption(tr("Снимок совпал с локальной базой:") + " " + _base_name(next(iter(matches))))
+    if mint_kb_path is not None and revisions:
+        relation = observed_base_relation(mint_kb_path, snapshot.observations, local_revision(mint_kb_path))
+        if relation == "different":
+            st.warning(tr("Отпечаток ответа OpenCode совпал с другой базой, чем текущая база MINT."))
+        elif relation == "changed":
+            st.warning(tr("Отпечаток ответа OpenCode отличается от текущего снимка MINT. Проверьте базу и её редакцию."))
+        elif relation == "same":
+            st.caption(tr("Отпечаток ответа OpenCode совпадает с текущим снимком MINT."))
+    if (summary.observed_errors or summary.reported_failures or summary.rejected
+            or summary.incomplete_results or summary.unresolved_results or summary.incomplete_metadata
+            or summary.truncated_outputs or summary.unverified_search_batches
+            or summary.projected_reads or summary.low_conf_searches or summary.unknown_events):
+        st.warning(tr("Есть ошибки, неполные или неопределённые результаты инструментов. Подробности в диагностике."))
+    if any(c.missing_hash for c in snapshot.candidates):
+        st.warning(tr("В локальных настройках Вики есть база с документами без хеша. Подробности в диагностике."))
+    if snapshot.status == "DONE" and (snapshot.verification.status != "checked"
+            or any(state != "verified" for _, state in snapshot.verification.sources)
+            or any(state != "match" for _, _, state in snapshot.verification.quotes)
+            or not (snapshot.verification.sources or snapshot.verification.quotes)):
+        st.info(tr("Локальная сверка источников или цитат неполна. Это не оценка правильности ответа."))
+
+
+def _show(job, snapshot, *, prefix="oc_", display_artifact=True, mint_kb_path=None):
     summary = summarize(snapshot.counts, snapshot.observations)
     if snapshot.input_cleanup_ok is False:
         st.warning(tr("Не удалось удалить временную папку результата. Проверьте её локально:"))
         st.text(snapshot.input_cleanup_path)
-    if snapshot.status == "VERIFYING":
-        st.status(tr("Локальная проверка источников и цитат"), state="running", expanded=False)
-        if st.button(tr("Отменить проверку"), key=prefix + "cancel_verify"):
-            job.cancel()
-    elif snapshot.status == "RUNNING":
-        st.status(tr("OpenCode выполняет запрос."), state="running", expanded=False)
-        if st.button(tr("Отменить OpenCode"), key=prefix + "cancel"):
-            job.cancel()
-        # All text is tentative until the final step is complete.
-        _show_progress(snapshot.text)
+    if snapshot.status in ("RUNNING", "VERIFYING"):
+        show_running_status(job, snapshot, cancel_key=prefix + ("cancel_verify" if snapshot.status == "VERIFYING" else "cancel"))
+        if snapshot.status == "RUNNING":
+            # Text remains tentative until completion.
+            _show_progress(snapshot.text)
     elif snapshot.status == "DONE":
         if snapshot.artifact is None or snapshot.artifact.status == "ready":
             st.success(tr("OpenCode завершил запрос."))
         else:
             st.warning(tr("OpenCode завершил запрос, но файл результата не принят."))
+        _show_result_caveats(snapshot, summary, mint_kb_path)
         progress, answer, separated = snapshot.split_answer()
         if progress:
             with st.expander(tr("Ход работы OpenCode")):
@@ -312,9 +429,13 @@ def _show(job, snapshot, *, prefix="oc_", display_artifact=True):
             st.caption(tr("Локальная сверка выполняется по извлечённому тексту файла результата, не по сообщению агента."))
         _show_verification(snapshot.verification)
     else:
-        st.error(tr("OpenCode: запрос не завершён ({code}).", code=snapshot.error))
+        if snapshot.status == "CANCELLED":
+            st.info(tr("Запрос отменён."))
+        else:
+            show_agent_error(snapshot.error)
         if snapshot.remote_state_unknown:
             st.warning(tr("Остановка фоновой задачи OpenCode не подтверждена. Проверьте её перед новым запросом."))
+        _show_result_caveats(snapshot, summary, mint_kb_path)
         if snapshot.artifact is not None:
             show_artifact(snapshot.artifact, prefix=prefix)
         if snapshot.text:
@@ -322,34 +443,11 @@ def _show(job, snapshot, *, prefix="oc_", display_artifact=True):
             st.text(snapshot.text)
 
     if snapshot.status in ("RUNNING", "VERIFYING"):
-        st.caption(tr("Событий: {events}; вызовов инструментов: {tools}.",
-                      events=summary.events, tools=summary.tools))
         return
 
-    # Keep actionable caveats visible even when technical details are closed.
-    matches = {p for o in snapshot.observations for p in o.matching_paths}
-    revisions = {o.revision for o in snapshot.observations if o.revision}
-    if not matches:
-        st.info(tr("Использованная база не подтверждена."))
-    elif len(matches) != 1 or len(revisions) != 1 or any(
-            o.revision and not o.matching_paths for o in snapshot.observations):
-        st.warning(tr("Снимки Вики неоднозначны; проверьте диагностику."))
-    else:
-        st.caption(tr("Снимок совпал с локальной базой:") + " " + next(iter(matches)))
-    if (summary.observed_errors or summary.reported_failures or summary.rejected
-            or summary.incomplete_results or summary.unresolved_results or summary.incomplete_metadata
-            or summary.truncated_outputs or summary.unverified_search_batches
-            or summary.projected_reads or summary.low_conf_searches or summary.unknown_events):
-        st.warning(tr("Есть ошибки, неполные или неопределённые результаты инструментов. Подробности в диагностике."))
-    if any(c.missing_hash for c in snapshot.candidates):
-        st.warning(tr("В локальных настройках Вики есть база с документами без хеша. Подробности в диагностике."))
-    if snapshot.status == "DONE" and (snapshot.verification.status != "checked"
-            or any(state != "verified" for _, state in snapshot.verification.sources)
-            or any(state != "match" for _, _, state in snapshot.verification.quotes)
-            or not (snapshot.verification.sources or snapshot.verification.quotes)):
-        st.info(tr("Локальная сверка источников или цитат неполна. Это не оценка правильности ответа."))
     with st.expander(tr("Техническая диагностика OpenCode")):
         _show_diagnostics(job, snapshot, summary)
+        st.caption(tr("Отчёт содержит только технические показатели без текстов, имён файлов и путей. Перед передачей проверьте правила контура."))
     interval = snapshot.wiki_mcp_interval
     if interval:
         if interval["status"] == "collected":
@@ -359,7 +457,6 @@ def _show(job, snapshot, *, prefix="oc_", display_artifact=True):
             st.warning(tr("Независимая диагностика Wiki MCP недоступна или не получила измерений."))
     data = export_diagnostics(snapshot)
     if data is not None:
-        st.caption(tr("Отчёт содержит только технические показатели без текстов, имён файлов и путей. Перед передачей проверьте правила контура."))
         st.download_button(tr("Скачать отчёт диагностики"), data=data,
                            file_name="mint-diagnostics.json", mime="application/json",
                            key=prefix + "export_report")
@@ -386,11 +483,9 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         clear_field("oc_wiki_question")
         st.session_state.pop("oc_artifact_kind", None)
     if mint_kb_path is None:
-        st.subheader(tr("OpenCode — вопросы по Вики (эксперимент)"))
-    else:
-        # The exact paths are available under MCP settings below.
-        st.caption(tr("OpenCode использует Вики из своего профиля MCP, а не базу в разделе «База знаний» MINT."))
-    st.caption(tr("Только доверенный локальный однопользовательский режим. Вопрос передаётся через stdin, не через аргументы CLI. Соблюдайте корпоративные правила: OpenCode может хранить сессию."))
+        st.subheader(tr("OpenCode — Консультант"))
+    if st.session_state.get("oc_wiki_job") is None:
+        st.caption(tr("OpenCode использует свой профиль MCP и может сохранять сессию. Работайте с разрешёнными источниками."))
     job = st.session_state.get("oc_wiki_job")
     current = snapshot if snapshot is not None else job.snapshot() if job is not None else None
     running = current is not None and current.status in ("RUNNING", "VERIFYING")
@@ -413,6 +508,15 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
                                        mime="application/json", key=f"oc_history_{turn}_diagnostics")
             else:
                 st.markdown(_answer_markdown(answer), unsafe_allow_html=False)
+                record = st.session_state.get("oc_text_history", {}).get(turn)
+                if record is not None:
+                    verification, report = record
+                    _show_verification(verification)
+                    if report is not None:
+                        with st.expander(tr("Техническая диагностика OpenCode")):
+                            st.download_button(tr("Скачать отчёт диагностики"), data=report,
+                                               file_name=f"mint-diagnostics-{turn + 1}.json",
+                                               mime="application/json", key=f"oc_history_{turn}_diagnostics")
     if current is not None:
         with st.chat_message("user"):
             st.text(st.session_state.get("oc_current_question", ""))
@@ -422,7 +526,7 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
 
     if current is not None:
         with st.chat_message("assistant"):
-            _show(job, current)
+            _show(job, current, mint_kb_path=mint_kb_path)
         if job.capture_available():
             with st.expander(tr("Исходные события инструментов"), expanded=False):
                 st.warning(tr("События могут содержать документы, запросы и секреты. Экспортируйте только разрешённые синтетические данные; не отправляйте рабочие логи в GitHub."))
@@ -439,7 +543,7 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         if st.button(tr("Новый чат"), key="oc_clear"):
             job.discard_capture()
             discard_pending()
-            for state_key in ("oc_wiki_job", "oc_history", "oc_current_question", "oc_artifact_history"):
+            for state_key in ("oc_wiki_job", "oc_history", "oc_current_question", "oc_artifact_history", "oc_text_history"):
                 st.session_state.pop(state_key, None)
             st.session_state["oc_capture_reset"] = True
             st.rerun()
@@ -451,11 +555,10 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
     try:
         candidates, unavailable = wiki_config_candidates()
     except CliError as error:
-        st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=error.code))
+        show_agent_error(error.code)
         return
 
-    if mint_kb_path is not None or current is None:
-        show_configured_wiki(candidates, unavailable, mint_kb_path=mint_kb_path)
+    show_configured_wiki(candidates, unavailable, mint_kb_path=mint_kb_path)
 
     lang = get_lang()
     key = "oc_wiki_prompt_" + lang
@@ -474,6 +577,7 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
     st.button(tr("Восстановить инструкцию OpenCode"), key="oc_reset", on_click=reset)
     instruction = text_field(tr("Инструкция для OpenCode"), key, height=150)
     with st.expander(tr("Настройки OpenCode")):
+        st.caption(tr("Только доверенный локальный однопользовательский режим. Вопрос передаётся через stdin, не через аргументы CLI. Соблюдайте корпоративные правила: OpenCode может хранить сессию."))
         measure = st.checkbox(tr("Измерить операции Wiki MCP в контролируемом интервале"), key="oc_measure_wiki")
         if measure:
             st.caption(tr("Только локальный Unix. Не запускайте параллельные задачи с этой установкой MCP. Измерения могут включать их обращения; данные остаются в памяти."))
@@ -501,6 +605,9 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
                 if current.artifact is not None:
                     st.session_state.setdefault("oc_artifact_history", {})[len(history)] = (
                         current.artifact, current.verification, export_diagnostics(current))
+                else:
+                    st.session_state.setdefault("oc_text_history", {})[len(history)] = (
+                        current.verification, export_diagnostics(current))
                 history.append(
                     (st.session_state["oc_current_question"], current.split_answer()[1]))
                 job.discard_capture()
@@ -511,6 +618,6 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
             if error.code == "ARTIFACT_WORKSPACE_UNAVAILABLE":
                 discard_pending()
                 show_pending_cleanup_warnings()
-            st.error(tr("OpenCode: запрос не завершён ({code}).", code=error.code))
+            show_agent_error(error.code)
         else:
             st.rerun()

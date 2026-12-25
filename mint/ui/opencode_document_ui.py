@@ -13,7 +13,7 @@ from .common import session_upload
 from .agent_form_ui import (remember_fields as _remember_fields, restore_field as _restore_field,
                             text_field as _text_field, executor_choice)
 from .opencode_artifact_ui import show_word_preview
-from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress, inventory_names
+from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress, inventory_names, show_agent_error
 from .prompt_library_ui import render_prompt_library, preferred_instruction, render_parts
 
 
@@ -72,7 +72,7 @@ def _submit(prompt, label, documents, workspace, *, approved, previous, instruct
         if exc.code == "SESSION_NOT_CONTINUABLE":
             state["ocd_require_restart"] = True
         _discard_workspace()
-        st.error(tr("OpenCode: запрос не завершён ({code}).", code=exc.code))
+        show_agent_error(exc.code)
         _show_cleanup()
         return
     state.pop("ocd_workspace", None)
@@ -270,7 +270,7 @@ def _past_turn(snapshot, report, revision, versions, *, index):
                                    mime="application/json", key=f"ocd_report_{index}")
 
 
-def _conversation(job, snapshot):
+def _conversation(job, snapshot, *, mint_kb_path=None):
     state = st.session_state
     versions = state["ocd_versions"]
     running = snapshot.status in ("RUNNING", "VERIFYING")
@@ -294,7 +294,7 @@ def _conversation(job, snapshot):
         revision = state["ocd_result_revision"]
         if revision is not None:
             _revision_card(versions, revision, prefix="ocd_latest_")
-        _show(job, snapshot, prefix="ocd_", display_artifact=False)
+        _show(job, snapshot, prefix="ocd_", display_artifact=False, mint_kb_path=mint_kb_path)
     st.caption(tr("Редакции и чат хранятся в памяти MINT до нового документа или перезагрузки. OpenCode может хранить свою сессию."))
     st.button(tr("Новый документ"), key="ocd_new", on_click=_reset)
     if versions.current is not None:
@@ -339,7 +339,7 @@ def _conversation(job, snapshot):
     _preview(prompt, workspace=workspace, label=question, documents=documents, previous=job if continued else None)
 
 
-def render_agent_documents():
+def render_agent_documents(*, mint_kb_path=None):
     """Return True if the separate OpenCode mode owns the Documents screen."""
     state = st.session_state
     job = state.get("ocd_job")
@@ -357,16 +357,15 @@ def render_agent_documents():
         _show_cleanup()
         return False
     if job is None:
-        st.caption(tr("OpenCode использует Вики из своего профиля MCP, а не базу в разделе «База знаний» MINT."))
         st.caption(tr("Только доверенный локальный профиль. Шаблон и основания необязательны. Word создаёт агент; MINT проверяет формат, но не гарантирует смысл и оформление."))
     _show_cleanup()
     if not running and wiki_ui_enabled():
         try:
-            show_configured_wiki(*wiki_config_candidates(), prefix="ocd")
+            show_configured_wiki(*wiki_config_candidates(), prefix="ocd", mint_kb_path=mint_kb_path)
         except CliError as exc:
-            st.warning(tr("OpenCode недоступен ({code}). Проверьте MINT_OPENCODE_CWD в окружении запуска.", code=exc.code))
+            show_agent_error(exc.code)
     if job is None:
         _initial()
     else:
-        _conversation(job, snapshot)
+        _conversation(job, snapshot, mint_kb_path=mint_kb_path)
     return True
