@@ -42,10 +42,10 @@ The Python network test covers native mode with a mock gateway. UI preview block
 | Location | Contents | Contains document text |
 |---|---|---|
 | `KB_DIR` (default `~/knowledge_base`) | document fragments (`parent_store.json`), vectors (FAISS), BM25 index, metadata, the original uploaded .docx files (`sources/`), extracted abbreviations | yes |
-| `LOG_DIR` (default `~/mint_logs`) | `mint_system.log` (rotated, 10 MB × 5): beginnings of queries (up to 120 characters), file names, errors | partly |
+| `LOG_DIR` | `mint_system.log` — time, severity and location. MINT_VERBOSE_LOG=1 enables details including query fragments. Existing files remain. | if enabled |
 | `LOG_DIR/feedback.jsonl` | 👍/👎 ratings with the question (the consultant request), answer, sources and comment | yes |
 | `LOG_DIR/eval/` | quality checks: questions with verbatim phrases from the documents, reports, chat answers | yes |
-| `LOG_DIR/audits/` | saved reviews ("📂 Saved reviews"): the report, the log, raw model answers (compressed), a copy of the reviewed .docx, the expert assessment of findings; removed with "🗑️ Delete the review" | yes |
+| `LOG_DIR/audits/` | Opt-in native review history. Reports, logs, findings and metadata may contain document text. Word copies and raw responses are separate options. Delete via Saved reviews. | yes |
 | `LOG_DIR/mint_stacks.txt` | a snapshot of the threads on `kill -USR1` (Linux, macOS), if MINT hangs: program file names, line numbers and functions | no |
 | `.env` in the program folder | API addresses and the **API key** | no |
 | `prompts.yaml` in the program folder (`PROMPTS_PATH`) | your edits of the model prompts saved on the "📝 Prompts" page | no |

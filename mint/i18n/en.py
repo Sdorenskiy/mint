@@ -4,6 +4,18 @@ Generated from the tr() / N_() calls in the code and edited by hand. tests/test_
 string has a translation with the same {placeholders}."""
 
 EN = {
+    'Отзывы': 'Feedback',
+    'Папка сохранённых аудитов — {p}. Хранение новых результатов настраивается отдельно.': 'Saved review folder — {p}. Choose storage options separately for new results.',
+    'Локальные данные': 'Local data',
+    'В журнале MINT по умолчанию остаются время, уровень и место события. Полные журналы включаются через MINT_VERBOSE_LOG=1 при запуске.': 'MINT logs time, level and code location by default. Start with MINT_VERBOSE_LOG=1 for verbose logs.',
+    'История аудитов': 'Review history',
+    'Текущий журнал': 'Current log',
+    'Удаляйте сохранённые проверки по одной в разделе аудита. Вики и сессии OpenCode управляются отдельно. Размер журнала указан без архивов.': 'Delete individual reviews on the review page. Manage Wiki and OpenCode sessions separately. Log size excludes archives.',
+    'Хранение результатов аудита': 'Review storage',
+    'Сохранить заключение и журнал аудита на диске': 'Save report and review log to disk',
+    'Сохранить также исходный Word': 'Also keep the original Word document',
+    'Сохранить также исходные ответы модели': 'Also keep raw model responses',
+    'Заключение и журнал могут содержать цитаты. Настройки относятся к следующему запуску. Уже сохранённые материалы остаются на диске.': 'Reports and logs can contain quotes. Applies to the next run. Previously saved data stays on disk.',
     'MINT и OpenCode настроены на разные базы Вики. Запрос будет выполнен в существующем профиле OpenCode.': 'MINT and OpenCode are configured for different Wikis. The request will use the existing OpenCode profile.',
     'OpenCode завершился с ошибкой. Проверьте профиль и доступность сервисов.': 'OpenCode exited with an error. Check the profile and service availability.',
     'OpenCode использует свой профиль MCP и может сохранять сессию. Работайте с разрешёнными источниками.': 'OpenCode uses its own MCP profile and may store sessions. Use authorised sources.',
@@ -3671,8 +3683,6 @@ EN = {
         'Review not found: {v}',
     '📂 Мои аудиты':
         '📂 Saved reviews',
-    'Каждый аудит сохраняется на этом компьютере ({p}): заключение, лог, документ с замечаниями и разбор эксперта. Откройте аудит, чтобы продолжить разбор замечаний.':
-        'Every review is saved on this computer ({p}): the report, the log, the document with findings and the expert assessment. Open a review to continue assessing its findings.',
     'Аудит':
         'Review',
     '**📤 Все разборы для улучшения MINT** — аудитов с разбором: {n}':

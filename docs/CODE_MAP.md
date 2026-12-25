@@ -255,6 +255,7 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 - mint/ui/graph_experiments_ui.py
 - mint/ui/graph_operator_ui.py
 - mint/ui/graph_search_ui.py
+- mint/ui/local_data.py
 - mint/ui/mcp_operator_ui.py
 - mint/ui/opencode_artifact_ui.py
 - mint/ui/opencode_audit_ui.py
@@ -280,3 +281,5 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 21.4.66. Общие индикаторы и предупреждения OpenCode: ui/opencode_wiki_ui.py (сравнение путей настроек и отдельно отпечатков результатов, время, отмена, история диагностики), opencode_wiki.py (время до завершения); вызовы из Консультанта, Аудита, Документов и бокового меню. Проверки test_opencode_wiki.py и tools/ui_preview/run_preview.py.
 
 21.4.67. Безопасный вывод Markdown и проверка сети браузера. tests/test_pilot_security.py и отдельный запуск test_offline_bundle.py.
+
+21.4.68. Журнал MINT без текста по умолчанию, явное сохранение штатного аудита. ui/local_data.py показывает объём данных.
