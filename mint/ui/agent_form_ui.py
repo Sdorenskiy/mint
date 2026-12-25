@@ -44,3 +44,29 @@ def executor_choice(key, labels, *, active=False, label=None):
                       format_func=labels.get, key=key, horizontal=True, disabled=active)
     state[saved] = result
     return result
+
+
+def confirm_workspace_reset(label, key, reset):
+    """Keep the existing results visible until an explicit second action.
+
+    Return True while confirmation is pending so the caller does not submit
+    another job. Cancellation changes no conversation or document state.
+    """
+    pending = key + "_pending"
+    state = st.session_state
+    if not state.get(pending):
+        if not st.button(label, key=key):
+            return False
+        state[pending] = True
+        st.rerun()
+    st.warning(tr("Начало новой работы очистит результаты и историю этого раздела в MINT. "
+                  "Скачайте или скопируйте нужные результаты. Сессия OpenCode может сохраниться."))
+    cancel, confirm = st.columns(2)
+    if cancel.button(tr("Отмена"), key=key + "_cancel"):
+        state.pop(pending, None)
+        st.rerun()
+    if confirm.button(tr("Подтвердить сброс"), key=key + "_confirm"):
+        state.pop(pending, None)
+        reset()
+        st.rerun()
+    return True

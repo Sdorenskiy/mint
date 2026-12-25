@@ -161,6 +161,24 @@ class DocumentsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     PromptProfile.decode(invalid)
 
+    def test_workspace_error_feedback_without_private_details(self):
+        import errno
+        try:
+            from mint.ui import opencode_artifact_ui as ui
+        except ImportError:
+            self.skipTest("Real Streamlit unavailable")
+        from mint.i18n import use_lang
+        for exc, reason in [(OSError(errno.ENOSPC, "private path"), "Недостаточно места"),
+                            (PermissionError(errno.EACCES, "private path"), "Нет прав записи"),
+                            (ValueError("invalid_input"), "Приложение пустое"),
+                            (ArtifactError("unsafe_path"), "безопасно подготовить"),
+                            (RuntimeError("private path"), "Не удалось подготовить приложения")]:
+            with patch.object(ui, "st") as st, use_lang("ru"):
+                ui.show_workspace_error(exc)
+                message = st.error.call_args.args[0]
+                self.assertIn(reason, message)
+                self.assertNotIn("private path", message)
+
     def test_streamlit_no_template_chat_and_edit_with_rollback(self):
         try:
             from streamlit.testing.v1 import AppTest
@@ -244,7 +262,18 @@ class DocumentsTests(unittest.TestCase):
             at.button(key="ocd_close_preview").click().run()
             at.button(key="ocd_restore_0").click().run()
             self.assertEqual(at.session_state["ocd_versions"].current, 0)
+            prior_job = at.session_state["ocd_job"]
             at.button(key="ocd_new").click().run()
+            self.assertFalse(at.exception)
+            self.assertIs(at.session_state["ocd_job"], prior_job)
+            at.button(key="ocd_new_cancel").click().run()
+            self.assertFalse(at.exception)
+            self.assertIs(at.session_state["ocd_job"], prior_job)
+            self.assertEqual(at.session_state["ocd_versions"].current, 0)
+            self.assertEqual(len(at.session_state["ocd_versions"].items), 2)
+            self.assertTrue(any(b.key == "ocd_current_download" for b in at.get("download_button")))
+            at.button(key="ocd_new").click().run()
+            at.button(key="ocd_new_confirm").click().run()
             self.assertFalse(at.exception)
             self.assertNotIn("ocd_job", at.session_state)
             self.assertEqual(agent.call_count, 3)

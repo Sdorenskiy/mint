@@ -44,3 +44,5 @@ For the optional agent pilot, first install approved corporate OpenCode, connect
    Verify version and MCP connection. Existing settings and data are kept; the update is not transactional. If it fails, do not use a partially updated install. For an older updater (e.g. 21.4.54), verify the extracted bundle first as described in [INSTALL.md](INSTALL.md).
 
 See [full installation and troubleshooting](INSTALL.md).
+
+In the OpenCode workspaces (Consultant, Audit, Documents), starting new work requires confirmation. Cancel keeps the results in session memory. Download any required files and revisions before reloading the page, closing the app or confirming a reset; documents are not automatically saved to disk. A MINT reset does not delete the OpenCode session.

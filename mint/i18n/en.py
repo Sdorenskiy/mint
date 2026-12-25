@@ -4,6 +4,17 @@ Generated from the tr() / N_() calls in the code and edited by hand. tests/test_
 string has a translation with the same {placeholders}."""
 
 EN = {
+    'Начало новой работы очистит результаты и историю этого раздела в MINT. Скачайте или скопируйте нужные результаты. Сессия OpenCode может сохраниться.': 'Starting new work will clear the results and history of this workspace in MINT. Download or copy any results you need. OpenCode may retain its session.',
+    'Подтвердить сброс': 'Confirm reset',
+    'В событиях OpenCode нет вызовов инструментов. Использование Вики не подтверждено.': 'OpenCode events contain no tool calls. Use of the Wiki is not confirmed.',
+    'Не удалось подготовить временные файлы. Проверьте свободное место и права на временную папку. Повторите отправку.': 'Could not prepare temporary files. Check available disk space and temporary folder permissions, then submit again.',
+    'Недостаточно места для временных файлов. Освободите место и повторите попытку.': 'Not enough space for temporary files. Free some space and try again.',
+    'Нет прав записи во временную папку. Проверьте права пользователя и настройки временной папки.': 'Cannot write to the temporary folder. Check user permissions and temporary folder settings.',
+    'Не удалось создать временную папку или прочитать приложение. Проверьте доступность файлов и временного каталога.': 'Could not create the temporary folder or read an attachment. Check that the files and temporary directory are accessible.',
+    'Приложение пустое или имеет неподдерживаемый формат. Выберите корректный файл.': 'The attachment is empty or has an unsupported format. Select a valid file.',
+    'Не удалось безопасно подготовить временные файлы. Повторите попытку с новыми приложениями.': 'Could not prepare temporary files safely. Try again with new attachments.',
+    'Не удалось подготовить приложения. Проверьте файлы и повторите попытку.': 'Could not prepare attachments. Check the files and try again.',
+
     'Проверка готовности MINT': 'MINT readiness',
     'Показаны настройки и уже полученные сведения. Адрес сервиса не подтверждает доступность модели.': 'Current settings and existing results. An address does not confirm model availability.',
     'Реранкер отключён': 'Reranker disabled',
@@ -133,7 +144,6 @@ EN = {
     'Название промпта': 'Prompt name',
     'Начать новую сессию для этого документа': 'Start a new session for this document',
     'Не удалось открыть библиотеку промптов.': 'Could not open the prompt library.',
-    'Не удалось подготовить приложения или временную папку.': 'Could not prepare attachments or the temporary folder.',
     'Некорректный файл промпта.': 'Invalid prompt file.',
     'Новый документ': 'New document',
     'Отправить уточнение': 'Send follow-up',
@@ -168,7 +178,6 @@ EN = {
     "Экспериментальный черновик. OpenCode использует свой профиль MCP и может сохранять сессию. Вложение передаётся как извлечённый текст через stdin. Штатный аудит MINT не изменяется.": "Experimental draft. OpenCode uses its own MCP profile and may retain the session. Extracted text is sent via stdin. The native MINT review stays unchanged.",
     "Скачать заключение (.md)": "Download report (.md)",
     "Скачать ответ (.md)": "Download reply (.md)",
-    "Очищает обсуждение в MINT. Сессия OpenCode может сохраниться.": "Clears the discussion in MINT. OpenCode may retain its session.",
     "Не удалось извлечь текст для аудита.": "No text could be extracted for review.",
     "Текст документа": "Document text",
     "OpenCode · результат в Аудите": "OpenCode · see Document review for the result",
@@ -4369,7 +4378,6 @@ EN = {
     "Создать файл OpenCode": "Create OpenCode file",
     "Формат результата": "Output format",
     "OpenCode запишет файл во временную папку задачи. Это не песочница: права профиля OpenCode не меняются. Открывайте только доверенные документы.": "OpenCode will write the file to a temporary task folder. This is not a sandbox: OpenCode profile permissions are unchanged. Only open trusted documents.",
-    "Не удалось создать временную папку результата.": "Could not create the temporary output folder.",
     "Не удалось удалить временную папку результата. Проверьте её локально:": "Could not delete the temporary output folder. Check it locally:",
     "OpenCode не создал ожидаемый файл.": "OpenCode did not create the expected file.",
     "Файл пуст или не содержит читаемого текста.": "The file is empty or contains no readable text.",

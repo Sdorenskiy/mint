@@ -14,7 +14,7 @@ from ..opencode_wiki import inventory_context
 from ..opencode_wiki import WikiJob, wiki_config_candidates, export_diagnostics
 from ..prompts import default_text
 from .prompt_library_ui import render_prompt_library, preferred_instruction, render_parts
-from .agent_form_ui import clear_field, remember_fields, restore_field, text_field
+from .agent_form_ui import clear_field, remember_fields, restore_field, text_field, confirm_workspace_reset
 from .opencode_artifact_ui import discard_pending, prepare_delivery, show_artifact, show_pending_cleanup_warnings
 
 
@@ -167,7 +167,7 @@ def show_agent_error(code):
         "CLI_START_FAILED": tr("Не удалось запустить OpenCode. Проверьте запуск из терминала."),
         "CLI_EXIT_FAILED": tr("OpenCode завершился с ошибкой. Проверьте профиль и доступность сервисов."),
         "SESSION_NOT_CONTINUABLE": tr("Продолжение этой сессии недоступно. Перед новым чатом проверьте завершение предыдущей задачи."),
-        "ARTIFACT_WORKSPACE_UNAVAILABLE": tr("Не удалось подготовить приложения или временную папку."),
+        "ARTIFACT_WORKSPACE_UNAVAILABLE": tr("Не удалось подготовить временные файлы. Проверьте свободное место и права на временную папку. Повторите отправку."),
         "INCOMPLETE_STEP": tr("OpenCode не сообщил о полном завершении ответа. Проверьте диагностику."),
     }
     st.error(messages.get(code, tr("OpenCode: запрос не завершён ({code}).", code=code)))
@@ -366,7 +366,10 @@ def _show_result_caveats(snapshot, summary, mint_kb_path):
     matches = {p for o in snapshot.observations for p in o.matching_paths}
     revisions = {o.revision for o in snapshot.observations if o.revision}
     if not matches:
-        st.info(tr("Использованная база не подтверждена."))
+        if summary.events and not summary.tools and not summary.unknown_events and not snapshot.observations:
+            st.caption(tr("В событиях OpenCode нет вызовов инструментов. Использование Вики не подтверждено."))
+        else:
+            st.info(tr("Использованная база не подтверждена."))
     elif len(matches) != 1 or len(revisions) != 1 or any(
             o.revision and not o.matching_paths for o in snapshot.observations):
         st.warning(tr("Снимки Вики неоднозначны; проверьте диагностику."))
@@ -541,13 +544,14 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
                     job.discard_capture()
                     st.rerun()
         st.caption(tr("Новый чат очищает диалог MINT, но не удаляет сессию из OpenCode. После изменения профиля или Вики начните новый чат."))
-        if st.button(tr("Новый чат"), key="oc_clear"):
+        def reset_chat():
             job.discard_capture()
             discard_pending()
             for state_key in ("oc_wiki_job", "oc_history", "oc_current_question", "oc_artifact_history", "oc_text_history"):
                 st.session_state.pop(state_key, None)
             st.session_state["oc_capture_reset"] = True
-            st.rerun()
+        if confirm_workspace_reset(tr("Новый чат"), "oc_clear", reset_chat):
+            return
         if not job.can_continue():
             st.warning(tr("Продолжение этой сессии недоступно. Перед новым чатом проверьте завершение предыдущей задачи."))
             return

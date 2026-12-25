@@ -263,7 +263,15 @@ text_field('task', 'oc_task')
             self.assertTrue(any(w.key == "oca_answer_0" for w in at.get("download_button")))
             self.assertTrue(any(w.key == "oca_diagnostics_0" for w in at.get("download_button")))
             self.assertEqual(run.call_count, 3)
+            prior_job = at.session_state["oca_job"]
             at.button(key="oca_new").click().run()
+            self.assertFalse(at.exception)
+            self.assertIs(at.session_state["oca_job"], prior_job)
+            at.button(key="oca_new_cancel").click().run()
+            self.assertFalse(at.exception)
+            self.assertIs(at.session_state["oca_job"], prior_job)
+            at.button(key="oca_new").click().run()
+            at.button(key="oca_new_confirm").click().run()
             submit("Replacement")
             self.assertEqual(at.session_state["oca_history"], [])
             self.assertEqual(at.session_state["oc_history"], [("private", "consult")])
@@ -995,6 +1003,23 @@ text_field('task', 'oc_task')
                 wiki.WikiJob("fourth", approved=True, previous=failed)
             self.assertEqual(run.call_count, 3)
 
+    def test_result_caveat_no_reported_tools_vs_unknown(self):
+        try:
+            from mint.ui import opencode_wiki_ui as ui
+        except ImportError:
+            self.skipTest("Real Streamlit unavailable")
+        from mint.agent_diagnostics import summarize
+        for counts, no_tools in [((3, 0, 0), True), ((3, 0, 1), False),
+                                 ((3, 1, 0), False), ((0, 0, 0), False)]:
+            snapshot = wiki.WikiSnapshot("DONE", "text", counts, None, "", False)
+            from mint.i18n import use_lang
+            with patch.object(ui, "st") as st, use_lang("ru"):
+                ui._show_result_caveats(snapshot, summarize(counts, ()), None)
+                captions = [str(call.args[0]) for call in st.caption.call_args_list]
+                infos = [str(call.args[0]) for call in st.info.call_args_list]
+                self.assertEqual(any("В событиях OpenCode нет вызовов" in x for x in captions), no_tools)
+                self.assertEqual(any("Использованная база не подтверждена" in x for x in infos), not no_tools)
+
     def test_ui_submit_exact_prompt_and_render_result(self):
         try:
             from streamlit.testing.v1 import AppTest
@@ -1050,7 +1075,15 @@ text_field('task', 'oc_task')
             self.assertEqual(json.loads(at.session_state["oc_text_history"][0][1])["status"], "DONE")
             self.assertTrue(sum(b.proto.label == "Скачать отчёт диагностики" for b in at.get("download_button")) >= 2)
             self.assertTrue(any(t.value == "Wiki question" for t in at.text))
+            prior_job = at.session_state["oc_wiki_job"]
             at.button(key="oc_clear").click().run()
+            self.assertFalse(at.exception)
+            self.assertIs(at.session_state["oc_wiki_job"], prior_job)
+            at.button(key="oc_clear_cancel").click().run()
+            self.assertFalse(at.exception)
+            self.assertIs(at.session_state["oc_wiki_job"], prior_job)
+            at.button(key="oc_clear").click().run()
+            at.button(key="oc_clear_confirm").click().run()
             self.assertFalse(at.exception)
             self.assertNotIn("oc_history", at.session_state)
             self.assertNotIn("oc_text_history", at.session_state)
@@ -1169,7 +1202,15 @@ text_field('task', 'oc_task')
             self.assertEqual(agent.call_count, 2)
             self.assertTrue(any("OpenCode завершился с ошибкой" in e.value for e in at.error))
             self.assertTrue(any(e.value == "CLI_EXIT_FAILED" for e in at.text))
+            prior_job = at.session_state["oc_wiki_job"]
             at.button(key="oc_clear").click().run()
+            self.assertFalse(at.exception)
+            self.assertIs(at.session_state["oc_wiki_job"], prior_job)
+            at.button(key="oc_clear_cancel").click().run()
+            self.assertFalse(at.exception)
+            self.assertIs(at.session_state["oc_wiki_job"], prior_job)
+            at.button(key="oc_clear").click().run()
+            at.button(key="oc_clear_confirm").click().run()
             self.assertNotIn("oc_wiki_job", at.session_state)
             self.assertEqual(at.session_state["consult_messages"][0]["content"], "Native history")
             self.assertEqual(config.read_text(encoding="utf-8"), contents)

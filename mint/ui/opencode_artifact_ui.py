@@ -1,8 +1,9 @@
 """Optional file output for the existing OpenCode conversation."""
 from .safe_markdown import safe_markdown
+import errno
 import streamlit as st
 
-from ..agent_artifact import ArtifactWorkspace
+from ..agent_artifact import ArtifactWorkspace, ArtifactError
 from ..i18n import get_lang, tr
 from ..docx_preview import docx_preview_html
 from ..prompts import default_text, fill
@@ -18,6 +19,24 @@ def show_pending_cleanup_warnings():
     for path in st.session_state.pop("oc_cleanup_warnings", []):
         st.warning(tr("Не удалось удалить временную папку результата. Проверьте её локально:"))
         st.text(path)
+
+
+def show_workspace_error(exc):
+    """Safe actionable feedback without exposing exception text or paths."""
+    if isinstance(exc, OSError):
+        if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", -1)):
+            message = tr("Недостаточно места для временных файлов. Освободите место и повторите попытку.")
+        elif exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+            message = tr("Нет прав записи во временную папку. Проверьте права пользователя и настройки временной папки.")
+        else:
+            message = tr("Не удалось создать временную папку или прочитать приложение. Проверьте доступность файлов и временного каталога.")
+    elif isinstance(exc, ValueError) and str(exc) == "invalid_input":
+        message = tr("Приложение пустое или имеет неподдерживаемый формат. Выберите корректный файл.")
+    elif isinstance(exc, ArtifactError) and str(exc) == "unsafe_path":
+        message = tr("Не удалось безопасно подготовить временные файлы. Повторите попытку с новыми приложениями.")
+    else:
+        message = tr("Не удалось подготовить приложения. Проверьте файлы и повторите попытку.")
+    st.error(message)
 
 
 def prepare_delivery():
@@ -38,8 +57,8 @@ def prepare_delivery():
     if workspace is None:
         try:
             workspace = ArtifactWorkspace(kind)
-        except OSError:
-            st.error(tr("Не удалось создать временную папку результата."))
+        except OSError as exc:
+            show_workspace_error(exc)
             return "", None, False
         st.session_state["oc_pending_artifact"] = workspace
     delivery = fill(default_text("opencode_artifact_delivery", get_lang()),

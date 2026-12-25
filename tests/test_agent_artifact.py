@@ -383,7 +383,15 @@ class ArtifactTests(unittest.TestCase):
             self.assertTrue(any(b.key == "oc_history_0_artifact_download" for b in at.get("download_button")))
             self.assertEqual(agent.call_args.kwargs["session_id"], "ses_fixture")
             self.assertNotIn("allow_empty_text", agent.call_args.kwargs)
+            prior_job = at.session_state["oc_wiki_job"]
             at.button(key="oc_clear").click().run()
+            self.assertFalse(at.exception)
+            self.assertIs(at.session_state["oc_wiki_job"], prior_job)
+            at.button(key="oc_clear_cancel").click().run()
+            self.assertFalse(at.exception)
+            self.assertIs(at.session_state["oc_wiki_job"], prior_job)
+            at.button(key="oc_clear").click().run()
+            at.button(key="oc_clear_confirm").click().run()
             self.assertNotIn("oc_artifact_history", at.session_state)
             self.assertNotIn("oc_wiki_job", at.session_state)
 
