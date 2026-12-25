@@ -910,6 +910,11 @@ try:
     check(all(ok for _, ok, _ in st.session_state["_kb_batch_results"]), str(st.session_state["_kb_batch_results"]))
     st.session_state["mint_page"] = "audit"
     check(run_ui(uploads={"tab2_audit_uploader": Upl("ТЗ.docx", tz_bytes)}, buttons={"tab2_run_btn"}) == "ok",
+          "аудит без сохранения")
+    check(st.session_state.get("tab2_final_report_data") and not st.session_state.get("tab2_saved_id")
+          and not list((WORK / "logs" / "audits").glob("*/meta.json")), "по умолчанию аудит только в сеансе")
+    st.session_state.update(audit_keep=True, audit_keep_doc=True, audit_keep_raw=True)
+    check(run_ui(uploads={"tab2_audit_uploader": Upl("ТЗ.docx", tz_bytes)}, buttons={"tab2_run_btn"}) == "ok",
           "аудит через интерфейс")
     check("ТРЕБУЕТ ДОРАБОТКИ" in st.session_state.get("tab2_final_report_data", ""), "заключение аудита в сеансе")
     log_ = st.session_state.get("tab2_audit_log") or []
