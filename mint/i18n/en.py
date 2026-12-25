@@ -4,6 +4,18 @@ Generated from the tr() / N_() calls in the code and edited by hand. tests/test_
 string has a translation with the same {placeholders}."""
 
 EN = {
+    'Перенос Вики': 'Wiki transfer',
+    'Архив содержит все оригиналы и индексы. Используйте только доверенную базу. Получите SHA-256 от отправителя по отдельному доверенному каналу.': 'The archive contains originals and indexes. Use only a trusted Wiki. Obtain SHA-256 from the sender through a separate trusted channel.',
+    'Экспортировать Вики': 'Export Wiki',
+    'Подготовка архива…': 'Preparing archive…',
+    'Для импорта поместите ZIP в указанную папку. После проверки будет создана отдельная база. Текущая Вики и профиль MCP останутся без изменений.': 'Place the ZIP in this folder. Import creates a separate Wiki after verification. The active Wiki and MCP profile stay unchanged.',
+    'Архив Вики': 'Wiki archive',
+    'Доверенный SHA-256': 'Trusted SHA-256',
+    'Проверить архив': 'Verify archive',
+    'MINT {version} · {model} · документов {documents} · векторов {vectors} · размерность {dimension}': 'MINT {version} · {model} · documents {documents} · vectors {vectors} · dimension {dimension}',
+    'Импортировать в новую папку': 'Import into a new folder',
+    'База импортирована. Для переключения задайте KB_DIR в .env и перезапустите MINT. Отдельно проверьте путь MCP.': 'Wiki imported. Set KB_DIR in .env and restart MINT to switch. Check the MCP path separately.',
+    'Перенос не выполнен. Проверьте SHA-256, целостность оригиналов, профиль эмбеддингов, права и место на диске.': 'Transfer failed. Check SHA-256, original integrity, embedding profile, permissions and free space.',
     'Отзывы': 'Feedback',
     'Папка сохранённых аудитов — {p}. Хранение новых результатов настраивается отдельно.': 'Saved review folder — {p}. Choose storage options separately for new results.',
     'Локальные данные': 'Local data',

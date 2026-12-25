@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Transfer verified Wiki snapshots into separate directories
+
 - Minimize logs and make native audit retention opt-in
 
 - Protect Markdown output and check browser network and offline tests

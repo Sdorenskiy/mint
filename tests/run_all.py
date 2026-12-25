@@ -83,6 +83,7 @@ SUITES = [
     ("Самопроверка установки", ["test_check_install.py"]),
     ("Offline bundle", ["test_offline_bundle.py"]),
     ("Pilot security", ["test_pilot_security.py"]),
+    ("Wiki transfer", ["test_wiki_transfer.py"]),
     ("Обновление на месте (update.sh)", ["test_update.py"]),
     ("Английский интерфейс и поиск, полнота перевода", ["test_i18n.py"]),
     ("Страница на настоящем Streamlit (смоук)", ["test_streamlit_smoke.py"]),

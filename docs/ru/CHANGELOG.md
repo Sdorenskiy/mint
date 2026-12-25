@@ -4,6 +4,8 @@
 
 ## Не выпущено
 
+- Перенос доверенной Вики с проверкой SHA-256 и профиля в отдельную папку. wiki_transfer.py, ui/wiki_transfer_ui.py, test_wiki_transfer.py.
+
 - Журнал MINT без текста по умолчанию, явное сохранение штатного аудита. ui/local_data.py показывает объём данных.
 
 - Безопасный вывод Markdown и проверка сети браузера. tests/test_pilot_security.py и отдельный запуск test_offline_bundle.py.
