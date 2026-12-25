@@ -107,12 +107,13 @@ def _store_result(cfg, res, audit_file, use_wiki_rag, status, recheck=False):
     res["raw_md"] = raw_md
     prev = st.session_state.get("tab2_saved_id") if recheck else None
     aid = None
-    try:
-        aid = save_audit(cfg, res, audit_file.name, doc_bytes=doc_bytes, settings=_run_settings(cfg, use_wiki_rag),
-                         raw_md=raw_md, aid=prev)
-    except Exception as e:
-        logger.exception("Аудит не сохранён на диск")
-        st.warning(tr("Аудит не сохранён в «📂 Мои аудиты»: {e}", e=e))
+    if st.session_state.get("audit_keep"):
+        try:
+            aid = save_audit(cfg, res, audit_file.name, doc_bytes=doc_bytes if st.session_state.get("audit_keep_doc") else None, settings=_run_settings(cfg, use_wiki_rag),
+                             raw_md=raw_md if st.session_state.get("audit_keep_raw") else "", aid=prev)
+        except Exception as e:
+            logger.exception("Аудит не сохранён на диск")
+            st.warning(tr("Аудит не сохранён в «📂 Мои аудиты»: {e}", e=e))
     rows = review_rows(res)
     review = (st.session_state.get("tab2_review") if recheck else None) or {"marks": {}, "added": []}
     ctx = {
@@ -168,8 +169,7 @@ def _render_my_audits(cfg):
     audits = list_audits(cfg)
     # подпись постоянная: блок с другой подписью Streamlit считает новым и сворачивает его
     with st.expander(tr("📂 Мои аудиты")):
-        st.caption(tr("Каждый аудит сохраняется на этом компьютере ({p}): заключение, лог, документ с замечаниями и "
-                      "разбор эксперта. Откройте аудит, чтобы продолжить разбор замечаний.", p=audits_root(cfg)))
+        st.caption(tr("Папка сохранённых аудитов — {p}. Хранение новых результатов настраивается отдельно.", p=audits_root(cfg)))
         if not audits:
             st.caption(tr("Сохранённых аудитов пока нет."))
             return
@@ -444,6 +444,11 @@ def render_audit_tab(cfg, gl):
     st.info(tr("Загрузите документ на проверку — любой: договор, положение, отчёт, техническое задание, курсовую. "
                "MINT проверит каждый раздел по вашим критериям и по документам из базы знаний."))
     _render_my_audits(cfg)
+    with st.expander(tr("Хранение результатов аудита")):
+        save = st.checkbox(tr("Сохранить заключение и журнал аудита на диске"), key="audit_keep")
+        st.checkbox(tr("Сохранить также исходный Word"), key="audit_keep_doc", disabled=not save)
+        st.checkbox(tr("Сохранить также исходные ответы модели"), key="audit_keep_raw", disabled=not save)
+        st.caption(tr("Заключение и журнал могут содержать цитаты. Настройки относятся к следующему запуску. Уже сохранённые материалы остаются на диске."))
     use_wiki_rag, use_deep, use_whole = _render_audit_settings(cfg)
     audit_file = session_upload(
         tr("Загрузить документ на согласование (.docx, .pdf, .md, .txt)"), type=list(SUPPORTED_FORMATS),

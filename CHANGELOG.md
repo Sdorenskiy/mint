@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Minimize logs and make native audit retention opt-in
+
 - Protect Markdown output and check browser network and offline tests
 
 - Pilot UI polish: distinguish configured Wiki bases from observed fingerprints in all three agent workspaces; visible elapsed time, cancellation and actionable warnings; collapsed technical diagnostics and retained text-chat reports; notebook layout checks.

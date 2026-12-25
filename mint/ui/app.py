@@ -175,6 +175,8 @@ def main():
         render_quality_entry()
         render_prompts_entry()
         render_feedback_panel(cfg)
+        from .local_data import render_data
+        render_data(cfg)
     if page == "kb" and not overlay:
         st.header(tr("База знаний"))
         render_knowledge_base(cfg)
