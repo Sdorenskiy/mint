@@ -133,6 +133,7 @@ class Verification:
     status: str = "unconfirmed"
     sources: tuple = ()
     quotes: tuple = ()
+    locations: tuple = ()
 
 
 class SourceVerifier(Protocol):
@@ -159,6 +160,16 @@ def _quote_state(quote, original):
             return "not_matched"
         offset = index + len(part)
     return "partial"
+
+
+def _section(blocks, quote):
+    """Only report one unambiguous Markdown heading, never infer a section number."""
+    needle = _norm(quote)
+    matches = [heading for body, heading in blocks if needle in body]
+    if len(matches) != 1:
+        return ""
+    heading = re.match(r"^#{1,6}[ \t]+([^\n]+)", matches[0])
+    return heading.group(1).strip() if heading else ""
 
 
 def _unbound(label, identities):
@@ -211,7 +222,7 @@ def _verify(answer, observations, cancel):
                     if o.operation in ("search", "read_document"):
                         alias_candidates.add(source.name)
     sources = {}
-    originals = {}
+    originals, raw_originals = {}, {}
     explicit = _names(answer)
     # Alias lookup is based on observed search/read results, not an exhaustive
     # scan of a potentially very large list_documents manifest.
@@ -249,11 +260,12 @@ def _verify(answer, observations, cancel):
                     offset = page["next_offset"]
                 raw_text = "".join(parts)
                 identities[name] = _identity(raw_text)
+                raw_originals[name] = raw_text
                 originals[name] = _norm(raw_text)
                 sources[name] = "verified"
             except Exception:
                 sources[name] = "unavailable"
-    checks = []
+    checks, locations, sections = [], [], {}
     for name, quote, label in _references(answer, lambda line: _aliases(identities, line), detailed=True):
         if not name:
             name, state = _unbound(label, identities)
@@ -262,8 +274,15 @@ def _verify(answer, observations, cancel):
         else:
             state = _quote_state(quote, originals[name])
         checks.append((name, quote, state))
+        section = ""
+        if state == "match":
+            if name not in sections:
+                sections[name] = [(_norm(block), block.splitlines()[0] if block else "")
+                                  for block in re.split(r"(?m)^(?=#{1,6}[ \t])", raw_originals.pop(name))]
+            section = _section(sections[name], quote)
+        locations.append((identities.get(name, ("", "", ""))[2], section))
     referenced = set(explicit) | {name for name, _, _ in checks if name}
     sources = {name: state for name, state in sources.items() if name in referenced}
     if local_revision(path) != revision:
         return Verification("changed")
-    return Verification("checked", tuple(sources.items()), tuple(checks))
+    return Verification("checked", tuple(sources.items()), tuple(checks), tuple(locations))

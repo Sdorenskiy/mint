@@ -50,6 +50,23 @@ def _submit(prompt, label, *, approved, previous=None):
 def _prepare():
     state = st.session_state
     upload = session_upload(tr("Документ для аудита OpenCode"), type=list(SUPPORTED_FORMATS), key="oca_upload")
+    scope = get_lang() + "_" + get_profile()
+    criteria_key = "oca_criteria_" + scope
+    restore_field(criteria_key, default_audit_focus())
+    key = "oca_instruction_" + get_lang()
+    restore_field(key, preferred_instruction(key, _instruction()))
+    restore_field("oca_focus", "")
+    render_prompt_library("oca_library_" + scope, key, criteria_key, on_apply=remember_fields)
+    render_parts("oca_parts_" + scope, key, criteria_key, remember_fields)
+    criteria = text_field(tr("Критерии аудита"), criteria_key, height=150)
+    focus = text_field(tr("Особое внимание"), "oca_focus")
+
+    def reset():
+        state[key] = _instruction()
+        remember_fields(key)
+
+    st.button(tr("Восстановить инструкцию OpenCode"), key="oca_reset", on_click=reset)
+    instruction = text_field(tr("Инструкция для OpenCode"), key, height=150)
     if upload is None:
         state.pop("oca_parsed", None)
         return
@@ -68,21 +85,6 @@ def _prepare():
         state["oca_parsed"] = (upload.name, digest, body)
     body = state["oca_parsed"][2]
     st.caption(tr("Извлечено символов: {n}. Проверьте таблицы и полноту текста перед отправкой.", n=len(body)))
-    scope = get_lang() + "_" + get_profile()
-    criteria_key = "oca_criteria_" + scope
-    restore_field(criteria_key, default_audit_focus())
-    key = "oca_instruction_" + get_lang()
-    restore_field(key, preferred_instruction(key, _instruction()))
-    restore_field("oca_focus", "")
-    render_prompt_library("oca_library_" + scope, key, criteria_key, on_apply=remember_fields)
-    render_parts("oca_parts_" + scope, key, criteria_key, remember_fields)
-    criteria = text_field(tr("Критерии аудита"), criteria_key, height=150)
-    focus = text_field(tr("Особое внимание"), "oca_focus")
-    def reset():
-        state[key] = _instruction()
-        remember_fields(key)
-    st.button(tr("Восстановить инструкцию OpenCode"), key="oca_reset", on_click=reset)
-    instruction = text_field(tr("Инструкция для OpenCode"), key, height=150)
     prompt = (instruction + "\n\n" + tr("Критерии аудита") + "\n" + criteria + "\n\n"
               + tr("Особое внимание") + "\n" + focus + "\n\n" + tr("Текст документа")
               + " (" + upload.name + ")\n" + body)

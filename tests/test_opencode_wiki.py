@@ -75,6 +75,12 @@ text_field('task', 'oc_task')
             at.button(key="test_wiki").click().run()
             self.assertFalse(at.exception)
             self.assertEqual([field.value for field in at.text_area], ["wiki", "PRIVATE TASK"])
+            at.get("file_uploader")[0].upload("base.md", b"imported").run()
+            at.button(key="test_instruction_load").click().run()
+            self.assertEqual([field.value for field in at.text_area], ["imported", "PRIVATE TASK"])
+            at.get("file_uploader")[1].upload("task.txt", b"other task").run()
+            at.button(key="test_task_load").click().run()
+            self.assertEqual([field.value for field in at.text_area], ["imported", "other task"])
             fresh = AppTest.from_string(script).run()
             self.assertEqual([field.value for field in fresh.text_area], ["custom", ""])
             self.assertNotIn("PRIVATE TASK", next(Path(tmp).rglob("*.json")).read_text())
@@ -87,6 +93,10 @@ text_field('task', 'oc_task')
         self.assertEqual(_quote_state("first ... last", original), "insufficient")
         self.assertEqual(_unbound("a.md rev. 2", {"a.md": ("", "", "1")}), ("a.md", "revision_mismatch"))
         self.assertEqual(_unbound("unspecified", {}), ("", "unknown_source"))
+
+    def test_graph_search_does_not_count_as_wiki_search(self):
+        for name in ("graph_search", "mint.graph_search", "mcp__mint__graph_search", "mint_graph_search"):
+            self.assertEqual(trace.observe_tool({"tool": name, "state": {"status": "completed"}}, ()).operation, "")
 
     def test_inventory_only_safe_status_rows(self):
         from mint import opencode_inventory as inv
@@ -745,6 +755,14 @@ text_field('task', 'oc_task')
             result = verify_answer(answer, obs)
             self.assertEqual([row[2] for row in result.quotes], ["match", "not_matched", "revision_mismatch"])
             self.assertNotIn("unobserved.md", dict(result.sources))
+            self.assertEqual(result.locations[0], ("2.0", "Тестовое описание механизма"))
+            from mint.agent_diagnostics import verification_report
+            self.assertNotIn("механизма", str(verification_report(result)))
+            from dataclasses import replace
+            for missing in (replace(obs[1], sources=()), replace(obs[1], result_status="error"),
+                            replace(obs[1], state="running")):
+                self.assertEqual(verify_answer("v2.md «Подлинная фраза из исходного документа.»", (missing,)).quotes[0][2],
+                                 "insufficient")
 
     def test_step_separation_actual_backend_and_lossless_fallback(self):
         start, _, finish = sample()

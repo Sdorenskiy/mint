@@ -117,7 +117,7 @@ def render_parts(prefix, instruction_key, task_key, on_apply, *, wiki=None):
             token = prefix + "_" + kind
             value = state.get(key, "")
             st.caption(label)
-            if value.strip():
+            if value.strip() and "\0" not in value:
                 for column, ext in zip(st.columns(3), ("json", "txt", "md")):
                     column.download_button(ext.upper(), encode_part(kind, value, ext),
                                            file_name="mint-" + kind + "." + ext,

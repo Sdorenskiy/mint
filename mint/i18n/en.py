@@ -4,6 +4,7 @@ Generated from the tr() / N_() calls in the code and edited by hand. tests/test_
 string has a translation with the same {placeholders}."""
 
 EN = {
+    "Редакция оригинала {rev}": "Original revision {rev}",
     'Архитектура: {arch}': 'Architecture: {arch}',
     'Вопрос или задание': 'Question or task',
     'Для этого комплекта Wheels нужны Linux x86_64 и CPython 3.11. Запросите совместимый комплект.': 'This Wheels bundle requires Linux x86_64 and CPython 3.11. Request a compatible bundle.',

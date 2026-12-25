@@ -197,8 +197,15 @@ def _show_verification(verification):
             st.info(tr("Распознаваемых имён файлов и цитат нет."))
         for name, state in verification.sources:
             st.text(name + " — " + labels[state])
-        for name, quote, state in verification.quotes:
-            st.text((name + " — " if name else "") + labels[state] + ": " + quote)
+        for index, (name, quote, state) in enumerate(verification.quotes):
+            details = [name] if name else []
+            if index < len(verification.locations):
+                revision, section = verification.locations[index]
+                if revision:
+                    details.append(tr("Редакция оригинала {rev}", rev=revision))
+                if section:
+                    details.append("§ " + section)
+            st.text(" — ".join([*details, labels[state]]) + ": " + quote)
 
 
 def _show_diagnostics(job, snapshot, summary):
