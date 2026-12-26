@@ -9,7 +9,7 @@ from ..opencode_wiki import WikiJob, export_diagnostics, wiki_config_candidates,
 from ..parsing import DocumentUnreadable, SUPPORTED_FORMATS, document_to_markdown
 from ..prompts import default_audit_focus, default_text, get_profile
 from .common import session_upload
-from .agent_form_ui import executor_choice, remember_fields, restore_field, text_field
+from .agent_form_ui import executor_choice, remember_fields, restore_field, text_field, confirm_workspace_reset
 from .prompt_library_ui import render_prompt_library, preferred_instruction, render_parts
 from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress, inventory_names, show_agent_error
 
@@ -19,6 +19,9 @@ def _instruction():
 
 
 def _new_review():
+    job = st.session_state.get("oca_job")
+    if job is not None:
+        job.discard_capture()
     for key in list(st.session_state):
         if key.startswith(("oca_instruction_", "oca_criteria_", "oca_saved_oca_instruction_", "oca_saved_oca_criteria_")):
             # Reuse explicitly edited criteria/instructions for the next review.
@@ -130,8 +133,8 @@ def _conversation(job, current, *, mint_kb_path=None):
         _show(job, current, prefix="oca_", mint_kb_path=mint_kb_path)
         if current.status == "DONE":
             _download(current.split_answer()[1], len(history))
-    st.button(tr("Новый аудит"), key="oca_new", on_click=_new_review,
-              help=tr("Очищает обсуждение в MINT. Сессия OpenCode может сохраниться."))
+    if confirm_workspace_reset(tr("Новый аудит"), "oca_new", _new_review):
+        return
     if not job.can_continue() or not wiki_ui_enabled():
         st.warning(tr("Продолжение этой сессии недоступно. Перед новым чатом проверьте завершение предыдущей задачи."))
         return

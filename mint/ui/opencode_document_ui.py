@@ -12,8 +12,8 @@ from ..opencode_wiki import WikiJob, export_diagnostics, wiki_config_candidates,
 from ..prompts import default_text
 from .common import session_upload
 from .agent_form_ui import (remember_fields as _remember_fields, restore_field as _restore_field,
-                            text_field as _text_field, executor_choice)
-from .opencode_artifact_ui import show_word_preview
+                            text_field as _text_field, executor_choice, confirm_workspace_reset)
+from .opencode_artifact_ui import show_word_preview, show_workspace_error
 from .opencode_wiki_ui import _show, _show_answer, show_configured_wiki, render_progress, inventory_names, show_agent_error
 from .prompt_library_ui import render_prompt_library, preferred_instruction, render_parts
 
@@ -139,9 +139,10 @@ def _initial():
         documents += tuple(DocumentInput("basis", item.name, item.getvalue()) for item in bases)
         workspace = _workspace(documents, True)
         prompt = document_prompt(instruction, task, documents, workspace, lang=lang)
-    except (ValueError, OSError, ArtifactError):
+    except (ValueError, OSError, ArtifactError) as exc:
         _discard_workspace()
-        st.error(tr("Не удалось подготовить приложения или временную папку."))
+        show_workspace_error(exc)
+        _show_cleanup()
         return
     _preview(prompt, workspace=workspace, label=task, documents=documents, instruction=instruction, task=task)
 
@@ -297,10 +298,11 @@ def _conversation(job, snapshot, *, mint_kb_path=None):
             _revision_card(versions, revision, prefix="ocd_latest_")
         _show(job, snapshot, prefix="ocd_", display_artifact=False, mint_kb_path=mint_kb_path)
     st.caption(tr("Редакции и чат хранятся в памяти MINT до нового документа или перезагрузки. OpenCode может хранить свою сессию."))
-    st.button(tr("Новый документ"), key="ocd_new", on_click=_reset)
     if versions.current is not None:
         _download(versions.items[versions.current], versions.current, key="ocd_chat_download",
                   label=tr("Скачать текущий Word"))
+    if confirm_workspace_reset(tr("Новый документ"), "ocd_new", _reset):
+        return
     if not wiki_ui_enabled():
         return
     continued = job.can_continue() and not state.get("ocd_require_restart")
@@ -333,9 +335,10 @@ def _conversation(job, snapshot, *, mint_kb_path=None):
             prompt = followup_prompt(state["ocd_original_instruction"], question, documents, workspace,
                                      lang=get_lang(), continuing=continued, editing=editing,
                                      mode_instruction=instruction)
-    except (ValueError, OSError, ArtifactError):
+    except (ValueError, OSError, ArtifactError) as exc:
         _discard_workspace()
-        st.error(tr("Не удалось подготовить приложения или временную папку."))
+        show_workspace_error(exc)
+        _show_cleanup()
         return
     _preview(prompt, workspace=workspace, label=question, documents=documents, previous=job if continued else None)
 
