@@ -41,7 +41,7 @@ For the optional agent pilot, first install approved corporate OpenCode, connect
    bash run_mint.sh --server.address 127.0.0.1
    ```
 
-   Verify version and MCP connection. Existing settings and data are kept; the update is not transactional. If it fails, do not use a partially updated install. For an older updater (e.g. 21.4.54), verify the extracted bundle first as described in [INSTALL.md](INSTALL.md).
+   Verify version and MCP connection. Existing settings and data are kept. Linux update.sh from 21.4.73 snapshots managed paths and the virtual environment before mutation (allow free disk space for a second copy). It restores them on copy/install failures. Power loss, SIGKILL, incomplete restoration or changes to a separate Neo4j service are not transactional; do not start MINT or delete a remaining .mint-update-backup until the operator verifies recovery. The first upgrade using an older updater still needs a separate backup. The Linux updater copies only known distribution files, not opencode.json/opencode.jsonc, .streamlit/secrets.toml, local eval questions or arbitrary files. Shipped .streamlit/config.toml is updated. Extract to a separate folder; linked archive members, links in updated files and external/hard-linked venv files (except normal Python interpreter symlinks) are rejected before mutation. Use trusted packages; the updater does not sandbox install.sh. For an older updater (e.g. 21.4.54), verify the extracted bundle first as described in [INSTALL.md](INSTALL.md).
 
 See [full installation and troubleshooting](INSTALL.md).
 

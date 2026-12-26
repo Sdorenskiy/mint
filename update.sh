@@ -28,15 +28,62 @@ for arg in "$@"; do
     esac
 done
 cd "$(dirname "$0")" || exit 1
-HERE=$(pwd)
+HERE=$(pwd -P)
 if [ -z "$SRC" ]; then
     echo "Usage / запуск:  ./update.sh path/to/mint-new.zip   (or a folder / или папка)"
     exit 1
 fi
 if [ -x .venv/bin/python ]; then PY=.venv/bin/python; else PY=${PYTHON:-python3}; fi
 TMP=""
-cleanup() { [ -n "$TMP" ] && rm -rf "$TMP"; }
-fail() { echo "$1"; cleanup; exit 1; }
+BACKUP=""
+BACKUP_READY=""
+fail() { echo "$1"; exit 1; }
+# A private snapshot of only the paths this updater will modify. Never retry an update automatically.
+remember() {
+    name=$1
+    case "$name" in *'
+'*) fail "Unsupported filename in update";; esac
+    if grep -Fxq -- "$name" "$BACKUP/paths"; then return 0; fi
+    if [ -L "./$name" ]; then fail "Managed path is a symlink / путь обновления является ссылкой: $name"; fi
+    if [ -e "./$name" ]; then
+        mkdir -p "$BACKUP/old/$(dirname "$name")" &&
+            cp -a "./$name" "$BACKUP/old/$name" || fail "Cannot back up / не удалось сохранить: $name"
+    fi
+    printf '%s\n' "$name" >> "$BACKUP/paths" || fail "Cannot record backup"
+}
+rollback() {
+    restore_ok=1
+    while IFS= read -r name; do
+        if ! rm -rf -- "./$name"; then restore_ok=0; continue; fi
+        if [ -e "$BACKUP/old/$name" ]; then
+            mv -- "$BACKUP/old/$name" "./$name" || restore_ok=0
+        fi
+    done < "$BACKUP/paths"
+    [ "$restore_ok" = 1 ]
+}
+finish() {
+    code=$1
+    trap - 0
+    # A second termination during rollback must leave the remaining backup for manual recovery.
+    trap - INT TERM HUP
+    if [ -n "$BACKUP" ]; then
+        if [ "$code" -ne 0 ] && [ -n "$BACKUP_READY" ]; then
+            if rollback; then
+                echo "Update failed; previous files and environment restored / сбой обновления, прежние файлы и окружение восстановлены."
+            else
+                echo "Rollback incomplete. Do not start MINT / восстановление неполное, не запускайте MINT: $BACKUP" >&2
+                exit 1
+            fi
+        fi
+        rm -rf -- "$BACKUP" || { echo "Cannot remove backup / не удалось удалить резервную копию: $BACKUP" >&2; code=1; }
+    fi
+    [ -z "$TMP" ] || rm -rf -- "$TMP"
+    exit "$code"
+}
+trap 'finish $?' 0
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 if [ -f "$SRC" ]; then
     case "$SRC" in
@@ -45,13 +92,38 @@ if [ -f "$SRC" ]; then
         *) fail "Not an archive (.zip, .tar.gz) or folder: $SRC / это не архив (.zip, .tar.gz) и не папка" ;;
     esac
     TMP=$(mktemp -d 2>/dev/null || mktemp -d -t mint_update) || fail "Cannot create a temporary folder"
-    if [ "$KIND" = zip ]; then
-        "$PY" -m zipfile -e "$SRC" "$TMP" 2>/dev/null || unzip -q "$SRC" -d "$TMP" \
-            || fail "Cannot unpack / не удалось распаковать: $SRC"
-    else
-        tar xzf "$SRC" -C "$TMP" 2>/dev/null || "$PY" -m tarfile -e "$SRC" "$TMP" \
-            || fail "Cannot unpack / не удалось распаковать: $SRC"
-    fi
+    # Validate the complete archive before extraction; never fall back to an unsafe extractor.
+    "$PY" - "$SRC" "$TMP" "$KIND" <<'PYUNPACK' || fail "Cannot safely unpack / не удалось безопасно распаковать: $SRC"
+import stat
+import sys
+import tarfile
+import zipfile
+from pathlib import PurePosixPath
+
+src, dst, kind = sys.argv[1:]
+
+def check(name):
+    p = PurePosixPath(name)
+    if p.is_absolute() or ".." in p.parts or chr(92) in name:
+        raise ValueError("Unsafe archive path")
+
+if kind == "zip":
+    with zipfile.ZipFile(src) as archive:
+        for member in archive.infolist():
+            check(member.filename)
+            mode = stat.S_IFMT(member.external_attr >> 16)
+            if mode not in (0, stat.S_IFREG, stat.S_IFDIR):
+                raise ValueError("Unsupported archive member")
+        archive.extractall(dst)
+else:
+    with tarfile.open(src, "r:gz") as archive:
+        members = archive.getmembers()
+        for member in members:
+            check(member.name)
+            if not (member.isfile() or member.isdir()):
+                raise ValueError("Unsupported archive member")
+        archive.extractall(dst, members=members)
+PYUNPACK
     SRC=$TMP
 fi
 [ -d "$SRC" ] || fail "Not found / не найдено: $SRC"
@@ -61,8 +133,30 @@ if [ ! -f "$SRC/mint/version.py" ]; then           # архив с папкой 
     done
 fi
 [ -f "$SRC/mint/version.py" ] || fail "No MINT in $1 (mint/version.py not found) / в $1 нет MINT"
-SRC=$(cd "$SRC" && pwd)
+SRC=$(cd "$SRC" && pwd -P) || fail "Cannot resolve source"
 [ "$SRC" = "$HERE" ] && fail "This is the same folder / это та же папка"
+case "$SRC/" in "$HERE/"*) fail "Use a separate source folder / распакуйте обновление в отдельную папку";; esac
+case "$HERE/" in "$SRC/"*) fail "Use a separate source folder / распакуйте обновление в отдельную папку";; esac
+
+# Only distribution-owned root/overlay files; never import another user's settings.
+ROOT_FILES=".dockerignore .env.example .gitignore AGENTS.md CHANGELOG.md CONTRIBUTING.md Dockerfile LICENSE README.md README.ru.md START-HERE.md app.py check_install.py checklists.example.en.yaml checklists.example.yaml config.example.yaml config.ollama.yaml docker-compose.yml eval_search.py glossary.example.json install.bat install.sh install_graph_lab.sh kb_stats.py prepare_neo4j_offline.sh requirements-graph-lab.txt requirements-mcp.txt requirements-neo4j.txt requirements.lock requirements-windows.lock requirements.txt run_mint.bat run_mint.sh update.bat update.sh MINT-OFFLINE-PILOT PILOT-BUILD.txt"
+CODE_DIRS="mint tests tools docs static"
+OVERLAY_FILES=".streamlit/config.toml eval/questions.example.csv"
+
+# Source code is trusted executable code, but managed paths must not resolve through links.
+for d in $CODE_DIRS; do
+    if [ -e "$SRC/$d" ] || [ -L "$SRC/$d" ]; then
+        [ -d "$SRC/$d" ] && [ ! -L "$SRC/$d" ] || fail "Invalid source directory: $d"
+        bad=$(find "$SRC/$d" ! -type f ! -type d -print -quit) || fail "Cannot inspect source: $d"
+        [ -z "$bad" ] || fail "Source directory contains a link or special file / ссылка или специальный файл: $d"
+    fi
+done
+for f in $ROOT_FILES $OVERLAY_FILES; do
+    if [ -e "$SRC/$f" ] || [ -L "$SRC/$f" ]; then
+        [ -f "$SRC/$f" ] && [ ! -L "$SRC/$f" ] && [ ! -L "$SRC/$(dirname "$f")" ] ||
+            fail "Invalid source file / недопустимый файл: $f"
+    fi
+done
 [ -z "$NEO4J" ] || [ -z "$SKIP_INSTALL" ] || fail "--neo4j cannot be combined with SKIP_INSTALL."
 
 if [ -z "$WHEELS" ] && [ -d "$SRC/wheels" ]; then
@@ -91,33 +185,87 @@ OLD=$(ver mint/version.py)
 NEW=$(ver "$SRC/mint/version.py")
 echo "MINT ${OLD:-?} -> $NEW"
 
+# Stage the backup before any mutation. A fixed private name also excludes concurrent updates.
+if ! (umask 077; mkdir .mint-update-backup); then
+    fail "Previous or concurrent update; inspect .mint-update-backup / проверьте предыдущую копию обновления"
+fi
+BACKUP="$HERE/.mint-update-backup"
+mkdir "$BACKUP/old" && : > "$BACKUP/paths" || fail "Cannot prepare backup"
+remember_file() {
+    if [ -e "./$1" ] || [ -L "./$1" ]; then
+        [ -f "./$1" ] && [ ! -L "./$1" ] || fail "Managed file is not a regular file / недопустимый файл обновления: $1"
+        find "./$1" -type f -links +1 -exec false {} + || fail "Hardlinked managed file / жёсткая ссылка: $1"
+    fi
+    remember "$1"
+}
+for d in $CODE_DIRS; do
+    if [ -d "$SRC/$d" ]; then
+        if [ -e "./$d" ] || [ -L "./$d" ]; then
+            [ -d "./$d" ] && [ ! -L "./$d" ] || fail "Invalid installed directory: $d"
+        fi
+        remember "$d"
+    fi
+done
+for f in requirements.lock requirements-windows.lock; do remember_file "$f"; done
+for f in $ROOT_FILES; do
+    [ ! -f "$SRC/$f" ] || remember_file "$f"
+done
+for f in $OVERLAY_FILES; do
+    [ -f "$SRC/$f" ] || continue
+    parent=$(dirname "$f")
+    if [ -e "./$parent" ] || [ -L "./$parent" ]; then
+        [ -d "./$parent" ] && [ ! -L "./$parent" ] || fail "Invalid installed directory: $parent"
+        remember_file "$f"
+    else
+        remember "$parent"
+    fi
+done
+if [ -z "$SKIP_INSTALL" ]; then
+    if [ -e .venv ] || [ -L .venv ]; then
+        [ -d .venv ] && [ ! -L .venv ] || fail "Invalid .venv"
+        # Normal Python interpreter symlinks and internal venv symlinks are
+        # expected; externally linked package/log files cannot be rolled back.
+        find "$HERE/.venv" -type l -exec sh -c '
+            root=$1; shift
+            for path do
+                target=$(readlink -f -- "$path") || exit 1
+                case "$target" in "$root"/*) continue;; esac
+                case "$path" in "$root"/bin/python|"$root"/bin/python[0-9]|"$root"/bin/python[0-9].[0-9]*)
+                    [ -f "$target" ] && [ -x "$target" ] && continue;;
+                esac
+                exit 1
+            done
+        ' sh "$HERE/.venv" {} + || fail "External link in .venv / внешняя ссылка в окружении"
+        find "$HERE/.venv" -type f -links +1 -exec false {} + || fail "Hardlinked .venv file / жёсткая ссылка в окружении"
+    fi
+    remember .venv
+    if [ ! -f .env ]; then
+        [ ! -e .env ] && [ ! -L .env ] || fail "Invalid .env"
+        remember .env
+    fi
+fi
+: > "$BACKUP/ready" || fail "Cannot mark backup ready"
+BACKUP_READY=1
+
 # Папки с кодом заменяются целиком (удалённые в новой версии файлы не остаются), остальное копируется поверх
-for d in mint tests tools docs static; do
+for d in $CODE_DIRS; do
     if [ -d "$SRC/$d" ]; then
         rm -rf "./$d" && cp -R "$SRC/$d" "./$d" || fail "Cannot copy / не удалось скопировать: $d"
     fi
 done
-for d in .streamlit eval; do                       # .streamlit/secrets.toml и свои вопросы eval/ — остаются
-    if [ -d "$SRC/$d" ]; then
-        mkdir -p "./$d" && cp -R "$SRC/$d/." "./$d/" || fail "Cannot copy / не удалось скопировать: $d"
-    fi
+for f in requirements.lock requirements-windows.lock; do
+    [ -f "$SRC/$f" ] || rm -f "./$f" || fail "Cannot remove old lock: $f"
 done
-for f in requirements.lock requirements-windows.lock; do     # старая фиксация версий не должна остаться
-    [ -f "$SRC/$f" ] || rm -f "./$f"
+for f in $ROOT_FILES $OVERLAY_FILES; do
+    [ -f "$SRC/$f" ] || continue
+    # Unlink rather than overwrite an inode. Previous contents are backed up.
+    mkdir -p "./$(dirname "$f")" && rm -f "./$f" && cp "$SRC/$f" "./$f" ||
+        fail "Cannot copy / не удалось скопировать: $f"
+    case "$f" in *.sh) chmod +x "./$f" || fail "Cannot make executable: $f";; esac
 done
-for f in "$SRC"/* "$SRC"/.[!.]*; do
-    [ -f "$f" ] || continue
-    name=$(basename "$f")
-    case "$name" in
-        .env|config.yaml|glossary.json|checklists.yaml|prompts.yaml) continue ;;   # свои настройки не трогаем
-    esac
-    cp "$f" "./$name" || fail "Cannot copy / не удалось скопировать: $name"
-done
-chmod +x ./*.sh 2>/dev/null
 echo "Files updated, your settings kept / файлы обновлены, ваши настройки сохранены."
 
 if [ -n "$SKIP_INSTALL" ]; then
-    cleanup
     echo "Packages not installed (SKIP_INSTALL). / Пакеты не устанавливались (SKIP_INSTALL)."
     exit 0
 fi
@@ -139,7 +287,6 @@ else
     ./install.sh $NEO4J
 fi
 code=$?
-cleanup
 [ $code -eq 0 ] && echo "MINT $NEW. Start / запуск: ./run_mint.sh"
 exit $code
 }
