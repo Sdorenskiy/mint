@@ -452,13 +452,12 @@ def _show(job, snapshot, *, prefix="oc_", display_artifact=True, mint_kb_path=No
     with st.expander(tr("Техническая диагностика OpenCode")):
         _show_diagnostics(job, snapshot, summary)
         st.caption(tr("Отчёт содержит только технические показатели без текстов, имён файлов и путей. Перед передачей проверьте правила контура."))
-    interval = snapshot.wiki_mcp_interval
-    if interval:
-        if interval["status"] == "collected":
+        interval = snapshot.wiki_mcp_interval
+        if interval and interval["status"] == "collected":
             st.caption(tr("Wiki MCP: измеренных операций {count}, полностью выданных документов {docs}. Статистика интервала, принадлежность запросу не подтверждена.",
                           count=interval["completed"], docs=interval["distinct_documents_fully_returned"]))
-        else:
-            st.warning(tr("Независимая диагностика Wiki MCP недоступна или не получила измерений."))
+    if interval and interval["status"] != "collected":
+        st.warning(tr("Независимая диагностика Wiki MCP недоступна или не получила измерений."))
     data = export_diagnostics(snapshot)
     if data is not None:
         st.download_button(tr("Скачать отчёт диагностики"), data=data,
@@ -507,9 +506,10 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
                         st.text(answer)
                 _show_verification(verification)
                 if report is not None:
-                    st.download_button(tr("Скачать отчёт диагностики"), data=report,
-                                       file_name=f"mint-diagnostics-{turn + 1}.json",
-                                       mime="application/json", key=f"oc_history_{turn}_diagnostics")
+                    with st.expander(tr("Техническая диагностика OpenCode")):
+                        st.download_button(tr("Скачать отчёт диагностики"), data=report,
+                                           file_name=f"mint-diagnostics-{turn + 1}.json",
+                                           mime="application/json", key=f"oc_history_{turn}_diagnostics")
             else:
                 st.markdown(_answer_markdown(answer), unsafe_allow_html=False)
                 record = st.session_state.get("oc_text_history", {}).get(turn)
@@ -575,6 +575,7 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         st.session_state[key] = default
         remember_fields(key)
 
+    question_slot = st.container()
     if current is None:
         render_prompt_library("oc_library_" + lang, key, "oc_wiki_question", on_apply=remember_fields)
     render_parts("oc_parts_" + lang, key, "oc_wiki_question", remember_fields,
@@ -589,7 +590,8 @@ def render_opencode_wiki(*, mint_kb_path=None, snapshot=None):
         capture = st.checkbox(tr("Собрать исходные события инструментов для диагностики"), key="oc_capture")
         if capture:
             st.warning(tr("Сбор только для текущего запроса, в памяти. Используйте синтетическую Вики: данные не обезличиваются."))
-    question = text_field(tr("Вопрос или задание") if current is None else tr("Уточнение"), "oc_wiki_question", height=150)
+    with question_slot:
+        question = text_field(tr("Вопрос или задание") if current is None else tr("Уточнение"), "oc_wiki_question", height=150)
     prompt = instruction + "\n\n" + question if instruction else question
     delivery, workspace, delivery_ok = prepare_delivery()
     if delivery:
