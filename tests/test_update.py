@@ -3,6 +3,7 @@ config.yaml, glossary.json, checklists.yaml, prompts.yaml), окружение .
 
 Запуск из корня проекта:  python tests/test_update.py      (в Windows пропускается: там update.bat)
 """
+import io
 import os
 import shutil
 import subprocess
@@ -48,7 +49,7 @@ write(NEW / "install.sh", '#!/bin/sh\necho "args:$*" > installed.txt\n')
 # update.sh новой версии другой: старый, который сейчас работает, заменяется им по ходу работы
 write(NEW / "update.sh", "#!/bin/sh\n" + "# другая версия\n" * 300 + "echo NEW-SCRIPT-RAN\nexit 7\n")
 for name, text in ((".env", "LLM_API_KEY=someone-else\n"), ("config.yaml", "чужой\n"), ("README.md", "новое\n"),
-                   ("requirements.txt", "streamlit>=1.36\n"), ("eval/new_tool.py", "# новый\n"),
+                   ("requirements.txt", "streamlit>=1.36\n"), ("eval/questions.example.csv", "example\n"),
                    (".streamlit/config.toml", "[theme]\n"), ("wheels/pkg-1.0-py3-none-any.whl", "whl\n")):
     write(NEW / name, text)
 archive = W / "mint-99.0.zip"
@@ -75,7 +76,7 @@ check((OLD / ".env").read_text(encoding="utf-8") == "LLM_API_KEY=my-key\n"
       and (OLD / "prompts.yaml").exists() and (OLD / "glossary.json").exists(),
       "свои .env, config.yaml, чек-листы, промпты и словарь не тронуты (чужие из архива не попали)")
 check((OLD / ".venv" / "marker").exists() and (OLD / "knowledge_base" / "index.txt").exists()
-      and (OLD / "eval" / "questions.csv").exists() and (OLD / "eval" / "new_tool.py").exists()
+      and (OLD / "eval" / "questions.csv").exists() and (OLD / "eval" / "questions.example.csv").exists()
       and (OLD / ".streamlit" / "secrets.toml").exists() and (OLD / ".streamlit" / "config.toml").exists(),
       ".venv, база, свои вопросы eval и secrets.toml остались; новые файлы добавлены")
 check((OLD / "README.md").read_text(encoding="utf-8") == "новое\n" and not (OLD / "requirements.lock").exists()
@@ -152,6 +153,123 @@ check(r.returncode == 0 and (OLD / "chosen-python.txt").read_text().strip() == "
 shutil.copy(harness.ROOT / "update.sh", OLD / "update.sh")
 (OLD / "MINT-OFFLINE-PILOT").unlink()
 (NEW / "MINT-OFFLINE-PILOT").unlink()
+
+print("2d. Ошибка install.sh: восстановление кода, окружения и собственных данных")
+(NEW / "wheels" / "MINT-PILOT.json").unlink()
+write(OLD / "mint" / "version.py", 'MINT_VERSION = "99.0"\n')
+write(OLD / "requirements.lock", "prior==1\n")
+write(OLD / ".venv" / "marker", "prior environment\n")
+write(NEW / "README.ru.md", "new\n")
+write(NEW / ".streamlit" / "config.toml", "[theme]\n# new\n")
+write(NEW / "install.sh", '#!/bin/sh\nprintf broken > .venv/marker\nexit 42\n')
+before = {name: (OLD / name).read_bytes() for name in
+          ("mint/version.py", "update.sh", "install.sh", "requirements.lock", ".venv/marker",
+           ".env", "config.yaml", ".streamlit/config.toml", ".streamlit/secrets.toml", "knowledge_base/index.txt")}
+r = update(str(NEW))
+check(r.returncode == 42 and "восстановлены" in r.stdout, "сбой установки не маскируется", r.stdout + r.stderr)
+check(all((OLD / name).read_bytes() == data for name, data in before.items())
+      and not (OLD / "README.ru.md").exists() and not (OLD / ".mint-update-backup").exists(),
+      "восстановлены старый updater, код, lock и venv; новая запись удалена; база и настройки сохранены")
+
+# A leftover snapshot is not silently overwritten.
+write(OLD / ".mint-update-backup" / "ready", "prior")
+r = update(str(NEW), env={"SKIP_INSTALL": "1"})
+check(r.returncode != 0 and (OLD / ".mint-update-backup" / "ready").read_text() == "prior"
+      and all((OLD / name).read_bytes() == data for name, data in before.items()),
+      "предыдущий снимок не перезаписывается")
+shutil.rmtree(OLD / ".mint-update-backup")
+
+# A failure before mutation must not delete files already included in the backup.
+(OLD / "requirements.lock").unlink()
+(OLD / "requirements.lock").symlink_to(W / "outside.txt")
+write(W / "outside.txt", "outside")
+r = update(str(NEW), env={"SKIP_INSTALL": "1"})
+check(r.returncode != 0 and (OLD / "requirements.lock").is_symlink()
+      and (W / "outside.txt").read_text() == "outside"
+      and (OLD / "mint/version.py").read_bytes() == before["mint/version.py"]
+      and not (OLD / ".mint-update-backup").exists(),
+      "неподдерживаемая ссылка обнаружена до изменения кода")
+(OLD / "requirements.lock").unlink()
+
+print("2e. Вместо чужих настроек обновляются только файлы дистрибутива")
+for name in ("opencode.json", ".streamlit/secrets.toml", "eval/questions.csv", "local.txt"):
+    write(OLD / name, "local")
+    write(NEW / name, "foreign")
+write(NEW / "opencode.jsonc", "foreign")
+write(NEW / "local-new.txt", "foreign")
+r = update(str(NEW), env={"SKIP_INSTALL": "1"})
+check(r.returncode == 0 and all((OLD / name).read_text() == "local" for name in
+      ("opencode.json", ".streamlit/secrets.toml", "eval/questions.csv", "local.txt"))
+      and not (OLD / "opencode.jsonc").exists() and not (OLD / "local-new.txt").exists(),
+      "чужой профиль, секреты, вопросы и произвольные файлы не импортированы", r.stdout + r.stderr)
+shutil.copy(harness.ROOT / "update.sh", OLD / "update.sh")
+
+print("2f. Ссылки и совпадающие физические пути обнаруживаются до изменения кода")
+# Existing settings that are not updated may themselves be symlinks.
+external = W / "external.txt"
+write(external, "original")
+(OLD / ".streamlit" / "secrets.toml").unlink()
+(OLD / ".streamlit" / "secrets.toml").symlink_to(external)
+r = update(str(NEW), env={"SKIP_INSTALL": "1"})
+check(r.returncode == 0 and external.read_text() == "original" and
+      (OLD / ".streamlit" / "secrets.toml").is_symlink(), "личная ссылка на секреты не затронута")
+shutil.copy(harness.ROOT / "update.sh", OLD / "update.sh")
+version = (OLD / "mint" / "version.py").read_bytes()
+write(NEW / "mint" / "version.py", 'MINT_VERSION = "101.0"\n')
+old_config = OLD / ".streamlit" / "config.toml"
+old_config.unlink()
+old_config.symlink_to(external)
+r = update(str(NEW))
+check(r.returncode != 0 and old_config.is_symlink() and external.read_text() == "original"
+      and (OLD / "mint" / "version.py").read_bytes() == version
+      and not (OLD / ".mint-update-backup").exists(),
+      "ссылка внутри .streamlit не перезаписана; установка не началась", r.stdout + r.stderr)
+old_config.unlink()
+os.link(external, old_config)
+r = update(str(NEW), env={"SKIP_INSTALL": "1"})
+check(r.returncode != 0 and old_config.samefile(external) and external.read_text() == "original"
+      and (OLD / "mint" / "version.py").read_bytes() == version,
+      "жёсткая ссылка в изменяемом файле не затронута")
+old_config.unlink()
+write(old_config, "[theme]\n")
+(OLD / ".venv" / "install.log").symlink_to(external)
+r = update(str(NEW))
+check(r.returncode != 0 and external.read_text() == "original" and
+      (OLD / ".venv" / "install.log").is_symlink() and (OLD / "mint" / "version.py").read_bytes() == version,
+      "внешняя ссылка в .venv не затронута")
+(OLD / ".venv" / "install.log").unlink()
+(NEW / "mint" / "external.py").symlink_to(external)
+r = update(str(NEW), env={"SKIP_INSTALL": "1"})
+check(r.returncode != 0 and (OLD / "mint" / "version.py").read_bytes() == version,
+      "ссылка в исходном дереве кода отклонена")
+(NEW / "mint" / "external.py").unlink()
+alias = W / "alias"
+alias.symlink_to(OLD, target_is_directory=True)
+r = update(str(alias), env={"SKIP_INSTALL": "1"})
+check(r.returncode != 0 and "та же папка" in r.stdout and (OLD / "mint" / "version.py").read_bytes() == version,
+      "физически та же папка отклонена до резервного копирования")
+
+print("2g. Небезопасные архивы не распаковываются")
+# The earlier synthetic interpreter served only pilot verifier tests; use system Python for archives.
+(OLD / ".venv" / "bin" / "python").unlink()
+bad_tar = W / "unsafe.tar.gz"
+with tarfile.open(bad_tar, "w:gz") as tf:
+    entry = tarfile.TarInfo("unpack-link")
+    entry.type = tarfile.SYMTYPE
+    entry.linkname = str(external)
+    tf.addfile(entry)
+    entry = tarfile.TarInfo("unpack-link")
+    entry.size = 3
+    tf.addfile(entry, io.BytesIO(b"bad"))
+r = update(str(bad_tar), env={"SKIP_INSTALL": "1"})
+check(r.returncode != 0 and "безопасно распаковать" in r.stdout and external.read_text() == "original"
+      and (OLD / "mint" / "version.py").read_bytes() == version, "tar со ссылкой отклонён")
+bad_zip = W / "unsafe.zip"
+with zipfile.ZipFile(bad_zip, "w") as z:
+    z.writestr("../unpack-escape", "bad")
+r = update(str(bad_zip), env={"SKIP_INSTALL": "1"})
+check(r.returncode != 0 and "безопасно распаковать" in r.stdout and
+      (OLD / "mint" / "version.py").read_bytes() == version, "zip с выходом за каталог отклонён")
 
 print("3. Ошибки")
 r = update(str(W / "nothing.zip"))

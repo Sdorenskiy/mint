@@ -43,8 +43,8 @@ not OpenCode, models, private configuration or knowledge bases. Its checksums ve
 not authenticity. The usual core requirements and manually assembled Wheels remain unchanged.
 
 For an update, stop MINT, make a backup and run `bash update.sh /path/to/mint-offline-pilot-linux-x86_64-py311.zip`
-from the existing MINT folder. The configuration and knowledge base are retained, but no transactional
-rollback is promised if installation fails. A healthy existing virtual environment selects the Python interpreter even if the system Python differs.
+from the existing MINT folder. The configuration and knowledge base are retained. Linux update.sh from 21.4.73 snapshots managed paths and the virtual environment before mutation (allow free disk space for a second copy). It restores them on copy/install failures. Power loss, SIGKILL, incomplete restoration or changes to a separate Neo4j service are not transactional; do not start MINT or delete a remaining .mint-update-backup until the operator verifies recovery. The first upgrade using an older updater still needs a separate backup. The Linux updater copies only known distribution files, not opencode.json/opencode.jsonc, .streamlit/secrets.toml, local eval questions or arbitrary files. Shipped .streamlit/config.toml is updated. Extract to a separate folder; linked archive members, links in updated files and external/hard-linked venv files (except normal Python interpreter symlinks) are rejected before mutation. Use trusted packages; the updater does not sandbox install.sh.
+A healthy existing virtual environment selects the Python interpreter even if the system Python differs.
 The new updater refuses an incompatible or incomplete environment before copying files.
 The old updater in 21.4.54 cannot validate before copying; for the first upgrade extract the archive
 and run `.venv/bin/python /path/to/mint-main/tools/offline_bundle.py verify /path/to/mint-main/wheels`
