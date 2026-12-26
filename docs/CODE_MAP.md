@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `9723385f44fa71b4c60efeabf4c8b250d2f6e0cb`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `79cc06f1779395eb0137b5f0b60d59778e42d50e`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -116,6 +116,7 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 ## Инвентарь путей (генерируется; не редактировать вручную)
 
 <!-- inventory:start -->
+- .github/workflows/agent-ui-regression.yml
 - .github/workflows/code-map.yml
 - .github/workflows/docx-parity.yml
 - .github/workflows/install.yml
@@ -297,3 +298,5 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 21.4.72. Основное поле задачи выше вспомогательных настроек, диагностика в одном блоке, без повторной кнопки текущего Word. ui/opencode_document_ui.py, ui/opencode_wiki_ui.py; test_agent_documents.py, UI preview.
 
 21.4.73. update.sh: приватная резервная копия изменяемых путей перед обновлением, восстановление при ошибке копирования или установки; явный список файлов дистрибутива (пополнять при изменении состава), безопасная распаковка, проверка ссылок до замены, защита локального профиля и секретов; test_update.py.
+
+21.4.74. Офлайн CI: реальное повторное обновление актуальным updater, проверка локальных настроек, ссылок и восстановления .venv при сбое, живой MCP; offline-pilot.yml. Браузерная регрессия трёх форм агента RU/EN: agent-ui-regression.yml, tools/ui_preview/run_preview.py --agent-only. Чек-лист приёмки и обратной связи: START-HERE.md, docs/{ru/,}PILOT.md.

@@ -43,7 +43,7 @@ jobs:
           (root / "PILOT-BUILD.txt").write_text(
               f"MINT_VERSION={version}\nSOURCE_COMMIT={os.environ['GITHUB_SHA']}\n"
               "TARGET=linux-x86_64-cpython311\n", encoding="utf-8")
-          for name in (".env", ".venv", "config.yaml", "opencode.json", "knowledge_base", "mint_logs", ".git"):
+          for name in (".env", ".venv", "config.yaml", "opencode.json", "opencode.jsonc", ".streamlit/secrets.toml", "knowledge_base", "mint_logs", ".git"):
               if (root / name).exists() or (root / name).is_symlink():
                   raise SystemExit(f"Unexpected user data in bundle: {name}")
           for name in ("START-HERE.md", "docs/ru/PILOT.md", "docs/PILOT.md"):
@@ -127,6 +127,70 @@ jobs:
               grep -qx fixture mint_logs/marker
               grep -qx keep-venv .venv/update-marker
               .venv/bin/python -m pip check
+              .venv/bin/python tests/test_mcp_sdk_live.py
+              .venv/bin/python tests/test_wiki_mcp_live.py
+              # Exercise the current updater with the actual installed venv, not only the old script.
+              bash update.sh /bundle
+              test ! -e .mint-update-backup
+              cmp mint/version.py /bundle/mint/version.py
+              cmp .env /tmp/env.before
+              cmp config.yaml /tmp/config.before
+              cmp opencode.json /tmp/opencode.before
+              grep -qx keep-venv .venv/update-marker
+              # A source folder with private settings must never replace local profiles or secrets.
+              echo "local profile" > opencode.jsonc
+              echo "local secret placeholder" > .streamlit/secrets.toml
+              mkdir -p /tmp/foreign/.streamlit /tmp/foreign/eval
+              cp -R /bundle/mint /tmp/foreign/
+              cp /bundle/requirements.lock /tmp/foreign/
+              cp /bundle/.streamlit/config.toml /tmp/foreign/.streamlit/
+              echo "foreign" > /tmp/foreign/opencode.json
+              echo "foreign" > /tmp/foreign/opencode.jsonc
+              echo "foreign" > /tmp/foreign/.streamlit/secrets.toml
+              echo "foreign" > /tmp/foreign/eval/questions.csv
+              echo "foreign" > /tmp/foreign/unexpected-local.txt
+              SKIP_INSTALL=1 bash update.sh /tmp/foreign
+              cmp opencode.json /tmp/opencode.before
+              grep -qx "local profile" opencode.jsonc
+              grep -qx "local secret placeholder" .streamlit/secrets.toml
+              test ! -e eval/questions.csv
+              test ! -e unexpected-local.txt
+              # A linked destination must be rejected before copying anything.
+              echo "outside" > /tmp/outside-config
+              rm .streamlit/config.toml
+              ln -s /tmp/outside-config .streamlit/config.toml
+              if SKIP_INSTALL=1 bash update.sh /tmp/foreign; then exit 1; fi
+              grep -qx outside /tmp/outside-config
+              test -L .streamlit/config.toml
+              test ! -e .mint-update-backup
+              cmp mint/version.py /bundle/mint/version.py
+              rm .streamlit/config.toml
+              cp /bundle/.streamlit/config.toml .streamlit/config.toml
+              # Verified wheels, deliberately failed synthetic installer after changing code and venv.
+              mkdir -p /tmp/failed/mint /tmp/failed/tools
+              echo "MINT_VERSION = 99" > /tmp/failed/mint/version.py
+              cp /bundle/tools/offline_bundle.py /tmp/failed/tools/
+              cp MINT-OFFLINE-PILOT /tmp/failed/
+              printf "%s\n" "#!/bin/sh" "echo broken > .venv/update-marker" "rm -f .venv/bin/pip" "exit 42" > /tmp/failed/install.sh
+              echo new > /tmp/failed/requirements-windows.lock
+              rc=0
+              bash update.sh /tmp/failed /bundle/wheels || rc=$?
+              test "$rc" -eq 42
+              test ! -e .mint-update-backup
+              test ! -e requirements-windows.lock
+              cmp mint/version.py /bundle/mint/version.py
+              cmp install.sh /bundle/install.sh
+              cmp .env /tmp/env.before
+              cmp config.yaml /tmp/config.before
+              cmp opencode.json /tmp/opencode.before
+              grep -qx fixture knowledge_base/marker
+              grep -qx fixture mint_logs/marker
+              grep -qx keep-venv .venv/update-marker
+              grep -qx "local profile" opencode.jsonc
+              grep -qx "local secret placeholder" .streamlit/secrets.toml
+              test -x .venv/bin/pip
+              .venv/bin/python -m pip check
+              .venv/bin/python check_install.py --local-only
               .venv/bin/python tests/test_mcp_sdk_live.py
               .venv/bin/python tests/test_wiki_mcp_live.py
               # Current updater must fail before mutating code if the pilot is incomplete.

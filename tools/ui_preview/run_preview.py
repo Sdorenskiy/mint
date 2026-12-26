@@ -7,11 +7,13 @@ playwright (с Chromium) и ffmpeg для GIF.
     python tools/ui_preview/run_preview.py --out preview
     python tools/ui_preview/run_preview.py --out preview/readme/en --readme --lang en   # снимки для README
     python tools/ui_preview/run_preview.py --out preview/sidebar --sidebar              # список документов, «Новый чат»
+    python tools/ui_preview/run_preview.py --out preview/agent --agent-only --lang ru     # регрессия форм агента
 
 В папке --out: PNG экранов, motion.gif (загрузка страницы и ответ в чате), dom.txt — разметка ключевых
 элементов (по ней проверяются селекторы mint/ui/assets/mint.css в текущей версии Streamlit).
 На GitHub Actions (.github/workflows/ui-preview.yml) — только снимки для README (--readme): нейтральная демо-база
-без отраслевых терминов. Полный набор экранов — локально.
+без отраслевых терминов. Отдельный agent-ui-regression.yml проверяет три формы OpenCode на той же нейтральной базе.
+Полный набор экранов — локально.
 """
 import argparse
 import json
@@ -30,6 +32,7 @@ import mock_server  # noqa: E402
 PORT = 8599
 LANG = "ru"          # --lang en: английский интерфейс и подписи
 README_MODE = False  # --readme: нейтральная база и документ без отраслевых терминов, только чат и аудит — для README
+AGENT_ONLY = False    # --agent-only: проверка трёх форм OpenCode на синтетической базе
 SIDEBAR_MODE = False  # --sidebar: нейтральная база из 14 документов — список документов, поиск, удаление, «Новый чат»
 
 
@@ -513,7 +516,8 @@ def run(out):
         env["MINT_CONFIG"] = str(work / "readme.yaml")
         spec, spec_v2 = build_base_readme(work, env)
         if SIDEBAR_MODE:
-            add_sidebar_docs(work, env)
+            if not AGENT_ONLY:
+                add_sidebar_docs(work, env)
             # Show the optional review form only in this synthetic preview process.
             # Isolate config discovery and never submit a request to an installed agent.
             env.update(MINT_OPENCODE_UI="1", MINT_OPENCODE_CWD=str(work),
@@ -750,7 +754,8 @@ def run(out):
                 shots.dom.append(f"=== схема Mermaid нарисована: {svg}\n=== запросы страницы не к MINT: {external or 'нет'}\n")
                 tall(page, out / "consult_answer.png", 2400)
 
-            shots.scenario("home", home)
+            if not AGENT_ONLY:
+                shots.scenario("home", home)
             if README_MODE and not SIDEBAR_MODE:
                 def dark(page):
                     page.get_by_placeholder(L("Задайте вопрос по базе знаний...")).wait_for()
@@ -849,8 +854,9 @@ def run(out):
                 shots.scenario("agent_documents", agent_documents)
                 shots.scenario("agent_artifact", agent_artifact)
                 shots.scenario("agent_review", agent_review)
-                shots.scenario("sidebar", sidebar, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
-                shots.scenario("consult", consult, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
+                if not AGENT_ONLY:
+                    shots.scenario("sidebar", sidebar, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
+                    shots.scenario("consult", consult, viewport={"width": 1440, "height": 1000}, device_scale_factor=2)
                 browser.close()
                 shots.save()
                 return
@@ -1027,6 +1033,10 @@ if __name__ == "__main__":
     ap.add_argument("--readme", action="store_true", help="снимки для README: нейтральная база, только чат и аудит")
     ap.add_argument("--sidebar", action="store_true",
                     help="с --readme: список документов на боковой панели (14 нейтральных документов) и «Новый чат»")
+    ap.add_argument("--agent-only", action="store_true", help="три формы OpenCode, без отправки запросов агенту")
     args = ap.parse_args()
-    LANG, README_MODE, SIDEBAR_MODE = args.lang, args.readme or args.sidebar, args.sidebar
+    if args.agent_only and (args.readme or args.sidebar):
+        ap.error("--agent-only cannot be combined with --readme or --sidebar")
+    AGENT_ONLY = args.agent_only
+    LANG, README_MODE, SIDEBAR_MODE = args.lang, args.readme or args.sidebar or AGENT_ONLY, args.sidebar or AGENT_ONLY
     run(Path(args.out).resolve())

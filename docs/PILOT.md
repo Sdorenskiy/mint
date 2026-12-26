@@ -46,3 +46,22 @@ For the optional agent pilot, first install approved corporate OpenCode, connect
 See [full installation and troubleshooting](INSTALL.md).
 
 In the OpenCode workspaces (Consultant, Audit, Documents), starting new work requires confirmation. Cancel keeps the results in session memory. Download any required files and revisions before reloading the page, closing the app or confirming a reset; documents are not automatically saved to disk. A MINT reset does not delete the OpenCode session.
+
+
+## Pilot acceptance on a colleague's workstation
+
+Use approved test material. Record actual outcomes, not simply absence of exceptions.
+
+| Check | Expected result |
+| --- | --- |
+| Launch | Local verification succeeds, loopback UI opens, version matches PILOT-BUILD.txt. |
+| Wiki/MCP | Intended database, document count and fingerprint when available; configured status alone is not evidence of a call. |
+| Native Consultant | Known question answered with correct sources. |
+| OpenCode Consultant | Same question, then contextual follow-up; saving/loading the two-part prompt preserves its text. |
+| OpenCode Audit | Small document reviewed, specific supported findings and contextual follow-up. |
+| OpenCode Documents | Word without a mandatory template; open/download; clarification does not change Word, revision creates a new version. |
+| Cancellation/reset | Running state visible; no automatic retry; heed unconfirmed cancellation warning; downloaded files survive reset. |
+| Diagnostics | Download after completion; inspect before sharing, no raw events without approval. |
+| Update | New version, retained settings and database; repeat one control question. |
+
+Feedback: MINT version, OS/Python, scenario and executor; expected/actual result, duration, reproducibility, severity (blocking/workaround/suggestion). For quality, record missed or distorted requirements and specialist assessment. Share only approved redacted diagnostics, not confidential texts, names or paths. Automated tests do not establish answer quality; actual corporate acceptance and support arrangements remain separate. Defer expanded graph and audit features until pilot feedback.

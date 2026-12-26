@@ -1,0 +1,38 @@
+name: Agent UI regression
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [ru, en]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install locked UI dependencies and Playwright
+        run: |
+          grep -iE '^(streamlit|faiss-cpu|numpy|requests|python-docx|python-dotenv|pyyaml|pydantic|truststore|openpyxl|pdfplumber)==' requirements.lock > /tmp/preview-req.txt
+          python -m pip install -r /tmp/preview-req.txt playwright
+          python -m playwright install --with-deps chromium
+      - name: Check three agent forms on real Streamlit (synthetic data only)
+        run: |
+          python tools/ui_preview/run_preview.py --out preview --agent-only --lang "${{ matrix.lang }}"
+          grep -Fxq "нет ошибок" preview/errors.txt || { cat preview/errors.txt; exit 1; }
+          for screen in agent_documents agent_artifact agent_review; do
+            test -s "preview/${screen}.png"
+          done
