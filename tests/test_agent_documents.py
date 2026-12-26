@@ -233,6 +233,7 @@ class DocumentsTests(unittest.TestCase):
             self.assertEqual(at.session_state["ocd_versions"].current, 0)
             self.assertTrue(any(b.key == "ocd_current_download" for b in at.get("download_button")))
             self.assertTrue(any(b.key == "ocd_latest_download" for b in at.get("download_button")))
+            self.assertFalse(any(b.key == "ocd_chat_download" for b in at.get("download_button")))
             at.button(key="ocd_current_open").click().run()
             self.assertFalse(at.exception)
             self.assertEqual(at.session_state["ocd_preview_version"], 0)

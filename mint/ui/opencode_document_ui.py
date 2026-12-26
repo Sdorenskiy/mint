@@ -126,10 +126,12 @@ def _initial():
     key = "ocd_instruction_" + lang
     _restore_field(key, preferred_instruction(key, default_text("opencode_document_instruction", lang)))
     _restore_field("ocd_task", "")
+    task_slot = st.container()
     render_prompt_library("ocd_library_" + lang, key, "ocd_task", on_apply=_remember_fields)
     render_parts("ocd_parts_" + lang, key, "ocd_task", _remember_fields)
     instruction = _form_instruction(key)
-    task = _text_field(tr("Задание"), "ocd_task", height=180)
+    with task_slot:
+        task = _text_field(tr("Задание"), "ocd_task", height=180)
     template = session_upload(tr("Шаблон Word (необязательно)"), type=["docx"], key="ocd_template")
     bases = session_upload(tr("Документы-основания (необязательно)"), type=["docx", "pdf", "md", "txt"],
                            key="ocd_basis", accept_multiple_files=True) or []
@@ -298,9 +300,6 @@ def _conversation(job, snapshot, *, mint_kb_path=None):
             _revision_card(versions, revision, prefix="ocd_latest_")
         _show(job, snapshot, prefix="ocd_", display_artifact=False, mint_kb_path=mint_kb_path)
     st.caption(tr("Редакции и чат хранятся в памяти MINT до нового документа или перезагрузки. OpenCode может хранить свою сессию."))
-    if versions.current is not None:
-        _download(versions.items[versions.current], versions.current, key="ocd_chat_download",
-                  label=tr("Скачать текущий Word"))
     if confirm_workspace_reset(tr("Новый документ"), "ocd_new", _reset):
         return
     if not wiki_ui_enabled():

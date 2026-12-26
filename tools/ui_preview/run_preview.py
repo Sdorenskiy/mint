@@ -797,6 +797,8 @@ def run(out):
                     page.locator(".st-key-consult_executor [role=radiogroup] label").nth(2).click()
                     check_agent_layout(page)
                     task = page.locator(".st-key-oc_wiki_question textarea")
+                    task.wait_for()
+                    assert task.bounding_box()["y"] < page.locator(".st-key-oc_wiki_prompt_" + LANG + " textarea").bounding_box()["y"]
                     task.fill("Synthetic question")
                     task.press("Control+Enter")
                     page.locator(".st-key-nav_audit button").click()
@@ -818,6 +820,7 @@ def run(out):
                     check_agent_layout(page)
                     task = page.locator(".st-key-ocd_task textarea")
                     task.wait_for()
+                    assert task.bounding_box()["y"] < page.locator(".st-key-ocd_instruction_" + LANG + " textarea").bounding_box()["y"]
                     task.fill("Synthetic document")
                     task.press("Control+Enter")
                     start = page.locator(".st-key-ocd_start button")

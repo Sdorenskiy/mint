@@ -1,6 +1,6 @@
 # MINT — карта кода
 
-Проверенная основа: `444370a88467fddce0ac384a566a4c85893a367a`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
+Проверенная основа: `c56c62749e910da9dc3492dc3078c10f9d004263`. Код — источник истины. Исторические подробности: [архив карты](CODE_MAP_HISTORY.md) (читать только нужные фрагменты; не считать актуальной спецификацией). Правила: [AGENTS](../AGENTS.md), [CONTRIBUTING](../CONTRIBUTING.md).
 
 ## Дерево
 
@@ -293,3 +293,5 @@ PR122: опциональная вкладка через MINT_OPENCODE_UI и о
 21.4.69. Перенос доверенной Вики с проверкой SHA-256 и профиля в отдельную папку. wiki_transfer.py, ui/wiki_transfer_ui.py, test_wiki_transfer.py.
 
 21.4.70. Настройки готовности, опциональная политика адресов API. model_network.py, ui/readiness.py, test_model_network.py.
+
+21.4.72. Основное поле задачи выше вспомогательных настроек, диагностика в одном блоке, без повторной кнопки текущего Word. ui/opencode_document_ui.py, ui/opencode_wiki_ui.py; test_agent_documents.py, UI preview.
